@@ -25,3 +25,20 @@ Take the first option that fully works:
 Never cut: validation at trust boundaries, error handling that prevents data loss, security, accessibility, the calibration real hardware needs, anything the user asked for.
 
 (Yes, this file also applies to agents working on the ponytail repo itself. Especially to them.)
+---
+# Melodix project rules
+
+Stack: React 19 + TypeScript + Vite (frontend/), FastAPI + SQLAlchemy + Celery/Redis/MinIO (backend/). Free and local only. Migrations live in backend/alembic only.
+
+Core loop to protect: song → notes → chords → two hands → practice → mistake detection → targeted practice → AI Coach → teacher view.
+
+1. Deterministic logic decides scores and drills. The LLM only phrases explanations from structured data.
+2. Practice input is the on-screen virtual piano. No mic or MIDI work unless asked.
+3. Songs are hand-seeded. Practice must work from Song/Lesson IDs with no ProcessingJob.
+4. Never commit or print secrets; read config from environment variables.
+
+Frozen (do not touch unless asked): ml/, scrapers (yt-dlp, Ultimate Guitar, BitMidi, Spotify), Demucs/Basic Pitch internals, SheetMusic.tsx.
+
+Known issues (fix only when it is the current task): Studio treats songId as jobId; two Alembic trees (alembic/ and backend/alembic/); duplicate Song models (song.py and songs.py, both in use); SQLite instead of Postgres; teacher views are frontend mocks; test_health expects /health.
+
+Read only the files named in the task; do not scan the repo.
