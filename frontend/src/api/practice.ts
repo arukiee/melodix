@@ -117,6 +117,10 @@ export interface PracticeSessionResponse {
   processing_job_id?: string;
   song_id?: string;
   current_mission_id?: string;
+  current_level_id?: string;
+  completed_mission_ids?: string[];
+  mission_scores?: Record<string, unknown>;
+  attempts?: Record<string, unknown>;
   phases: PracticePhase[];          // existing sidebar navigation
   // 5-level / 7-level progressive curriculum
   levels?: LearningLevel[];
@@ -204,7 +208,7 @@ export const practiceApi = {
   submitSongMissionProgress: async (
     songId: string,
     missionId: string,
-    status: MissionStatus,
+    status: 'completed' | 'in_progress',
     score?: number
   ): Promise<PracticeSessionResponse> => {
     const response = await apiClient.patch<PracticeSessionResponse>(
@@ -214,33 +218,15 @@ export const practiceApi = {
     return response.data;
   },
 
-  getLessonPractice: async (lessonId: string): Promise<PracticeSessionResponse> => {
-    const response = await apiClient.get<PracticeSessionResponse>(`/api/v1/practice/lessons/${lessonId}`);
-    return response.data;
-  },
-
   getJobPractice: async (jobId: string): Promise<PracticeSessionResponse> => {
     const response = await apiClient.get<PracticeSessionResponse>(`/api/v1/practice/jobs/${jobId}`);
-    return response.data;
-  },
-
-  submitMissionProgress: async (
-    lessonId: string,
-    missionId: string,
-    status: MissionStatus,
-    score?: number
-  ): Promise<PracticeSessionResponse> => {
-    const response = await apiClient.patch<PracticeSessionResponse>(
-      `/api/v1/practice/lessons/${lessonId}/missions/${missionId}`,
-      { status, score }
-    );
     return response.data;
   },
 
   submitJobMissionProgress: async (
     jobId: string,
     missionId: string,
-    status: MissionStatus,
+    status: 'completed' | 'in_progress',
     score?: number
   ): Promise<PracticeSessionResponse> => {
     const response = await apiClient.patch<PracticeSessionResponse>(

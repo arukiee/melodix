@@ -66,7 +66,10 @@ export function Studio() {
         try {
           curr = await practiceApi.getSongPractice(routeId);
           isJob = false;
-        } catch {
+        } catch (err) {
+          if ((err as { response?: { status?: number } })?.response?.status !== 404) {
+            throw err;
+          }
           // 2. Fallback to processing job for uploaded audio files
           curr = await practiceApi.getJobPractice(routeId);
           isJob = true;

@@ -1,9 +1,10 @@
 import uuid
+import math
 from uuid import UUID
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core.database import get_db
 from app.api.deps import get_current_user
@@ -52,9 +53,17 @@ class MissionUpdatePayload(BaseModel):
 class StudentNoteEvent(BaseModel):
     """One note event as output by the CNN-BiLSTM / Transcriber."""
     note: str                     # e.g. "A4"
-    onset: float                  # seconds from start of the buffered chunk
-    velocity: int = 64            # MIDI velocity 0-127
-    duration: Optional[float] = None
+    onset: float = Field(ge=0)    # seconds from start of the buffered chunk
+    velocity: int = Field(default=64, ge=0, le=127)  # MIDI velocity 0-127
+    duration: Optional[float] = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def validate_finite_values(self):
+        if not math.isfinite(self.onset) or (
+            self.duration is not None and not math.isfinite(self.duration)
+        ):
+            raise ValueError("onset and duration must be finite")
+        return self
 
 
 class ScoreRequest(BaseModel):
@@ -68,6 +77,12 @@ class ScoreRequest(BaseModel):
     student_notes: List[StudentNoteEvent]
     reference_notes: List[StudentNoteEvent]   # echoed from phrase expectedEvents
     prior_segment_scores: Optional[List[Dict[str, Any]]] = None
+
+    @model_validator(mode="after")
+    def validate_target(self):
+        if (self.song_id is None) == (self.processing_job_id is None):
+            raise ValueError("Exactly one of song_id or processing_job_id is required")
+        return self
 
 
 class NoteErrorTag(BaseModel):

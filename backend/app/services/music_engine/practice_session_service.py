@@ -150,7 +150,7 @@ def _persist_song_session(state: StudentLearningState, song: Song, session: dict
 
 
 def _latest_score(session: dict[str, Any] | None) -> dict[str, Any] | None:
-    scores = list((session or {}).get("mission_scores") or {}.values())
+    scores = list(((session or {}).get("mission_scores") or {}).values())
     if not scores:
         return None
     return max(scores, key=lambda item: item.get("timestamp") or "")
