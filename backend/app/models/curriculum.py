@@ -91,6 +91,7 @@ class CurriculumExercise(Base):
     tempo_bpm = Column(Integer, default=80)
     key_signature = Column(String(20), default="C Major")
     midi_uri = Column(String(1024), nullable=True)
+    content = Column(ConditionalJSON, default=dict)
     display_order = Column(Integer, default=0)
 
     lesson = relationship("CurriculumLesson", back_populates="exercises")

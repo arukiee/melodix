@@ -25,6 +25,7 @@ class ExerciseSchema(BaseModel):
     tempo_bpm: int
     key_signature: str
     midi_uri: Optional[str] = None
+    content: dict = {}
     display_order: int
 
 class LessonSchema(BaseModel):
@@ -42,6 +43,15 @@ class LessonSchema(BaseModel):
     ai_coaching_enabled: bool
     teacher_assignable: bool
     display_order: int
+    exercises: List[ExerciseSchema] = []
+
+class UnitSchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    title: str
+    slug: str
+    display_order: int
+    lessons: List[LessonSchema] = []
 
 class CheckpointSchema(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -59,6 +69,7 @@ class ModuleSchema(BaseModel):
     display_order: int
     is_unlocked_by_default: bool
     checkpoint: Optional[CheckpointSchema] = None
+    units: List[UnitSchema] = []
 
 class LearningPathSchema(BaseModel):
     model_config = ConfigDict(from_attributes=True)
