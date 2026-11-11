@@ -73,4 +73,14 @@ export const courseApi = {
     const response = await apiClient.post('/api/v1/course/attempts', payload);
     return response.data;
   },
+  getTargetedPractice: async (): Promise<{ items: Array<{
+    exercise_id: string;
+    title: string;
+    exercise_type: string;
+    reason: string;
+    count: number;
+  }> }> => {
+    const response = await apiClient.get('/api/v1/course/targeted-practice');
+    return response.data;
+  },
 };

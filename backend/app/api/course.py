@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from typing import List, Optional
 from uuid import UUID
 
@@ -96,3 +97,42 @@ def list_course_mistakes(
             for pair in confusions
         ],
     }
+
+
+@router.get("/targeted-practice")
+def targeted_practice(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_student),
+):
+    """Return deterministic drills for due or repeatedly confused note identities."""
+    weak_items = db.query(CourseLearnerItem).filter(
+        CourseLearnerItem.user_id == current_user.id,
+        CourseLearnerItem.mastery < 0.8,
+    ).order_by(CourseLearnerItem.mastery.asc(), CourseLearnerItem.due_at.asc()).limit(10).all()
+    confusions = db.query(CourseConfusionPair).filter(
+        CourseConfusionPair.user_id == current_user.id,
+    ).order_by(CourseConfusionPair.count.desc()).limit(10).all()
+    exercises = db.query(CurriculumExercise).all()
+    selected: dict[str, dict] = {}
+    for pair in confusions:
+        selected.setdefault(pair.expected_item.upper(), {
+            "reason": f"Often confused with {pair.answered_item}",
+            "count": pair.count,
+        })
+    for item in weak_items:
+        selected.setdefault(item.item_key.upper(), {
+            "reason": "Low mastery",
+            "count": item.incorrect_count,
+        })
+    drills = []
+    for exercise in exercises:
+        concept = (exercise.content or {}).get("concept") or {}
+        identity = str(concept.get("pitch_class") or "").upper()
+        if identity in selected:
+            drills.append({
+                "exercise_id": str(exercise.id),
+                "title": exercise.title,
+                "exercise_type": exercise.exercise_type,
+                **selected[identity],
+            })
+    return {"items": drills[:10], "generated_at": datetime.now(timezone.utc)}
