@@ -1,0 +1,97 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeft, RotateCcw, Volume2 } from 'lucide-react';
+import { courseApi, type CourseExercise, type CourseLesson as CourseLessonData } from '../api/course';
+import { FocusKeyboard } from '../components/Studio/FocusKeyboard';
+import { audioEngine } from '../services/audioEngine';
+import type { NoteEvent } from '../services/inputSource';
+
+export function CourseLesson() {
+  const { lessonSlug } = useParams<{ lessonSlug: string }>();
+  const navigate = useNavigate();
+  const [lesson, setLesson] = useState<CourseLessonData | null>(null);
+  const [exercise, setExercise] = useState<CourseExercise | null>(null);
+  const [stageIndex, setStageIndex] = useState(0);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+
+  useEffect(() => {
+    courseApi.getPath().then(path => {
+      const match = path.modules.flatMap(module => module.units.flatMap(unit => unit.lessons))
+        .find(item => item.slug === lessonSlug);
+      setLesson(match ?? null);
+      setExercise(match?.exercises[0] ?? null);
+    }).catch(() => setFeedback('Lesson content could not be loaded.'));
+  }, [lessonSlug]);
+
+  const stage = exercise?.content.stages?.[stageIndex];
+  const targetNote = exercise?.content.concept?.note;
+  const options = stage?.options ?? [];
+  const isLastStage = Boolean(exercise && stageIndex >= (exercise.content.stages?.length ?? 1) - 1);
+  const keyboardNotes = useMemo(() => targetNote ? [targetNote] : [], [targetNote]);
+
+  const playTarget = async () => {
+    if (!targetNote) return;
+    if (!audioEngine.isInitialized()) await audioEngine.init();
+    audioEngine.playNote(targetNote);
+  };
+
+  const completeStage = () => {
+    setFeedback('Correct. Nice listening.');
+    if (!isLastStage) {
+      setStageIndex(index => index + 1);
+      setSelected(null);
+    } else {
+      setFeedback('Lesson complete. Great work.');
+    }
+  };
+
+  const handleNoteEvent = (event: NoteEvent) => {
+    if (!stage || !targetNote || stage.type === 'listen_and_identify') return;
+    if (event.note === targetNote) completeStage();
+    else setFeedback(`You played ${event.note}. Listen again and try ${targetNote}.`);
+  };
+
+  const chooseOption = (option: string) => {
+    setSelected(option);
+    if (option === exercise?.content.concept?.pitch_class) completeStage();
+    else setFeedback(`${option} is a good guess. Replay the sound and listen for the difference.`);
+  };
+
+  if (!lesson || !exercise || !stage) {
+    return <p style={{ color: feedback?.includes('could') ? '#ef4444' : '#888' }}>{feedback ?? 'Loading lesson...'}</p>;
+  }
+
+  return (
+    <div style={{ maxWidth: 900, margin: '0 auto' }}>
+      <button type="button" onClick={() => navigate('/course')} style={{ background: 'none', border: 0, color: 'var(--text-secondary)', cursor: 'pointer' }}>
+        <ArrowLeft size={16} /> Back to course
+      </button>
+      <header style={{ margin: '22px 0' }}>
+        <p style={{ color: 'var(--accent-primary)', fontSize: 12, fontWeight: 700 }}>HEAR → FIND → PLAY → NAME</p>
+        <h1>{lesson.title}</h1>
+        <p style={{ color: 'var(--text-secondary)' }}>{lesson.learning_goal}</p>
+      </header>
+      <section style={{ padding: 24, borderRadius: 16, background: 'var(--bg-card)', border: '1px solid var(--border-color)' }}>
+        <p style={{ color: 'var(--text-secondary)' }}>Step {stageIndex + 1} of {exercise.content.stages?.length ?? 1}</p>
+        <h2>{stage.type === 'listen_and_identify' ? 'Which note did you hear?' : stage.type === 'find_and_play' ? `Find and play ${targetNote}` : 'Listen, then play the same note'}</h2>
+        <div style={{ display: 'flex', gap: 10, margin: '18px 0' }}>
+          <button type="button" onClick={() => void playTarget()}><Volume2 size={16} /> Replay</button>
+          <button type="button" onClick={() => { setStageIndex(0); setFeedback(null); }}><RotateCcw size={16} /> Restart</button>
+        </div>
+        {stage.type === 'listen_and_identify' ? (
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            {options.map(option => (
+              <button key={option} type="button" onClick={() => chooseOption(option)} aria-pressed={selected === option}>
+                {option}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <FocusKeyboard notes={keyboardNotes} onNotePlay={() => undefined} onNoteEvent={handleNoteEvent} />
+        )}
+        {feedback && <p role="status" style={{ marginTop: 18, color: feedback.startsWith('Correct') || feedback.startsWith('Lesson') ? '#22c55e' : '#f59e0b' }}>{feedback}</p>}
+      </section>
+    </div>
+  );
+}

@@ -31,6 +31,8 @@ import { Friends } from './views/Friends';
 import { Leaderboards } from './views/Leaderboards';
 import { StudentClassrooms } from './views/StudentClassrooms';
 import { StudentClassDetail } from './views/StudentClassDetail';
+import { Course } from './views/Course';
+import { CourseLesson } from './views/CourseLesson';
 
 function AppRoutes() {
   const { profile, isAuthenticated, isLoading } = useUser();
@@ -87,6 +89,8 @@ function AppRoutes() {
         <Route path="/library" element={<ProtectedRoute requiredRole="student"><Layout role="student"><Library /></Layout></ProtectedRoute>} />
         <Route path="/practice" element={<ProtectedRoute requiredRole="student"><Layout role="student"><Library title="Practice" isPracticeView={true} /></Layout></ProtectedRoute>} />
         <Route path="/learn" element={<ProtectedRoute requiredRole="student"><Layout role="student"><Learn /></Layout></ProtectedRoute>} />
+        <Route path="/course" element={<ProtectedRoute requiredRole="student"><Layout role="student"><Course /></Layout></ProtectedRoute>} />
+        <Route path="/course/lessons/:lessonSlug" element={<ProtectedRoute requiredRole="student"><Layout role="student"><CourseLesson /></Layout></ProtectedRoute>} />
         <Route path="/progress" element={<ProtectedRoute requiredRole="student"><Layout role="student"><Progress /></Layout></ProtectedRoute>} />
         <Route path="/friends" element={<ProtectedRoute requiredRole="student"><Layout role="student"><Friends /></Layout></ProtectedRoute>} />
         <Route path="/leaderboards" element={<ProtectedRoute requiredRole="student"><Layout role="student"><Leaderboards /></Layout></ProtectedRoute>} />

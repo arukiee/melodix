@@ -21,14 +21,14 @@ export function Layout({ children, role = 'student' }: LayoutProps) {
   const [showNotifications, setShowNotifications] = useState(false);
   const [showAccessibility, setShowAccessibility] = useState(false);
 
-  // Fallback to prop if activeRole is null
-  const currentRole = activeRole || role;
+  const currentRole = location.pathname === '/profile' ? (activeRole || role) : role;
 
   const studentLinks = [
     { name: 'Home', path: '/dashboard', icon: <Home size={20} /> },
+    { name: 'Classes', path: '/classes', icon: <Layers size={20} /> },
     { name: 'Library', path: '/library', icon: <Music size={20} /> },
-    { name: 'Practice', path: '/learn', icon: <Play size={20} /> },
-    { name: 'Learn', path: '/learn', icon: <Compass size={20} /> },
+    { name: 'Practice', path: '/practice', icon: <Play size={20} /> },
+    { name: 'Course', path: '/course', icon: <Compass size={20} /> },
     { name: 'Progress', path: '/progress', icon: <BarChart2 size={20} /> },
     { name: 'Friends', path: '/friends', icon: <Users size={20} /> },
     { name: 'Leaderboards', path: '/leaderboards', icon: <Layers size={20} /> },
