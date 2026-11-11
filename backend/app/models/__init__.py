@@ -9,12 +9,15 @@ from app.models.curriculum import (
     CurriculumLesson, CurriculumExercise, CurriculumCheckpoint
 )
 from app.models.student_progress import StudentLearningState
+from app.models.practice_session import PracticeSession
+from app.models.course_learning import CourseAttempt, CourseLearnerItem, CourseConfusionPair
 from app.models.discovery import (
     SavedSong,
     SongLearningProgress,
     Classroom,
     ClassMembership,
     ClassSongAssignment,
+    AssignmentSubmission,
 )
 
 # Expose all models so Alembic metadata can discover them for migrations

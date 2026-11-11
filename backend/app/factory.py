@@ -21,6 +21,10 @@ from .api.import_song import router as import_router
 from .api.audio import router as audio_router
 from .api.pipeline import router as pipeline_router
 from .api.discovery import router as discovery_router
+from .api.teacher import router as teacher_router
+from .api.student_progress import router as student_progress_router
+from .api.student_classroom import router as student_classroom_router
+from .api.course import router as course_router
 
 logger = logging.getLogger("melodix.factory")
 
@@ -65,6 +69,9 @@ def create_app() -> FastAPI:
     app.include_router(audio_router)
     app.include_router(pipeline_router)
     app.include_router(discovery_router)
+    app.include_router(teacher_router)
+    app.include_router(student_progress_router)
+    app.include_router(student_classroom_router)
+    app.include_router(course_router, prefix="/api/v1")
 
     return app
-
