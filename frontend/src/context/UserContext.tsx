@@ -4,6 +4,13 @@ import { apiClient } from '../api/client';
 export type AccountType = 'student' | 'teacher' | 'both';
 export type ActiveRole = 'student' | 'teacher' | 'admin';
 
+export function normalizeRole(role: unknown): ActiveRole | null {
+  const normalized = String(role ?? '').trim().toLowerCase();
+  return normalized === 'student' || normalized === 'teacher' || normalized === 'admin'
+    ? normalized
+    : null;
+}
+
 export interface UserProfile {
   id: string;
   email: string;
@@ -112,7 +119,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
         avatarUrl: data.avatar_url,
         role: data.role,
         authProvider: data.auth_provider || 'EMAIL',
-        activeRole: data.role.toLowerCase() as ActiveRole,
+        activeRole: normalizeRole(data.role),
         isOnboardingComplete: data.onboarding_completed,
         bio: profileData?.bio || '',
         preferences: profileData ? {
@@ -202,6 +209,8 @@ export function UserProvider({ children }: { children: ReactNode }) {
 
   const completeOnboarding = async (type: AccountType, preferences: UserProfile['preferences']) => {
     try {
+      const role = type === 'teacher' ? 'TEACHER' : 'STUDENT';
+      await apiClient.patch('/users/me', { role });
       await apiClient.post('/users/complete-onboarding', {
         skill_level: preferences.pianoExperience,
         preferred_instrument: preferences.defaultInstrument,
@@ -211,6 +220,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
       updateProfile({
         accountType: type,
         activeRole: type === 'both' ? 'student' : type as ActiveRole,
+        role,
         isOnboardingComplete: true,
         preferences
       });
@@ -223,9 +233,13 @@ export function UserProvider({ children }: { children: ReactNode }) {
     await fetchUser();
   };
 
-  const switchRole = (role: ActiveRole) => {
-    if (profile.accountType === 'both' || profile.role === 'ADMIN') {
-      updateProfile({ activeRole: role });
+  const switchRole = async (role: ActiveRole) => {
+    updateProfile({ activeRole: role });
+    try {
+      await apiClient.patch('/users/me', { role: role.toUpperCase() });
+      setProfile(prev => ({ ...prev, role: role.toUpperCase(), activeRole: role }));
+    } catch (err) {
+      console.warn('Could not sync role to backend:', err);
     }
   };
 

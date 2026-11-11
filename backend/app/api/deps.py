@@ -10,6 +10,9 @@ from app.models.user import User
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
 optional_oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login", auto_error=False)
 
+def normalize_role(role: object) -> str:
+    return str(role or "").strip().upper()
+
 def get_current_user(
     db: Session = Depends(get_db), 
     token: str = Depends(oauth2_scheme),
@@ -58,11 +61,16 @@ def get_optional_user(
 
 
 def get_current_active_admin(current_user: User = Depends(get_current_user)) -> User:
-    if current_user.role != "ADMIN":
+    if normalize_role(current_user.role) != "ADMIN":
         raise HTTPException(status_code=403, detail="The user doesn't have enough privileges")
     return current_user
 
 def get_current_active_teacher(current_user: User = Depends(get_current_user)) -> User:
-    if current_user.role not in ["TEACHER", "ADMIN"]:
+    if normalize_role(current_user.role) not in {"TEACHER", "ADMIN"}:
+        raise HTTPException(status_code=403, detail="The user doesn't have enough privileges")
+    return current_user
+
+def get_current_active_student(current_user: User = Depends(get_current_user)) -> User:
+    if normalize_role(current_user.role) != "STUDENT":
         raise HTTPException(status_code=403, detail="The user doesn't have enough privileges")
     return current_user
