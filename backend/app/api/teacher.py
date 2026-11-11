@@ -760,7 +760,7 @@ def list_submissions(
             assignment_id=str(s.assignment_id),
             student_id=str(s.student_id),
             student_name=s.student.full_name or s.student.email.split("@")[0] if s.student else "Unknown",
-            status=s.status or "pending",
+            status=s.status or "not_started",
             best_accuracy=s.best_accuracy,
             best_phase=s.best_phase,
             teacher_grade=s.teacher_grade,

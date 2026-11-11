@@ -171,7 +171,7 @@ export function StudentClassDetail() {
 
                     <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
                       <button
-                        onClick={() => navigate(`/studio/${assignment.song_id}`)}
+                        onClick={() => navigate(`/studio/${assignment.song_id}?assignmentId=${assignment.id}&phase=${assignment.target_phase}`)}
                         style={{
                           display: 'inline-flex', alignItems: 'center', gap: '6px',
                           padding: '8px 16px', borderRadius: '8px', background: 'rgba(255,255,255,0.08)',
@@ -246,7 +246,7 @@ export function StudentClassDetail() {
                       color: '#ddd', display: 'flex', alignItems: 'center', justifyContent: 'center',
                       fontSize: '13px', fontWeight: 600
                     }}>
-                      {mate.avatar || mate.name[0]?.toUpperCase() || 'S'}
+                      {mate.avatar_url || mate.name[0]?.toUpperCase() || 'S'}
                     </div>
                     <span style={{ fontSize: '14px', color: '#ddd' }}>{mate.name}</span>
                   </div>

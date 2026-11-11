@@ -30,7 +30,7 @@ class TeacherProfileOut(BaseModel):
 class ClassmateOut(BaseModel):
     id: str
     name: str
-    avatar: Optional[str] = None
+    avatar_url: Optional[str] = None
 
 class StudentAssignmentOut(BaseModel):
     id: str
@@ -81,6 +81,7 @@ _JOIN_WINDOW_SECONDS = 60
 _JOIN_LIMIT = 5
 
 
+# Single-process development limiter; production needs shared Redis-backed limiting.
 def _check_join_rate_limit(user_id: uuid.UUID) -> None:
     now = datetime.now(timezone.utc)
     attempts = _join_attempts[str(user_id)]
@@ -239,7 +240,7 @@ def get_student_classroom_detail(
             classmates.append(ClassmateOut(
                 id=str(u.id),
                 name=u.full_name or u.email.split("@")[0],
-                avatar=(u.full_name or u.email)[0].upper()
+                avatar_url=u.avatar_url
             ))
 
     # Class assignments

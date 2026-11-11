@@ -118,7 +118,7 @@ export interface StudentClassroomSummary {
 export interface Classmate {
   id: string;
   name: string;
-  avatar?: string;
+  avatar_url?: string;
 }
 
 export interface StudentAssignment {
@@ -140,6 +140,13 @@ export interface StudentAssignment {
   teacher_grade?: string;
   teacher_feedback?: string;
   submitted_at?: string;
+}
+
+export interface PracticeSessionInput {
+  song_id: string;
+  phase: number;
+  accuracy: number;
+  duration_seconds?: number;
 }
 
 export interface StudentClassroomDetail {
@@ -279,3 +286,8 @@ export const studentClassroomApi = {
     return res.data;
   },
 };
+
+export async function recordPracticeSession(input: PracticeSessionInput): Promise<{ id: string }> {
+  const res = await apiClient.post<{ id: string }>('/students/me/sessions', input);
+  return res.data;
+}

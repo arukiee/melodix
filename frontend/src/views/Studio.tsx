@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type {
   PracticeMission, PracticePhase,
   LearningLevel, LyricAlignment, SongPhrase,
@@ -10,6 +10,7 @@ import { LearnModeWorkspace }    from '../components/Studio/LearnModeWorkspace';
 import { PracticeModeWorkspace } from '../components/Studio/PracticeModeWorkspace';
 import { PerformModeWorkspace }  from '../components/Studio/PerformModeWorkspace';
 import { practiceApi }           from '../api/practice';
+import { recordPracticeSession, studentClassroomApi } from '../api/classroom';
 import styles from './Studio.module.css';
 
 // ── Mode tab type ──────────────────────────────────────────────────────────
@@ -31,6 +32,7 @@ function levelToMode(levelNumber: number): GlobalMode {
 export function Studio() {
   const navigate  = useNavigate();
   const { songId: routeId } = useParams<{ songId: string }>();
+  const [searchParams] = useSearchParams();
 
   // Raw API data
   const [curriculum,     setCurriculum]     = useState<PracticeSessionResponse | null>(null);
@@ -124,14 +126,17 @@ export function Studio() {
   const handleModeSwitch = (mode: GlobalMode) => {
     setGlobalMode(mode);
     const targetLevels = levels.filter(lv => lv.learningMode === mode);
-    const firstMission = targetLevels[0]?.missions?.[0];
-    if (firstMission) {
-      setActiveMission(firstMission);
-      setActiveLevel(targetLevels[0]);
+    const target = targetLevels
+      .flatMap(level => level.missions.map(mission => ({ level, mission })))
+      .find(({ mission }) => mission.status === 'available' || mission.status === 'in_progress');
+    if (target) {
+      setActiveMission(target.mission);
+      setActiveLevel(target.level);
     }
   };
 
   const handleMissionSelect = (mission: PracticeMission, level: LearningLevel) => {
+    if (mission.status === 'locked' || mission.status === 'completed') return;
     setActiveMission(mission);
     setActiveLevel(level);
   };
@@ -156,6 +161,18 @@ export function Studio() {
     } catch (err: any) {
       setError('Could not save mission progress. ' + err.message);
       return;
+    }
+
+    const assignmentId = searchParams.get('assignmentId');
+    if (assignmentId) {
+      const session = await recordPracticeSession({
+        song_id: routeId,
+        phase: Number(searchParams.get('phase') || 1),
+        accuracy: Math.max(0, Math.min(100, score ?? 0)),
+      });
+      await studentClassroomApi.submitAssignment(assignmentId, {
+        practice_session_id: session.id,
+      });
     }
 
     // Advance to next mission in same level, or next level
@@ -197,7 +214,7 @@ export function Studio() {
 
   // ── Workspace renderer ─────────────────────────────────────────────────
   const renderWorkspace = () => {
-    if (!activeMission) return null;
+    if (!activeMission || !routeId) return null;
     const mode = activeLevel?.learningMode ?? 'practice';
 
     if (mode === 'learn') {
@@ -229,6 +246,7 @@ export function Studio() {
         mission={activeMission}
         lyricAlignment={lyricAlignment}
         phrases={phrases}
+        scoreTarget={isJobMode ? { jobId: routeId } : { songId: routeId }}
         onComplete={handleMissionComplete}
       />
     );
