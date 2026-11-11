@@ -61,4 +61,21 @@ export const courseApi = {
     const response = await apiClient.get<CoursePath>('/api/v1/curriculum/paths/ear-first-piano-foundations');
     return response.data;
   },
+  submitAttempt: async (payload: {
+    lesson_id: string;
+    exercise_id: string;
+    item_key: string;
+    category: string;
+    exercise_type: string;
+    input_source: 'on_screen' | 'midi' | 'microphone';
+    expected_answer: string;
+    given_answer?: string;
+    actual_notes: Array<{ pitch: number; note: string; onset: number; velocity: number; source: string }>;
+    response_time_ms: number;
+    hints_used: number;
+    replays_used: number;
+  }): Promise<{ is_correct: boolean; error_type?: string }> => {
+    const response = await apiClient.post('/api/v1/course/attempts', payload);
+    return response.data;
+  },
 };

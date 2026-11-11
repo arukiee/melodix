@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, RotateCcw, Volume2 } from 'lucide-react';
 import { courseApi, type CourseExercise, type CourseLesson as CourseLessonData } from '../api/course';
@@ -14,6 +14,8 @@ export function CourseLesson() {
   const [stageIndex, setStageIndex] = useState(0);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const stageStartedAt = useRef(performance.now());
+  const [replaysUsed, setReplaysUsed] = useState(0);
 
   useEffect(() => {
     courseApi.getPath().then(path => {
@@ -36,6 +38,41 @@ export function CourseLesson() {
     audioEngine.playNote(targetNote);
   };
 
+  useEffect(() => {
+    stageStartedAt.current = performance.now();
+    setSelected(null);
+  }, [stageIndex]);
+
+  const recordAnswer = async (
+    givenAnswer: string,
+    source: 'on_screen' | 'midi' | 'microphone',
+    actualNotes: NoteEvent[],
+  ) => {
+    if (!lesson || !exercise || !targetNote) return;
+    try {
+      const result = await courseApi.submitAttempt({
+        lesson_id: lesson.id,
+        exercise_id: exercise.id,
+        item_key: exercise.content.concept?.pitch_class ?? targetNote,
+        category: 'white_key_notes',
+        exercise_type: stage?.type ?? 'unknown',
+        input_source: source,
+        expected_answer: stage?.type === 'listen_and_identify'
+          ? exercise.content.concept?.pitch_class ?? targetNote
+          : targetNote,
+        given_answer: givenAnswer,
+        actual_notes: actualNotes,
+        response_time_ms: Math.round(performance.now() - stageStartedAt.current),
+        hints_used: 0,
+        replays_used: replaysUsed,
+      });
+      if (result.is_correct) completeStage();
+      else setFeedback(`You played ${givenAnswer}. Listen again and try ${targetNote}.`);
+    } catch {
+      setFeedback('Your answer could not be saved. Check your connection and try again.');
+    }
+  };
+
   const completeStage = () => {
     setFeedback('Correct. Nice listening.');
     if (!isLastStage) {
@@ -48,14 +85,12 @@ export function CourseLesson() {
 
   const handleNoteEvent = (event: NoteEvent) => {
     if (!stage || !targetNote || stage.type === 'listen_and_identify') return;
-    if (event.note === targetNote) completeStage();
-    else setFeedback(`You played ${event.note}. Listen again and try ${targetNote}.`);
+    void recordAnswer(event.note, event.source, [event]);
   };
 
   const chooseOption = (option: string) => {
     setSelected(option);
-    if (option === exercise?.content.concept?.pitch_class) completeStage();
-    else setFeedback(`${option} is a good guess. Replay the sound and listen for the difference.`);
+    void recordAnswer(option, 'on_screen', []);
   };
 
   if (!lesson || !exercise || !stage) {
@@ -76,7 +111,7 @@ export function CourseLesson() {
         <p style={{ color: 'var(--text-secondary)' }}>Step {stageIndex + 1} of {exercise.content.stages?.length ?? 1}</p>
         <h2>{stage.type === 'listen_and_identify' ? 'Which note did you hear?' : stage.type === 'find_and_play' ? `Find and play ${targetNote}` : 'Listen, then play the same note'}</h2>
         <div style={{ display: 'flex', gap: 10, margin: '18px 0' }}>
-          <button type="button" onClick={() => void playTarget()}><Volume2 size={16} /> Replay</button>
+          <button type="button" onClick={() => { setReplaysUsed(count => count + 1); void playTarget(); }}><Volume2 size={16} /> Replay</button>
           <button type="button" onClick={() => { setStageIndex(0); setFeedback(null); }}><RotateCcw size={16} /> Restart</button>
         </div>
         {stage.type === 'listen_and_identify' ? (
