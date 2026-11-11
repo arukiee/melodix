@@ -123,6 +123,11 @@ export function Dashboard() {
 
         {/* Right Stats & AI Panel */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+          <div className={styles.card}>
+            <h2 className={styles.cardTitle}><Target size={20} /> My Mistakes</h2>
+            <p style={{ color: 'var(--text-secondary)', lineHeight: 1.5 }}>Review weak notes and confusion pairs with a focused practice set.</p>
+            <Button variant="secondary" onClick={() => navigate('/mistakes')} style={{ marginTop: 'auto' }}>Practice these</Button>
+          </div>
           <div className={`${styles.card} ${styles.goalCard}`}>
             <h2 className={styles.cardTitle} style={{ justifyContent: 'center' }}>Daily Goal</h2>
             <div className={styles.goalCircle}>

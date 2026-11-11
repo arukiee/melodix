@@ -6,7 +6,7 @@ import { FocusKeyboard } from '../components/Studio/FocusKeyboard';
 import { audioEngine } from '../services/audioEngine';
 import type { NoteEvent } from '../services/inputSource';
 
-export function CourseLesson() {
+export function CourseLesson({ practiceSession = false }: { practiceSession?: boolean }) {
   const { lessonSlug } = useParams<{ lessonSlug: string }>();
   const navigate = useNavigate();
   const [lesson, setLesson] = useState<CourseLessonData | null>(null);
@@ -20,13 +20,23 @@ export function CourseLesson() {
   const [replaysUsed, setReplaysUsed] = useState(0);
 
   useEffect(() => {
-    courseApi.getPath().then(path => {
-      const match = path.modules.flatMap(module => module.units.flatMap(unit => unit.lessons))
-        .find(item => item.slug === lessonSlug);
-      setLesson(match ?? null);
-      setExercise(match?.exercises[0] ?? null);
-    }).catch(() => setFeedback('Lesson content could not be loaded.'));
-  }, [lessonSlug]);
+    const load = async () => {
+      const path = await courseApi.getPath();
+      const lessons = path.modules.flatMap(module => module.units.flatMap(unit => unit.lessons));
+      if (practiceSession) {
+        const targeted = await courseApi.getTargetedPractice();
+        const target = targeted.items[0];
+        const match = lessons.find(item => item.exercises.some(itemExercise => itemExercise.id === target?.exercise_id));
+        setLesson(match ?? null);
+        setExercise(match?.exercises.find(itemExercise => itemExercise.id === target?.exercise_id) ?? null);
+      } else {
+        const match = lessons.find(item => item.slug === lessonSlug);
+        setLesson(match ?? null);
+        setExercise(match?.exercises[0] ?? null);
+      }
+    };
+    load().catch(() => setFeedback('Lesson content could not be loaded.'));
+  }, [lessonSlug, practiceSession]);
 
   const stage = exercise?.content.stages?.[stageIndex];
   const targetNote = exercise?.content.concept?.note;
@@ -78,7 +88,8 @@ export function CourseLesson() {
       setStageIndex(index => index + 1);
       setSelected(null);
     } else {
-      setFeedback('Lesson complete. Great work.');
+      if (practiceSession) navigate('/summary/targeted-practice');
+      else setFeedback('Lesson complete. Great work.');
     }
   };
 

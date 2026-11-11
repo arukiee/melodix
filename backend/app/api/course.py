@@ -1,4 +1,3 @@
-from datetime import datetime, timezone
 from typing import List, Optional
 from uuid import UUID
 
@@ -8,10 +7,11 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_active_student
 from app.core.database import get_db
-from app.models.course_learning import CourseConfusionPair, CourseLearnerItem
+from app.models.course_learning import CourseAttempt, CourseConfusionPair, CourseLearnerItem
 from app.models.curriculum import CurriculumExercise
 from app.models.user import User
-from app.services.course_learning import evaluate_course_attempt, record_attempt
+from app.services.course_learning import baseline_ms_for_item, evaluate_course_attempt, record_attempt
+from app.services.targeted_practice import generate_targeted_practice
 
 router = APIRouter(prefix="/course", tags=["course"])
 
@@ -43,14 +43,24 @@ def submit_course_attempt(
     if not expected_note:
         from fastapi import HTTPException
         raise HTTPException(status_code=422, detail="Exercise has no expected answer")
+    stages = concept.get("stages") or (exercise.content or {}).get("stages") or []
+    exercise_type = "listen_and_identify" if payload.answer_given is not None else "listen_and_play"
+    expected_notes = concept.get("notes") or []
+    baseline = baseline_ms_for_item(
+        db, user_id=current_user.id, item_key=expected_identity, exercise_type=exercise.exercise_type
+    )
     evaluated = evaluate_course_attempt(
+        exercise_type=exercise_type,
         expected_identity=expected_identity,
         expected_note=expected_note,
         answer_given=payload.answer_given,
         notes_played=payload.notes_played,
         response_time_ms=payload.response_time_ms,
-        baseline_ms=None,
+        baseline_ms=baseline,
         hints_used=payload.hints_used,
+        expected_notes=expected_notes,
+        expected_quality=concept.get("quality"),
+        expected_inversion=concept.get("inversion"),
     )
     attempt = record_attempt(
         db,
@@ -87,6 +97,21 @@ def list_course_mistakes(
     confusions = db.query(CourseConfusionPair).filter(
         CourseConfusionPair.user_id == current_user.id,
     ).order_by(CourseConfusionPair.count.desc()).limit(20).all()
+    attempts = db.query(CourseAttempt).filter(
+        CourseAttempt.user_id == current_user.id,
+    ).all()
+    category_totals: dict[str, list[int]] = {}
+    for attempt in attempts:
+        category = (
+            "hearing" if attempt.error_type == "identified_wrong"
+            else "finding" if attempt.error_type == "played_wrong_key"
+            else "speed" if attempt.error_type == "slow_correct"
+            else None
+        )
+        if category:
+            values = category_totals.setdefault(category, [0, 0])
+            values[0] += 1
+            values[1] += int(attempt.is_correct)
     return {
         "weak_items": [
             {"item_key": item.item_key, "category": item.category, "mastery": item.mastery, "due_at": item.due_at}
@@ -96,6 +121,14 @@ def list_course_mistakes(
             {"expected": pair.expected_item, "answered": pair.answered_item, "count": pair.count}
             for pair in confusions
         ],
+        "breakdown": {
+            category: {"count": values[0], "correct": values[1]}
+            for category, values in category_totals.items()
+        },
+        "progress": {
+            "before": round(sum(item.mastery for item in items) / len(items), 2) if items else 0,
+            "after": round(sum(item.mastery for item in items) / len(items), 2) if items else 0,
+        },
     }
 
 
@@ -104,35 +137,4 @@ def targeted_practice(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_student),
 ):
-    """Return deterministic drills for due or repeatedly confused note identities."""
-    weak_items = db.query(CourseLearnerItem).filter(
-        CourseLearnerItem.user_id == current_user.id,
-        CourseLearnerItem.mastery < 0.8,
-    ).order_by(CourseLearnerItem.mastery.asc(), CourseLearnerItem.due_at.asc()).limit(10).all()
-    confusions = db.query(CourseConfusionPair).filter(
-        CourseConfusionPair.user_id == current_user.id,
-    ).order_by(CourseConfusionPair.count.desc()).limit(10).all()
-    exercises = db.query(CurriculumExercise).all()
-    selected: dict[str, dict] = {}
-    for pair in confusions:
-        selected.setdefault(pair.expected_item.upper(), {
-            "reason": f"Often confused with {pair.answered_item}",
-            "count": pair.count,
-        })
-    for item in weak_items:
-        selected.setdefault(item.item_key.upper(), {
-            "reason": "Low mastery",
-            "count": item.incorrect_count,
-        })
-    drills = []
-    for exercise in exercises:
-        concept = (exercise.content or {}).get("concept") or {}
-        identity = str(concept.get("pitch_class") or "").upper()
-        if identity in selected:
-            drills.append({
-                "exercise_id": str(exercise.id),
-                "title": exercise.title,
-                "exercise_type": exercise.exercise_type,
-                **selected[identity],
-            })
-    return {"items": drills[:10], "generated_at": datetime.now(timezone.utc)}
+    return {"items": generate_targeted_practice(db, user_id=current_user.id)}

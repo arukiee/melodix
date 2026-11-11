@@ -56,6 +56,13 @@ export interface CoursePath {
   modules: CourseModule[];
 }
 
+export interface CourseMistakes {
+  weak_items: Array<{ item_key: string; category: string; mastery: number; due_at: string }>;
+  confusion_pairs: Array<{ expected: string; answered: string; count: number }>;
+  breakdown: Record<string, { count: number; correct: number }>;
+  progress: { before: number; after: number };
+}
+
 export const courseApi = {
   getPath: async (): Promise<CoursePath> => {
     const response = await apiClient.get<CoursePath>('/api/v1/curriculum/paths/ear-first-piano-foundations');
@@ -81,6 +88,10 @@ export const courseApi = {
     count: number;
   }> }> => {
     const response = await apiClient.get('/api/v1/course/targeted-practice');
+    return response.data;
+  },
+  getMistakes: async (): Promise<CourseMistakes> => {
+    const response = await apiClient.get<CourseMistakes>('/api/v1/course/mistakes');
     return response.data;
   },
 };
