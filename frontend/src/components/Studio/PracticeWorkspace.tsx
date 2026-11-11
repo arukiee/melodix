@@ -6,7 +6,6 @@ import { SheetMusic } from './SheetMusic';
 import { PianoKeyboard } from './PianoKeyboard';
 import { MetronomeService } from '../../services/metronome';
 import { liveNoteDetector } from '../../services/liveNoteDetector';
-import { FeedbackOverlay } from './FeedbackOverlay';
 import { ChordStrip } from './ChordStrip';
 import { ListenFirstControls } from './ListenFirstControls';
 import { MappingLegend } from './MappingLegend';
@@ -787,12 +786,6 @@ export const PracticeWorkspace: React.FC<PracticeWorkspaceProps> = ({
                     </span>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span style={{ color: 'var(--text-secondary)' }}>Velocity consistency:</span>
-                    <span style={{ fontWeight: 'bold', color: '#10b981' }}>
-                      92% {/* Mock velocity for now */}
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                     <span style={{ color: 'var(--text-secondary)' }}>Overall XP Earned:</span>
                     <span style={{ fontWeight: 'bold', color: '#8b5cf6' }}>
                       +{Math.round(analysisResult.scores.overallScore * 2)} XP
@@ -1203,14 +1196,10 @@ export const PracticeWorkspace: React.FC<PracticeWorkspaceProps> = ({
 
               <SheetMusic timelineNotes={timelineNotes} currentMeasureIndex={activeMeasureIndex} notationMode={notationMode} />
               
-              {isRecording && (
-                <FeedbackOverlay 
-                  currentNote={liveNote} 
-                  expectedNote={"C4"} 
-                  score={95} 
-                  accuracy={0.98} 
-                  timing={0.95} 
-                />
+              {isRecording && !lessonNotes.length && (
+                <p style={{ color: 'var(--text-secondary)', margin: 0 }}>
+                  No reference melody is available for this lesson yet.
+                </p>
               )}
             </div>
 

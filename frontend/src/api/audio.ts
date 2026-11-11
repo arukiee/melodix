@@ -23,6 +23,18 @@ export interface ProcessingJobSummary {
   created_at?: string;
 }
 
+export interface AudioAsset {
+  id: string;
+  song_id?: string | null;
+  original_filename: string;
+  format: string;
+  duration_seconds?: number | null;
+  file_size_bytes: number;
+  is_valid: boolean;
+  validation_errors?: Array<Record<string, unknown>> | null;
+  created_at?: string | null;
+}
+
 export async function getSongById(songId: string): Promise<{ id: string; title: string; composer?: string; artist?: string }> {
   const { data } = await apiClient.get(`/songs/${songId}`);
   return data;
@@ -45,6 +57,22 @@ export async function uploadAudio(file: File, songId?: string): Promise<{ audio_
   } catch (error: any) {
     throw new Error(error.response?.data?.detail || 'Upload failed');
   }
+}
+
+export async function getAudioAssets(): Promise<AudioAsset[]> {
+  const { data } = await apiClient.get<AudioAsset[]>('/api/v1/audio');
+  return data;
+}
+
+export async function getAudioAssetStream(audioAssetId: string): Promise<Blob> {
+  const { data } = await apiClient.get<Blob>(`/api/v1/audio/${audioAssetId}/stream`, {
+    responseType: 'blob',
+  });
+  return data;
+}
+
+export async function deleteAudioAsset(audioAssetId: string): Promise<void> {
+  await apiClient.delete(`/api/v1/audio/${audioAssetId}`);
 }
 
 export async function getPipelineStatus(jobId: string): Promise<ProcessingJobStatus> {

@@ -27,12 +27,37 @@ def midi_to_name(midi: int) -> str:
 SONG_DEFINITIONS: List[Dict[str, Any]] = [
     {
         "title": "Twinkle Twinkle Little Star",
-        "artist": "Jane Taylor",
-        "composer": "Wolfgang Amadeus Mozart",
+        "artist": "Traditional",
+        "composer": "Traditional",
         "genre": "Traditional",
         "difficulty": "Beginner",
         "bpm": 80,
         "notes": [60, 60, 67, 67, 69, 69, 67, 65, 65, 64, 64, 62, 62, 60],
+        "note_duration": 0.5,
+    },
+    {
+        "title": "Happy Birthday",
+        "artist": "Traditional",
+        "composer": "Traditional",
+        "genre": "Traditional",
+        "difficulty": "Beginner",
+        "bpm": 100,
+        "notes": [
+            60, 60, 62, 60, 65, 64,
+            60, 60, 62, 60, 67, 65,
+            60, 60, 72, 69, 65, 64, 62,
+            70, 70, 69, 65, 67, 65,
+        ],
+        "note_duration": 0.5,
+    },
+    {
+        "title": "Mary Had a Little Lamb",
+        "artist": "Traditional",
+        "composer": "Traditional",
+        "genre": "Traditional",
+        "difficulty": "Beginner",
+        "bpm": 90,
+        "notes": [64, 62, 60, 62, 64, 64, 64, 62, 62, 62, 64, 67, 67],
         "note_duration": 0.5,
     },
     {
@@ -46,33 +71,53 @@ SONG_DEFINITIONS: List[Dict[str, Any]] = [
         "note_duration": 0.5,
     },
     {
-        "title": "Moonlight Sonata",
-        "artist": "Ludwig van Beethoven",
-        "composer": "Ludwig van Beethoven",
-        "genre": "Classical",
-        "difficulty": "Intermediate",
-        "bpm": 54,
-        "notes": [56, 56, 56, 56, 56, 56, 56, 56, 56, 56, 56, 56, 61, 59, 61, 64],
-        "note_duration": 0.5,
-    },
-    {
-        "title": "Fur Elise",
-        "artist": "Ludwig van Beethoven",
-        "composer": "Ludwig van Beethoven",
-        "genre": "Classical",
+        "title": "Frère Jacques",
+        "artist": "Traditional",
+        "composer": "Traditional",
+        "genre": "Traditional",
         "difficulty": "Beginner",
-        "bpm": 60,
-        "notes": [76, 75, 76, 75, 76, 71, 74, 72, 69],
+        "bpm": 100,
+        "notes": [60, 62, 64, 60, 60, 62, 64, 60, 64, 65, 67, 64, 65, 67],
         "note_duration": 0.5,
     },
     {
-        "title": "Prelude in C Major",
-        "artist": "Johann Sebastian Bach",
-        "composer": "Johann Sebastian Bach",
-        "genre": "Classical",
+        "title": "Jingle Bells",
+        "artist": "Traditional",
+        "composer": "Traditional",
+        "genre": "Holiday",
         "difficulty": "Beginner",
         "bpm": 110,
-        "notes": [60, 64, 67, 72, 76, 60, 64, 67, 72, 76],
+        "notes": [64, 64, 64, 64, 64, 64, 64, 67, 60, 62, 64],
+        "note_duration": 0.5,
+    },
+    {
+        "title": "Canon in D — Melody Excerpt",
+        "artist": "Johann Pachelbel",
+        "composer": "Johann Pachelbel",
+        "genre": "Classical",
+        "difficulty": "Intermediate",
+        "bpm": 80,
+        "notes": [62, 57, 59, 54, 55, 50, 55, 57, 62, 57, 59, 54],
+        "note_duration": 0.5,
+    },
+    {
+        "title": "River Flows in You — Melody Excerpt",
+        "artist": "Yiruma",
+        "composer": "Yiruma",
+        "genre": "Contemporary",
+        "difficulty": "Intermediate",
+        "bpm": 72,
+        "notes": [69, 76, 78, 79, 78, 76, 74, 76, 69, 76, 78, 79],
+        "note_duration": 0.5,
+    },
+    {
+        "title": "Comptine d’un autre été — Melody Excerpt",
+        "artist": "Yann Tiersen",
+        "composer": "Yann Tiersen",
+        "genre": "Contemporary",
+        "difficulty": "Intermediate",
+        "bpm": 80,
+        "notes": [69, 76, 81, 80, 76, 74, 76, 69, 76, 81, 80, 76],
         "note_duration": 0.5,
     },
 ]
@@ -107,7 +152,9 @@ def seed_transcriptions_and_notes(db: Session):
         total_duration = len(midi_notes) * note_dur
 
         # 2. Find or create the song
-        song = db.query(Song).filter(Song.title.ilike(f"%{title}%")).first()
+        song = db.query(Song).filter(Song.title == title).first()
+        if not song:
+            song = db.query(Song).filter(Song.title.ilike(f"%{title}%")).first()
         if not song:
             song = Song(
                 id=uuid.uuid4(),
@@ -138,6 +185,13 @@ def seed_transcriptions_and_notes(db: Session):
         ).first()
 
         if not audio_asset:
+            hash_owner = db.query(AudioAsset).filter(
+                AudioAsset.file_hash_sha256 == file_hash
+            ).first()
+            if hash_owner:
+                file_hash = hashlib.sha256(
+                    f"{slug}:{song.id}".encode("utf-8")
+                ).hexdigest()
             audio_asset = AudioAsset(
                 id=uuid.uuid4(),
                 user_id=user.id,

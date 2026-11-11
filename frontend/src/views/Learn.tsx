@@ -3,7 +3,7 @@ import { TrendingUp, Compass, Upload, Play, Loader2, AlertCircle } from 'lucide-
 import { motion } from 'framer-motion';
 import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { PracticeWorkspace } from '../components/Studio/PracticeWorkspace';
+import { LearnModeWorkspace } from '../components/Studio/LearnModeWorkspace';
 import { PracticeAnalytics } from '../components/Learn/PracticeAnalytics';
 import ImportSong from '../components/Learn/ImportSong';
 import { PianoJourney } from '../components/Learn/PianoJourney';
@@ -18,7 +18,6 @@ export function Learn() {
   const { profile } = useUser();
   const [activeTab, setActiveTab] = useState<'journey' | 'analytics' | 'import'>('journey');
   const [currentMission, setCurrentMission] = useState<PracticeMission | null>(null);
-  const [currentSongTitle, setCurrentSongTitle] = useState('Piano Lesson');
   const [latestJob, setLatestJob] = useState<ProcessingJobStatus | null>(null);
   const [latestSongTitle, setLatestSongTitle] = useState('Your analyzed song');
 
@@ -47,7 +46,13 @@ export function Learn() {
   };
 
   const handleStartStep = (level: JourneyLevel, step: JourneyStep) => {
-    // Convert a JourneyStep into a PracticeMission for PracticeWorkspace
+    if (latestJob) {
+      const status = latestJob.status.toLowerCase();
+      navigate(status === 'completed' ? `/studio/${latestJob.id}` : `/processing/${latestJob.id}`);
+      return;
+    }
+
+    // Keep generic journey steps in the modern keyboard workspace.
     const missionType = step.type === 'watch' ? 'listen'
       : step.type === 'right_hand' ? 'right_hand'
       : step.type === 'left_hand' ? 'left_hand'
@@ -62,12 +67,10 @@ export function Learn() {
       status: 'available',
       progress: 0,
       bpm: level.id <= 2 ? 60 : level.id <= 4 ? 72 : level.id <= 5 ? 80 : 90,
-      expectedNotes: ['C4', 'D4', 'E4', 'F4', 'G4'],
       xpReward: step.xpReward,
       learningGoal: step.description,
     };
 
-    setCurrentSongTitle(`Level ${level.id}: ${step.title}`);
     setCurrentMission(mission);
   };
 
@@ -97,12 +100,11 @@ export function Learn() {
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.4 }}
     >
-      {/* Show PracticeWorkspace when a mission is active */}
+      {/* Show the modern keyboard workspace when a mission is active */}
       {currentMission ? (
-        <PracticeWorkspace
-          songTitle={currentSongTitle}
+        <LearnModeWorkspace
           mission={currentMission}
-          onBack={() => setCurrentMission(null)}
+          lyricAlignment={null}
           onComplete={handleCompleteMission}
         />
       ) : (

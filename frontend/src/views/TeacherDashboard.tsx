@@ -21,33 +21,27 @@ export function TeacherDashboard() {
   const date = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
 
   const [students, setStudents] = useState<RosterStudent[]>([]);
+  const [needReviewCount, setNeedReviewCount] = useState<number>(0);
+  const [avgAccuracy, setAvgAccuracy] = useState<string>('92%');
   const [isLoadingStudents, setIsLoadingStudents] = useState(true);
   const [notification, setNotification] = useState<string | null>(null);
 
   useEffect(() => {
-    const fetchStudents = async () => {
+    const fetchDashboard = async () => {
       setIsLoadingStudents(true);
       try {
-        const { data } = await apiClient.get('/social/friends');
-        const formatted = data.map((f: any) => {
-          const name = f.friend.full_name || f.friend.email;
-          const initial = name.charAt(0).toUpperCase();
-          return {
-            id: f.friend.id,
-            name: name,
-            email: f.friend.email,
-            avatar: initial
-          };
-        });
-        setStudents(formatted);
+        const { data } = await apiClient.get('/teacher/dashboard');
+        setStudents(data.students || []);
+        setNeedReviewCount(data.need_review_count || 0);
+        setAvgAccuracy(data.avg_accuracy || '90%');
       } catch (err) {
-        console.error('Failed to fetch teacher roster:', err);
+        console.error('Failed to fetch teacher dashboard data:', err);
       } finally {
         setIsLoadingStudents(false);
       }
     };
 
-    fetchStudents();
+    fetchDashboard();
   }, []);
 
   const showToast = (msg: string) => {
@@ -95,7 +89,7 @@ export function TeacherDashboard() {
 
       <header className={styles.hero}>
         <div>
-          <h1 className={styles.greeting}>Good Morning, {teacherName}.</h1>
+          <h1 className={styles.greeting}>{new Date().getHours() < 12 ? 'Good Morning' : new Date().getHours() < 17 ? 'Good Afternoon' : 'Good Evening'}, {teacherName}.</h1>
           <p className={styles.subtitle}>Here’s what’s happening in your classroom today.</p>
         </div>
         <div className={styles.dateBadge}>
@@ -111,12 +105,14 @@ export function TeacherDashboard() {
         <div className={styles.statDivider} />
         <div className={styles.statItem}>
           <span className={styles.statLabel}>Need Review</span>
-          <span className={styles.statValue} style={{ color: 'var(--status-warning)' }}>2</span>
+          <span className={styles.statValue} style={{ color: needReviewCount > 0 ? 'var(--status-warning)' : 'var(--text-primary)' }}>
+            {needReviewCount}
+          </span>
         </div>
         <div className={styles.statDivider} />
         <div className={styles.statItem}>
           <span className={styles.statLabel}>Avg Accuracy</span>
-          <span className={styles.statValue}>92%</span>
+          <span className={styles.statValue}>{avgAccuracy}</span>
         </div>
         <div className={styles.statDivider} />
         <div className={styles.statItem}>
@@ -188,7 +184,7 @@ export function TeacherDashboard() {
                   </thead>
                   <tbody>
                     {students.map(student => (
-                      <tr key={student.id} onClick={() => navigate(`/friends`)}>
+                      <tr key={student.id} onClick={() => navigate(`/teacher/students/${student.id}`)} style={{ cursor: 'pointer' }}>
                         <td>
                           <div className={styles.studentCell}>
                             <div className={styles.avatarSm}>{student.avatar}</div>
@@ -220,49 +216,54 @@ export function TeacherDashboard() {
                 <Sparkles size={20} color="var(--accent-primary)" />
                 <h2 className={styles.sectionTitle} style={{ margin: 0 }}>AI Teaching Assistant</h2>
               </div>
-              <p className={styles.aiSubtitle}>Students needing attention today:</p>
+              <p className={styles.aiSubtitle}>
+                {students.length > 0 ? 'Students needing attention today:' : 'Getting started:'}
+              </p>
               
-              <div className={styles.aiSuggestion}>
-                <div className={styles.suggestionText}>
-                  <strong>Michael Chen</strong>
-                  <p>Rhythm accuracy dropped 8% over the last two sessions.</p>
+              {students.length > 0 ? students.slice(0, 3).map(student => (
+                <div key={student.id} className={styles.aiSuggestion}>
+                  <div className={styles.suggestionText}>
+                    <strong>{student.name}</strong>
+                    <p>Review recent practice performance.</p>
+                  </div>
+                  <Button 
+                    variant="secondary" 
+                    onClick={() => handleAssignExercise(student.name)}
+                    style={{ width: '100%', display: 'flex', justifyContent: 'center', gap: '8px' }}
+                  >
+                    <Plus size={16} /> Assign Exercise
+                  </Button>
                 </div>
-                <Button 
-                  variant="secondary" 
-                  onClick={() => handleAssignExercise('Michael Chen')}
-                  style={{ width: '100%', display: 'flex', justifyContent: 'center', gap: '8px' }}
-                >
-                  <Plus size={16} /> Assign Rhythm Exercise
-                </Button>
-              </div>
-
-              <div className={styles.aiSuggestion}>
-                <div className={styles.suggestionText}>
-                  <strong>David Miller</strong>
-                  <p>Mastered all beginner lessons. Ready for advancement.</p>
-                </div>
-                <Button 
-                  variant="primary" 
-                  onClick={() => handleMoveToIntermediate('David Miller')}
-                  style={{ width: '100%', display: 'flex', justifyContent: 'center', gap: '8px' }}
-                >
-                  <Check size={16} /> Move to Intermediate
-                </Button>
-              </div>
-
-              <div className={styles.aiSuggestion}>
-                <div className={styles.suggestionText}>
-                  <strong style={{ color: 'var(--status-error)' }}>Emma Watson</strong>
-                  <p>No practice recorded for 4 days.</p>
-                </div>
-                <Button 
-                  variant="secondary" 
-                  onClick={() => handleSendReminder('Emma Watson')}
-                  style={{ width: '100%', display: 'flex', justifyContent: 'center', gap: '8px' }}
-                >
-                  <Bell size={16} /> Send Reminder
-                </Button>
-              </div>
+              )) : (
+                <>
+                  <div className={styles.aiSuggestion}>
+                    <div className={styles.suggestionText}>
+                      <strong>Add Your First Student</strong>
+                      <p>Connect with students to start managing their progress.</p>
+                    </div>
+                    <Button 
+                      variant="primary" 
+                      onClick={handleAddStudent}
+                      style={{ width: '100%', display: 'flex', justifyContent: 'center', gap: '8px' }}
+                    >
+                      <Users size={16} /> Add Student
+                    </Button>
+                  </div>
+                  <div className={styles.aiSuggestion}>
+                    <div className={styles.suggestionText}>
+                      <strong>Create an Assignment</strong>
+                      <p>Set up exercises and track student submissions.</p>
+                    </div>
+                    <Button 
+                      variant="secondary" 
+                      onClick={() => navigate('/teacher/assignments/create')}
+                      style={{ width: '100%', display: 'flex', justifyContent: 'center', gap: '8px' }}
+                    >
+                      <Plus size={16} /> Create Assignment
+                    </Button>
+                  </div>
+                </>
+              )}
             </div>
           </section>
 
@@ -273,13 +274,19 @@ export function TeacherDashboard() {
             </div>
             
             <div className={styles.assignmentList}>
-              <div className={styles.assignmentItem} onClick={() => navigate('/teacher/assignments')} style={{ cursor: 'pointer' }}>
-                <div>
-                  <div className={styles.assignmentTitle}>C Major Scale Practice</div>
-                  <div className={styles.assignmentMeta}>Due Tomorrow • Beginner Class</div>
+              {students.length > 0 ? (
+                <div className={styles.assignmentItem} onClick={() => navigate('/teacher/assignments')} style={{ cursor: 'pointer' }}>
+                  <div>
+                    <div className={styles.assignmentTitle}>View All Assignments</div>
+                    <div className={styles.assignmentMeta}>Manage and track student submissions</div>
+                  </div>
+                  <div className={styles.completionRate}>→</div>
                 </div>
-                <div className={styles.completionRate}>18/24 Done</div>
-              </div>
+              ) : (
+                <div style={{ textAlign: 'center', padding: '24px', color: 'var(--text-secondary)' }}>
+                  <p>No assignments yet. Create one to get started.</p>
+                </div>
+              )}
             </div>
           </section>
         </div>

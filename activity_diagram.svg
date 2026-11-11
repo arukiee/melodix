@@ -1,0 +1,138 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 1025" width="760" height="1025" style="background:#ffffff; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+  <defs>
+    <!-- Arrow marker -->
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#111111" />
+    </marker>
+    <style>
+      .caption { font-size: 14px; font-weight: bold; text-anchor: middle; fill: #111; }
+      .act-text { font-size: 11px; font-weight: 500; text-anchor: middle; fill: #111; }
+      .act-sub { font-size: 9.5px; font-weight: 400; text-anchor: middle; fill: #333; }
+      .branch-label { font-size: 11px; font-weight: bold; fill: #111; }
+      .flow-line { stroke: #111111; stroke-width: 1.2; fill: none; marker-end: url(#arrow); }
+      .line-no-arrow { stroke: #111111; stroke-width: 1.2; fill: none; }
+      .act-box { fill: #ffffff; stroke: #111111; stroke-width: 1.3; rx: 7; ry: 7; }
+      .decision { fill: #ffffff; stroke: #111111; stroke-width: 1.3; }
+      .start-node { fill: #111111; }
+      .end-outer { fill: #ffffff; stroke: #111111; stroke-width: 1.5; }
+      .end-inner { fill: #111111; }
+    </style>
+  </defs>
+
+  <!-- ================= 1. START NODE ================= -->
+  <circle class="start-node" cx="380" cy="35" r="11" />
+  <line class="flow-line" x1="380" y1="46" x2="380" y2="70" />
+
+  <!-- ================= 2. OPEN PORTAL / LOGIN ================= -->
+  <rect class="act-box" x="275" y="70" width="210" height="36" />
+  <text class="act-text" x="380" y="93">Open Portal / Login</text>
+  <line class="flow-line" x1="380" y1="106" x2="380" y2="130" />
+
+  <!-- ================= 3. SELECT SONG & MODE ================= -->
+  <rect class="act-box" x="250" y="130" width="260" height="38" />
+  <text class="act-text" x="380" y="147">Select Song Piece &amp; Hand Mode</text>
+  <text class="act-sub" x="380" y="160">(Left / Right / Both Hands, Tempo)</text>
+  <line class="flow-line" x1="380" y1="168" x2="380" y2="195" />
+
+  <!-- ================= 4. DECISION: STEMS & NOTES CACHED? ================= -->
+  <!-- Diamond center (380, 225), half-w=75, half-h=30 -->
+  <polygon class="decision" points="380,195 455,225 380,255 305,225" />
+  <text class="act-text" x="380" y="222">Audio Stems &amp; Notes</text>
+  <text class="act-sub" x="380" y="235">Available in DB/MinIO?</text>
+
+  <!-- Branch: Yes (Down) -->
+  <text class="branch-label" x="386" y="272">Yes</text>
+  <line class="flow-line" x1="380" y1="255" x2="380" y2="355" />
+
+  <!-- Branch: No (Right) -->
+  <text class="branch-label" x="465" y="218">No</text>
+  <line class="flow-line" x1="455" y1="225" x2="520" y2="225" />
+
+  <!-- Box for No branch -->
+  <rect class="act-box" x="520" y="206" width="215" height="42" />
+  <text class="act-text" x="627" y="224">Trigger Demucs Stem Separation</text>
+  <text class="act-sub" x="627" y="238">&amp; Basic Pitch Transcription</text>
+
+  <!-- Route from No branch back into main pipeline -->
+  <path class="flow-line" d="M 627 248 L 627 375 L 515 375" />
+
+  <!-- ================= 5. LOAD VIRTUAL PIANO & SCORE ================= -->
+  <rect class="act-box" x="245" y="355" width="270" height="38" />
+  <text class="act-text" x="380" y="372">Load Virtual Piano &amp; Interactive Score</text>
+  <text class="act-sub" x="380" y="385">(Tone.js Audio &amp; Soundfont Samples)</text>
+  <line class="flow-line" x1="380" y1="393" x2="380" y2="420" />
+
+  <!-- ================= 6. PLAY & CAPTURE KEYSTROKES ================= -->
+  <rect class="act-box" x="245" y="420" width="270" height="38" />
+  <text class="act-text" x="380" y="437">Play Along &amp; Record Keystrokes</text>
+  <text class="act-sub" x="380" y="450">(High-Precision Millisecond Timestamps)</text>
+  <line class="flow-line" x1="380" y1="458" x2="380" y2="485" />
+
+  <!-- ================= 7. DETERMINISTIC SCORING ENGINE ================= -->
+  <rect class="act-box" x="245" y="485" width="270" height="38" />
+  <text class="act-text" x="380" y="502">Run Deterministic Scoring Engine</text>
+  <text class="act-sub" x="380" y="515">(Evaluate Pitch Accuracy &amp; Timing ±Δt)</text>
+  <line class="flow-line" x1="380" y1="523" x2="380" y2="550" />
+
+  <!-- ================= 8. DECISION: MISTAKE THRESHOLD EXCEEDED? ================= -->
+  <!-- Diamond center (380, 580), half-w=80, half-h=30 -->
+  <polygon class="decision" points="380,550 460,580 380,610 300,580" />
+  <text class="act-text" x="380" y="577">Mistakes Exceed</text>
+  <text class="act-sub" x="380" y="590">Weakness Threshold?</text>
+
+  <!-- Branch: Yes (Left) -->
+  <text class="branch-label" x="265" y="574">Yes</text>
+  <path class="flow-line" d="M 300 580 L 195 580 L 195 625" />
+
+  <!-- Box Yes-1: Cluster Weak Measures -->
+  <rect class="act-box" x="80" y="625" width="230" height="36" />
+  <text class="act-text" x="195" y="647">Cluster Weak Measures &amp; Chords</text>
+  <line class="flow-line" x1="195" y1="661" x2="195" y2="685" />
+
+  <!-- Box Yes-2: Synthesize Targeted Drill -->
+  <rect class="act-box" x="80" y="685" width="230" height="36" />
+  <text class="act-text" x="195" y="707">Synthesize Adaptive Targeted Drill</text>
+  <line class="flow-line" x1="195" y1="721" x2="195" y2="745" />
+
+  <!-- Box Yes-3: AI Coach Guidance -->
+  <rect class="act-box" x="80" y="745" width="230" height="36" />
+  <text class="act-text" x="195" y="763">AI Coach Explains Technique</text>
+  <text class="act-sub" x="195" y="775">(Structured Data LLM Guidance)</text>
+  <line class="flow-line" x1="195" y1="781" x2="195" y2="805" />
+
+  <!-- Box Yes-4: Execute Adaptive Drill -->
+  <rect class="act-box" x="80" y="805" width="230" height="36" />
+  <text class="act-text" x="195" y="827">Practice Drill Until Flawless</text>
+  
+  <!-- Flow from Yes branch to merge -->
+  <path class="flow-line" d="M 195 841 L 195 870 L 360 870" />
+
+  <!-- Branch: No (Right) -->
+  <text class="branch-label" x="475" y="574">No</text>
+  <path class="flow-line" d="M 460 580 L 565 580 L 565 710" />
+
+  <!-- Box No-1: Full Song Mastery -->
+  <rect class="act-box" x="455" y="710" width="220" height="36" />
+  <text class="act-text" x="565" y="732">Record High Accuracy &amp; Mastery</text>
+
+  <!-- Flow from No branch to merge -->
+  <path class="flow-line" d="M 565 746 L 565 870 L 400 870" />
+
+  <!-- ================= 9. MERGE DIAMOND ================= -->
+  <!-- Diamond center (380, 870), half-w=20, half-h=15 -->
+  <polygon class="decision" points="380,855 400,870 380,885 360,870" />
+  <line class="flow-line" x1="380" y1="885" x2="380" y2="905" />
+
+  <!-- ================= 10. UPDATE PROGRESS & ANALYTICS ================= -->
+  <rect class="act-box" x="250" y="905" width="260" height="36" />
+  <text class="act-text" x="380" y="927">Update Student Progress &amp; Analytics</text>
+  <line class="flow-line" x1="380" y1="941" x2="380" y2="960" />
+
+  <!-- ================= 11. FINAL END NODE ================= -->
+  <circle class="end-outer" cx="380" cy="970" r="10" />
+  <circle class="end-inner" cx="380" cy="970" r="6" />
+
+  <!-- ================= CAPTION ================= -->
+  <text class="caption" x="380" y="1010">Fig 5.3 Activity Diagram</text>
+
+</svg>

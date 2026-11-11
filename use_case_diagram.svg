@@ -1,0 +1,245 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 780" width="1080" height="780" style="background:#ffffff; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+  <defs>
+    <!-- Arrow marker for <<include>> -->
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 9 5 L 0 9" fill="none" stroke="#111111" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+    </marker>
+    <style>
+      .actor-label { font-size: 13px; font-weight: 600; text-anchor: middle; fill: #111; }
+      .actor-sub { font-size: 10.5px; font-weight: 400; text-anchor: middle; fill: #444; }
+      .box-title { font-size: 15px; font-weight: bold; text-anchor: middle; fill: #111; }
+      .usecase-text { font-size: 11px; text-anchor: middle; fill: #111; font-weight: 500; }
+      .usecase-sub { font-size: 9.5px; text-anchor: middle; fill: #333; }
+      .include-text { font-size: 9px; fill: #222; font-style: italic; text-anchor: middle; font-weight: 500; }
+      .caption { font-size: 13.5px; font-weight: bold; text-anchor: middle; fill: #111; }
+      .line { stroke: #222222; stroke-width: 1.1; fill: none; }
+      .dashed-include { stroke: #222222; stroke-width: 1.1; stroke-dasharray: 4,3; fill: none; marker-end: url(#arrow); }
+      .actor-shape { stroke: #111111; stroke-width: 1.6; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+      .actor-head { stroke: #111111; stroke-width: 1.6; fill: #ffffff; }
+      .oval { fill: #ffffff; stroke: #222222; stroke-width: 1.2; }
+      .boundary { fill: #ffffff; stroke: #222222; stroke-width: 1.4; }
+    </style>
+  </defs>
+
+  <!-- ================= SYSTEM BOUNDARY ================= -->
+  <rect class="boundary" x="185" y="25" width="690" height="705" />
+  
+  <!-- Boundary Box Title -->
+  <text class="box-title" x="530" y="60">Melodix: Adaptive Music Learning System</text>
+
+  <!-- ================= STICK FIGURES (ACTORS) ================= -->
+  
+  <!-- Actor 1: Student (Left Top) -->
+  <g transform="translate(85, 230)">
+    <circle class="actor-head" cx="0" cy="-35" r="14" />
+    <line class="actor-shape" x1="0" y1="-21" x2="0" y2="14" />
+    <line class="actor-shape" x1="-18" y1="-7" x2="18" y2="-7" />
+    <line class="actor-shape" x1="0" y1="14" x2="-14" y2="40" />
+    <line class="actor-shape" x1="0" y1="14" x2="14" y2="40" />
+    <text class="actor-label" x="0" y="58">Student</text>
+  </g>
+
+  <!-- Actor 2: Admin (Left Bottom) -->
+  <g transform="translate(85, 570)">
+    <circle class="actor-head" cx="0" cy="-35" r="14" />
+    <line class="actor-shape" x1="0" y1="-21" x2="0" y2="14" />
+    <line class="actor-shape" x1="-18" y1="-7" x2="18" y2="-7" />
+    <line class="actor-shape" x1="0" y1="14" x2="-14" y2="40" />
+    <line class="actor-shape" x1="0" y1="14" x2="14" y2="40" />
+    <text class="actor-label" x="0" y="58">Admin</text>
+  </g>
+
+  <!-- Actor 3: Database (PostgreSQL / MinIO) (Right Top) -->
+  <g transform="translate(975, 220)">
+    <circle class="actor-head" cx="0" cy="-35" r="14" />
+    <line class="actor-shape" x1="0" y1="-21" x2="0" y2="14" />
+    <line class="actor-shape" x1="-18" y1="-7" x2="18" y2="-7" />
+    <line class="actor-shape" x1="0" y1="14" x2="-14" y2="40" />
+    <line class="actor-shape" x1="0" y1="14" x2="14" y2="40" />
+    <text class="actor-label" x="0" y="58">Database</text>
+    <text class="actor-sub" x="0" y="72">(PostgreSQL / MinIO)</text>
+  </g>
+
+  <!-- Actor 4: Visualization Service (Right Bottom) -->
+  <g transform="translate(975, 420)">
+    <circle class="actor-head" cx="0" cy="-35" r="14" />
+    <line class="actor-shape" x1="0" y1="-21" x2="0" y2="14" />
+    <line class="actor-shape" x1="-18" y1="-7" x2="18" y2="-7" />
+    <line class="actor-shape" x1="0" y1="14" x2="-14" y2="40" />
+    <line class="actor-shape" x1="0" y1="14" x2="14" y2="40" />
+    <text class="actor-label" x="0" y="58">Visualization Service</text>
+    <text class="actor-sub" x="0" y="72">(Tone.js / Recharts)</text>
+  </g>
+
+
+  <!-- ================= LEFT COLUMN USE CASES ================= -->
+  
+  <!-- 1. Select Song & Practice Mode -->
+  <!-- Center: (320, 110), rx: 100, ry: 18 -->
+  <g transform="translate(320, 110)">
+    <ellipse class="oval" cx="0" cy="0" rx="98" ry="17" />
+    <text class="usecase-text" x="0" y="4">Select Song &amp; Practice Mode</text>
+  </g>
+
+  <!-- 2. Perform on Virtual Piano -->
+  <!-- Center: (320, 168), rx: 98, ry: 17 -->
+  <g transform="translate(320, 168)">
+    <ellipse class="oval" cx="0" cy="0" rx="98" ry="17" />
+    <text class="usecase-text" x="0" y="4">Perform on Virtual Piano</text>
+  </g>
+
+  <!-- 3. Practice Hand Coordination -->
+  <!-- Center: (320, 226), rx: 98, ry: 17 -->
+  <g transform="translate(320, 226)">
+    <ellipse class="oval" cx="0" cy="0" rx="98" ry="17" />
+    <text class="usecase-text" x="0" y="4">Practice Hand Coordination</text>
+  </g>
+
+  <!-- 4. Engage in Targeted Drills -->
+  <!-- Center: (320, 284), rx: 98, ry: 17 -->
+  <g transform="translate(320, 284)">
+    <ellipse class="oval" cx="0" cy="0" rx="98" ry="17" />
+    <text class="usecase-text" x="0" y="4">Engage in Targeted Drills</text>
+  </g>
+
+  <!-- 5. Request AI Pedagogical Coaching -->
+  <!-- Center: (320, 345), rx: 104, ry: 20 -->
+  <g transform="translate(320, 345)">
+    <ellipse class="oval" cx="0" cy="0" rx="104" ry="20" />
+    <text class="usecase-text" x="0" y="-1">Request AI Pedagogical</text>
+    <text class="usecase-text" x="0" y="12">Coaching and Explanations</text>
+  </g>
+
+  <!-- 6. View Student Progress & Analytics -->
+  <!-- Center: (320, 410), rx: 104, ry: 19 -->
+  <g transform="translate(320, 410)">
+    <ellipse class="oval" cx="0" cy="0" rx="104" ry="19" />
+    <text class="usecase-text" x="0" y="-1">View Student Progress</text>
+    <text class="usecase-text" x="0" y="12">&amp; Accuracy Analytics</text>
+  </g>
+
+  <!-- 7. Upload & Ingest Audio Tracks -->
+  <!-- Center: (320, 485), rx: 98, ry: 17 -->
+  <g transform="translate(320, 485)">
+    <ellipse class="oval" cx="0" cy="0" rx="98" ry="17" />
+    <text class="usecase-text" x="0" y="4">Upload &amp; Ingest Audio Tracks</text>
+  </g>
+
+  <!-- 8. Manage Song Catalog & Curriculum -->
+  <!-- Center: (320, 545), rx: 104, ry: 19 -->
+  <g transform="translate(320, 545)">
+    <ellipse class="oval" cx="0" cy="0" rx="104" ry="19" />
+    <text class="usecase-text" x="0" y="-1">Manage Song Catalog</text>
+    <text class="usecase-text" x="0" y="12">&amp; Hand-Seeded Lessons</text>
+  </g>
+
+  <!-- 9. Inspect Student Practice Logs -->
+  <!-- Center: (320, 608), rx: 104, ry: 19 -->
+  <g transform="translate(320, 608)">
+    <ellipse class="oval" cx="0" cy="0" rx="104" ry="19" />
+    <text class="usecase-text" x="0" y="-1">Inspect Student Practice</text>
+    <text class="usecase-text" x="0" y="12">Logs &amp; Mistakes</text>
+  </g>
+
+  <!-- 10. Monitor System & Audio Pipelines -->
+  <!-- Center: (320, 670), rx: 104, ry: 19 -->
+  <g transform="translate(320, 670)">
+    <ellipse class="oval" cx="0" cy="0" rx="104" ry="19" />
+    <text class="usecase-text" x="0" y="-1">Monitor Audio Pipelines</text>
+    <text class="usecase-text" x="0" y="12">&amp; System Health</text>
+  </g>
+
+
+  <!-- ================= RIGHT COLUMN USE CASES (SYSTEM & ML) ================= -->
+
+  <!-- 1. Separate Stems & Transcribe (Demucs + Basic Pitch) -->
+  <!-- Center: (710, 110), rx: 125, ry: 21 -->
+  <g transform="translate(710, 110)">
+    <ellipse class="oval" cx="0" cy="0" rx="125" ry="21" />
+    <text class="usecase-text" x="0" y="-2">Separate Stems &amp; Transcribe</text>
+    <text class="usecase-sub" x="0" y="12">(Demucs + Basic Pitch)</text>
+  </g>
+
+  <!-- 2. Detect Mistakes Deterministically (Timing & Pitch) -->
+  <!-- Center: (710, 168), rx: 125, ry: 21 -->
+  <g transform="translate(710, 168)">
+    <ellipse class="oval" cx="0" cy="0" rx="125" ry="21" />
+    <text class="usecase-text" x="0" y="-2">Detect Mistakes Deterministically</text>
+    <text class="usecase-sub" x="0" y="12">(Timing &amp; Pitch Offsets)</text>
+  </g>
+
+  <!-- 3. Synthesize Adaptive Drills (Error Clustering) -->
+  <!-- Center: (710, 284), rx: 125, ry: 21 -->
+  <g transform="translate(710, 284)">
+    <ellipse class="oval" cx="0" cy="0" rx="125" ry="21" />
+    <text class="usecase-text" x="0" y="-2">Synthesize Adaptive Drills</text>
+    <text class="usecase-sub" x="0" y="12">(Error Clustering)</text>
+  </g>
+
+  <!-- 4. Formulate Coaching Explanations (Structured LLM) -->
+  <!-- Center: (710, 345), rx: 125, ry: 21 -->
+  <g transform="translate(710, 345)">
+    <ellipse class="oval" cx="0" cy="0" rx="125" ry="21" />
+    <text class="usecase-text" x="0" y="-2">Formulate Coaching Explanations</text>
+    <text class="usecase-sub" x="0" y="12">(Structured LLM Guidance)</text>
+  </g>
+
+
+  <!-- ================= ACTOR LINES (LEFT) ================= -->
+  
+  <!-- From Student (85, 230) to top 6 ovals -->
+  <line class="line" x1="103" y1="223" x2="222" y2="110" />
+  <line class="line" x1="103" y1="223" x2="222" y2="168" />
+  <line class="line" x1="103" y1="223" x2="222" y2="226" />
+  <line class="line" x1="103" y1="223" x2="222" y2="284" />
+  <line class="line" x1="103" y1="223" x2="216" y2="345" />
+  <line class="line" x1="103" y1="223" x2="216" y2="410" />
+
+  <!-- From Admin (85, 570) to bottom 4 ovals -->
+  <line class="line" x1="103" y1="563" x2="222" y2="485" />
+  <line class="line" x1="103" y1="563" x2="216" y2="545" />
+  <line class="line" x1="103" y1="563" x2="216" y2="608" />
+  <line class="line" x1="103" y1="563" x2="216" y2="670" />
+
+
+  <!-- ================= DASHED <<INCLUDE>> ARROWS (PARALLEL, HORIZONTAL) ================= -->
+  
+  <!-- 1. Select Song (right edge = 418, 110) -> Transcribe (left edge = 585, 110) -->
+  <line class="dashed-include" x1="418" y1="110" x2="583" y2="110" />
+  <rect x="473" y="99" width="56" height="15" fill="#ffffff" />
+  <text class="include-text" x="501" y="110">&lt;&lt;include&gt;&gt;</text>
+
+  <!-- 2. Virtual Piano (right edge = 418, 168) -> Detect Mistakes (left edge = 585, 168) -->
+  <line class="dashed-include" x1="418" y1="168" x2="583" y2="168" />
+  <rect x="473" y="157" width="56" height="15" fill="#ffffff" />
+  <text class="include-text" x="501" y="168">&lt;&lt;include&gt;&gt;</text>
+
+  <!-- 3. Targeted Drills (right edge = 418, 284) -> Synthesize Drills (left edge = 585, 284) -->
+  <line class="dashed-include" x1="418" y1="284" x2="583" y2="284" />
+  <rect x="473" y="273" width="56" height="15" fill="#ffffff" />
+  <text class="include-text" x="501" y="284">&lt;&lt;include&gt;&gt;</text>
+
+  <!-- 4. Coaching (right edge = 424, 345) -> Formulate Coaching (left edge = 585, 345) -->
+  <line class="dashed-include" x1="424" y1="345" x2="583" y2="345" />
+  <rect x="476" y="334" width="56" height="15" fill="#ffffff" />
+  <text class="include-text" x="504" y="345">&lt;&lt;include&gt;&gt;</text>
+
+
+  <!-- ================= ACTOR LINES (RIGHT) ================= -->
+  
+  <!-- Right Actor 1: Database (Left edge = 957, 213) -->
+  <line class="line" x1="835" y1="110" x2="957" y2="213" />
+  <line class="line" x1="835" y1="168" x2="957" y2="213" />
+  <line class="line" x1="835" y1="284" x2="957" y2="213" />
+  <line class="line" x1="835" y1="345" x2="957" y2="213" />
+
+  <!-- Right Actor 2: Visualization Service (Left edge = 957, 413) -->
+  <line class="line" x1="835" y1="168" x2="957" y2="413" />
+  <line class="line" x1="835" y1="284" x2="957" y2="413" />
+  <line class="line" x1="835" y1="345" x2="957" y2="413" />
+
+
+  <!-- ================= CAPTION ================= -->
+  <text class="caption" x="530" y="755">Fig 5.1 Use Case Diagram</text>
+
+</svg>

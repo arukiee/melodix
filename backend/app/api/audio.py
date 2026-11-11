@@ -8,9 +8,14 @@ Endpoints:
 
 import uuid
 import hashlib
+import logging
+from io import BytesIO
 from datetime import datetime, timezone
-from typing import Optional
-from fastapi import APIRouter, UploadFile, File, Depends, Form, HTTPException, status
+from typing import List, Optional
+from fastapi import APIRouter, UploadFile, File, Depends, Form, HTTPException, Response, status
+from fastapi.responses import StreamingResponse
+from minio.error import S3Error
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -18,6 +23,7 @@ from app.api.deps import get_current_user
 from app.models.user import User
 from app.models.audio_asset import AudioAsset
 from app.models.processing_job import ProcessingJob
+from app.models.song import Song
 from app.core.enums import AudioSourceType, ProcessingJobStage
 from app.schemas.pipeline import AudioUploadResponse, AudioAssetSchema
 
@@ -43,6 +49,15 @@ FORMAT_SIGNATURES = {
 
 MAX_FILE_SIZE = 100 * 1024 * 1024  # 100 MB
 MIN_FILE_SIZE = 1024               # 1 KB
+CONTENT_TYPES = {
+    "wav": "audio/wav",
+    "mp3": "audio/mpeg",
+    "flac": "audio/flac",
+    "ogg": "audio/ogg",
+    "m4a": "audio/mp4",
+    "mid": "audio/midi",
+    "midi": "audio/midi",
+}
 
 
 def _detect_format_from_bytes(header: bytes) -> str | None:
@@ -61,6 +76,17 @@ def _get_extension(filename: str) -> str:
     if "." in filename:
         return filename.rsplit(".", 1)[-1].lower()
     return ""
+
+
+def _is_deleted(asset: AudioAsset) -> bool:
+    return any(
+        isinstance(error, dict) and error.get("code") == "DELETED"
+        for error in (asset.validation_errors or [])
+    )
+
+
+def _content_type(audio_format: str) -> str:
+    return CONTENT_TYPES.get(audio_format, "application/octet-stream")
 
 
 @router.post(
@@ -93,7 +119,7 @@ async def upload_audio(
     7. Return 202 Accepted with job ID for polling
     """
     # ── 1. Read file content ──────────────────────────────────────────────
-    content = await file.read()
+    content = await file.read(MAX_FILE_SIZE + 1)
     file_size = len(content)
 
     if file_size < MIN_FILE_SIZE:
@@ -112,18 +138,30 @@ async def upload_audio(
     detected_format = _detect_format_from_bytes(header)
     extension = _get_extension(file.filename or "unknown")
 
-    # Use magic bytes if available, fall back to extension
-    audio_format = detected_format or extension
-
-    if audio_format not in SUPPORTED_FORMATS:
+    if extension and extension not in SUPPORTED_FORMATS:
         raise HTTPException(
             status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            detail=(
-                f"Unsupported format: '{audio_format}'. "
-                f"Supported: {', '.join(sorted(SUPPORTED_FORMATS))}. "
-                "V1 supports piano audio and MIDI files only."
-            ),
+            detail="Unsupported audio file extension.",
         )
+
+    # Require content detection for supported formats; do not trust filenames alone.
+    audio_format = detected_format
+
+    if audio_format not in SUPPORTED_FORMATS or (
+        extension and {extension, audio_format} not in ({"mid", "midi"}, {audio_format})
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail="File content does not match a supported audio format.",
+        )
+
+    if song_id:
+        try:
+            song_uuid = uuid.UUID(song_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid song ID.") from exc
+        if not db.query(Song).filter(Song.id == song_uuid).first():
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Song not found.")
 
     # ── 3. Compute SHA-256 hash ───────────────────────────────────────────
     file_hash = hashlib.sha256(content).hexdigest()
@@ -177,12 +215,15 @@ async def upload_audio(
     # ── 5. Store in MinIO ─────────────────────────────────────────────────
     try:
         from app.storage.minio_service import minio_service
-        minio_service.upload_bytes(storage_path, content, content_type=file.content_type or "application/octet-stream")
-    except Exception as e:
+        if minio_service is None:
+            raise RuntimeError("Storage service unavailable")
+        minio_service.upload_bytes(storage_path, content, content_type=_content_type(audio_format))
+    except Exception:
         db.rollback()
+        logging.exception("Audio upload failed while storing asset %s", asset_id)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to store file: {str(e)}",
+            detail="Failed to store audio file.",
         )
 
     # ── 6. Create ProcessingJob ───────────────────────────────────────────
@@ -203,7 +244,23 @@ async def upload_audio(
             pass
             
     db.add(processing_job)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        try:
+            minio_service.delete(storage_path)
+        except Exception:
+            logging.exception("Failed to clean up stored audio asset %s", asset_id)
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Audio file already exists.") from exc
+    except Exception as exc:
+        db.rollback()
+        try:
+            minio_service.delete(storage_path)
+        except Exception:
+            logging.exception("Failed to clean up stored audio asset %s", asset_id)
+        logging.exception("Audio upload database commit failed for asset %s", asset_id)
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to save audio metadata.") from exc
 
     # ── 7. Dispatch Celery pipeline task ──────────────────────────────────
     try:
@@ -224,6 +281,95 @@ async def upload_audio(
     )
 
 
+@router.get("", response_model=List[AudioAssetSchema], summary="List uploaded audio assets")
+async def list_audio_assets(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    assets = db.query(AudioAsset).filter(
+        AudioAsset.user_id == current_user.id,
+    ).order_by(AudioAsset.created_at.desc()).all()
+    return [asset for asset in assets if not _is_deleted(asset)]
+
+
+@router.get(
+    "/{audio_asset_id}/stream",
+    summary="Stream an uploaded audio asset",
+)
+async def stream_audio_asset(
+    audio_asset_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    asset = db.query(AudioAsset).filter(
+        AudioAsset.id == audio_asset_id,
+        AudioAsset.user_id == current_user.id,
+    ).first()
+    if not asset or _is_deleted(asset):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Audio asset not found.")
+
+    try:
+        from app.storage.minio_service import minio_service
+        if minio_service is None:
+            raise RuntimeError("Storage service unavailable")
+        content = minio_service.download(asset.storage_path)
+    except S3Error as exc:
+        if exc.code in {"NoSuchKey", "NoSuchObject", "NoSuchBucket"}:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Audio asset not found.") from exc
+        logging.exception("Audio stream storage failure for asset %s", audio_asset_id)
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Audio storage is unavailable.") from exc
+    except Exception as exc:
+        logging.exception("Audio stream failure for asset %s", audio_asset_id)
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Audio storage is unavailable.") from exc
+
+    return StreamingResponse(
+        BytesIO(content),
+        media_type=_content_type(asset.format),
+        headers={
+            "Content-Length": str(len(content)),
+            "Content-Disposition": "inline",
+        },
+    )
+
+
+@router.delete("/{audio_asset_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete an uploaded audio asset")
+async def delete_audio_asset(
+    audio_asset_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    asset = db.query(AudioAsset).filter(
+        AudioAsset.id == audio_asset_id,
+        AudioAsset.user_id == current_user.id,
+    ).first()
+    if not asset or _is_deleted(asset):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Audio asset not found.")
+
+    try:
+        from app.storage.minio_service import minio_service
+        if minio_service is None:
+            raise RuntimeError("Storage service unavailable")
+        minio_service.delete(asset.storage_path)
+    except S3Error as exc:
+        if exc.code in {"NoSuchKey", "NoSuchObject", "NoSuchBucket"}:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Audio asset not found.") from exc
+        logging.exception("Audio delete storage failure for asset %s", audio_asset_id)
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Audio storage is unavailable.") from exc
+    except Exception as exc:
+        logging.exception("Audio delete failure for asset %s", audio_asset_id)
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Audio storage is unavailable.") from exc
+
+    asset.is_valid = False
+    asset.validation_errors = [{"code": "DELETED", "message": "Audio asset deleted"}]
+    try:
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        logging.exception("Audio delete metadata update failed for asset %s", audio_asset_id)
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to delete audio metadata.") from exc
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.get(
     "/{audio_asset_id}",
     response_model=AudioAssetSchema,
@@ -240,7 +386,7 @@ async def get_audio_asset(
         AudioAsset.user_id == current_user.id,
     ).first()
 
-    if not asset:
+    if not asset or _is_deleted(asset):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Audio asset not found.",

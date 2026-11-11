@@ -15,6 +15,7 @@ from typing import List
 from app.core.database import get_db
 from app.api.deps import get_current_user
 from app.models.user import User
+from app.models.audio_asset import AudioAsset
 from app.models.processing_job import ProcessingJob
 from app.models.transcription import Transcription
 from app.models.provenance import ProcessingProvenance
@@ -50,6 +51,7 @@ async def get_pipeline_status(
     """
     job = db.query(ProcessingJob).filter(
         ProcessingJob.id == job_id,
+        ProcessingJob.user_id == current_user.id,
     ).first()
 
     if not job:
@@ -135,6 +137,7 @@ async def get_pipeline_artifacts(
     """
     job = db.query(ProcessingJob).filter(
         ProcessingJob.id == job_id,
+        ProcessingJob.user_id == current_user.id,
     ).first()
 
     if not job:
@@ -191,6 +194,7 @@ async def get_transcription_notes(
     """
     job = db.query(ProcessingJob).filter(
         ProcessingJob.id == job_id,
+        ProcessingJob.user_id == current_user.id,
     ).first()
 
     if not job:
@@ -253,6 +257,12 @@ async def get_job_curriculum(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    job = db.query(ProcessingJob).filter(
+        ProcessingJob.id == job_id,
+        ProcessingJob.user_id == current_user.id,
+    ).first()
+    if not job:
+        raise HTTPException(status_code=404, detail="Processing job not found.")
     try:
         return start_job_session(db, current_user.id, job_id)
     except LookupError as exc:
@@ -297,9 +307,16 @@ async def import_song(
                 detail="No valid MIDI or Audio source found for this song. Please upload a source first."
             )
     else:
+        asset = db.query(AudioAsset).filter(
+            AudioAsset.id == source_info["asset_id"],
+            AudioAsset.user_id == current_user.id,
+        ).first()
+        if not asset:
+            raise HTTPException(status_code=404, detail="Audio source not found.")
         # If we found an existing source, we should find its most recent processing job
         existing_job = db.query(ProcessingJob).filter(
-            ProcessingJob.audio_asset_id == source_info["asset_id"]
+            ProcessingJob.audio_asset_id == source_info["asset_id"],
+            ProcessingJob.user_id == current_user.id,
         ).order_by(ProcessingJob.created_at.desc()).first()
         
         if existing_job:

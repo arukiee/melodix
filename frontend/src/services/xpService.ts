@@ -1,4 +1,7 @@
-/* XP Service — localStorage-based XP and achievement tracking */
+/* XP Service — dual-layer tracking: backend API primary + localStorage offline cache */
+
+import { apiClient } from '../api/client';
+import type { StudentStats, SongProgress, PracticeSession, Phase } from '../types/progress';
 
 export interface Achievement {
   id: string;
@@ -27,6 +30,10 @@ export interface SessionRecord {
   bpm: number;
   pitchScore: number;
   rhythmScore: number;
+  songId?: string;
+  phase?: Phase;
+  targetBpm?: number;
+  lessonId?: string;
 }
 
 const XP_KEY = 'melodix_xp_state';
@@ -109,7 +116,7 @@ class XPService {
     const newSession: SessionRecord = { ...session, id: Date.now().toString() };
     state.sessions = [newSession, ...state.sessions.slice(0, 49)]; // keep last 50
 
-    // Update streak
+    // Update streak locally
     const today = new Date().toDateString();
     if (state.lastPracticeDate !== today) {
       const yesterday = new Date(Date.now() - 86400000).toDateString();
@@ -148,7 +155,106 @@ class XPService {
     check('streak_7', state.streak >= 7);
 
     saveState(state);
+
+    // Write-behind to backend if songId is provided and auth token exists
+    if (session.songId) {
+      apiClient.post('/students/me/sessions', {
+        song_id: session.songId,
+        phase: session.phase || 1,
+        accuracy: session.score,
+        pitch_score: session.pitchScore,
+        rhythm_score: session.rhythmScore,
+        bpm: session.bpm,
+        target_bpm: session.targetBpm,
+        duration_seconds: session.durationSeconds,
+        lesson_id: session.lessonId,
+      }).catch(err => {
+        console.warn('[XP] Failed to sync session to backend:', err);
+      });
+    }
+
     return newlyUnlocked;
+  }
+
+  // --- Backend API Integrations ---
+
+  async fetchStats(): Promise<StudentStats> {
+    try {
+      const { data } = await apiClient.get<any>('/students/me/stats');
+      // Sync local cache
+      const state = loadState();
+      state.totalXP = data.total_xp ?? data.totalXp ?? state.totalXP;
+      state.streak = data.streak ?? state.streak;
+      saveState(state);
+      return {
+        totalXp: data.total_xp ?? data.totalXp ?? 0,
+        streak: data.streak ?? 0,
+        totalSessions: data.total_sessions ?? data.totalSessions ?? 0,
+        totalPracticeMinutes: data.total_practice_minutes ?? data.totalPracticeMinutes ?? 0,
+        songsMastered: data.songs_mastered ?? data.songsMastered ?? 0,
+        songsInProgress: data.songs_in_progress ?? data.songsInProgress ?? 0,
+        level: data.level ?? 1,
+        levelTitle: data.level_title ?? data.levelTitle ?? 'Beginner',
+      };
+    } catch {
+      // Fallback to local state
+      const state = loadState();
+      const level = getLevel(state.totalXP);
+      return {
+        totalXp: state.totalXP,
+        streak: state.streak,
+        totalSessions: state.sessions.length,
+        totalPracticeMinutes: this.getTotalPracticeMinutes(),
+        songsMastered: 0,
+        songsInProgress: state.sessions.length > 0 ? 1 : 0,
+        level,
+        levelTitle: getLevelTitle(level),
+      };
+    }
+  }
+
+  async fetchProgress(): Promise<SongProgress[]> {
+    try {
+      const { data } = await apiClient.get<any[]>('/students/me/progress');
+      return (data || []).map(item => ({
+        songId: item.song_id ?? item.songId,
+        songTitle: item.song_title ?? item.songTitle ?? 'Unknown Song',
+        phases: (item.phases || []).map((p: any) => ({
+          phase: p.phase,
+          accuracy: p.accuracy,
+          mastered: p.mastered,
+          masteredAt: p.mastered_at ?? p.masteredAt,
+          sessionCount: p.session_count ?? p.sessionCount ?? 0,
+        })),
+        mastered: item.mastered,
+        masteredAt: item.mastered_at ?? item.masteredAt,
+        lastPlayedAt: item.last_played_at ?? item.lastPlayedAt,
+      }));
+    } catch {
+      return [];
+    }
+  }
+
+  async fetchSessions(limit = 20): Promise<PracticeSession[]> {
+    try {
+      const { data } = await apiClient.get<any[]>('/students/me/sessions', { params: { limit } });
+      return (data || []).map(s => ({
+        id: s.id,
+        songId: s.song_id ?? s.songId,
+        phase: s.phase,
+        accuracy: s.accuracy,
+        pitchScore: s.pitch_score ?? s.pitchScore,
+        rhythmScore: s.rhythm_score ?? s.rhythmScore,
+        bpm: s.bpm,
+        targetBpm: s.target_bpm ?? s.targetBpm,
+        durationSeconds: s.duration_seconds ?? s.durationSeconds,
+        xpEarned: s.xp_earned ?? s.xpEarned,
+        lessonId: s.lesson_id ?? s.lessonId,
+        createdAt: s.created_at ?? s.createdAt,
+      }));
+    } catch {
+      return [];
+    }
   }
 
   getLevel(): number { return getLevel(loadState().totalXP); }

@@ -1,0 +1,263 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 1060" width="1100" height="1060" style="background:#ffffff; font-family: Arial, Helvetica, sans-serif;">
+  <defs>
+    <!-- Open arrow for dependency -->
+    <marker id="dep-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M 0 1 L 9 5 L 0 9" fill="none" stroke="#000000" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+    </marker>
+    <style>
+      .caption { font-size: 18px; font-weight: 900; text-anchor: middle; fill: #000000; }
+      .class-title { font-size: 16px; font-weight: 900; text-anchor: middle; fill: #000000; }
+      .member-text { font-size: 13.5px; font-weight: 800; fill: #000000; font-family: Arial, sans-serif; }
+      .method-text { font-size: 13.5px; font-weight: 800; fill: #000000; font-family: Arial, sans-serif; }
+      .assoc-label { font-size: 13px; font-weight: 900; fill: #000000; }
+      .cardinality { font-size: 14px; font-weight: 900; fill: #000000; }
+      .line { stroke: #000000; stroke-width: 2; fill: none; }
+      .dep-line { stroke: #000000; stroke-width: 2; stroke-dasharray: 6,5; fill: none; marker-end: url(#dep-arrow); }
+      .class-box { fill: #ffffff; stroke: #000000; stroke-width: 2.2; }
+      .divider { stroke: #000000; stroke-width: 1.8; }
+    </style>
+  </defs>
+
+  <!-- ================= ROW 1 (TOP) ================= -->
+
+  <!-- 1. Admin (X=40, Y=35, W=290, H=165) -->
+  <g transform="translate(40, 35)">
+    <rect class="class-box" width="290" height="165" />
+    <text class="class-title" x="145" y="24">Admin</text>
+    <line class="divider" x1="0" y1="34" x2="290" y2="34" />
+    <text class="member-text" x="12" y="55">- adminId : String</text>
+    <text class="member-text" x="12" y="74">- name : String</text>
+    <text class="member-text" x="12" y="93">- role : String</text>
+    <line class="divider" x1="0" y1="105" x2="290" y2="105" />
+    <text class="method-text" x="12" y="127">+ uploadSong()</text>
+    <text class="method-text" x="12" y="148">+ triggerPipeline()</text>
+  </g>
+
+  <!-- 2. Student (X=405, Y=35, W=290, H=165) -->
+  <g transform="translate(405, 35)">
+    <rect class="class-box" width="290" height="165" />
+    <text class="class-title" x="145" y="24">Student</text>
+    <line class="divider" x1="0" y1="34" x2="290" y2="34" />
+    <text class="member-text" x="12" y="55">- studentId : String</text>
+    <text class="member-text" x="12" y="74">- name : String</text>
+    <text class="member-text" x="12" y="93">- skillLevel : String</text>
+    <line class="divider" x1="0" y1="105" x2="290" y2="105" />
+    <text class="method-text" x="12" y="127">+ selectSong()</text>
+    <text class="method-text" x="12" y="148">+ startPractice()</text>
+  </g>
+
+  <!-- 3. Teacher (X=770, Y=35, W=290, H=165) -->
+  <g transform="translate(770, 35)">
+    <rect class="class-box" width="290" height="165" />
+    <text class="class-title" x="145" y="24">Teacher</text>
+    <line class="divider" x1="0" y1="34" x2="290" y2="34" />
+    <text class="member-text" x="12" y="55">- teacherId : String</text>
+    <text class="member-text" x="12" y="74">- name : String</text>
+    <text class="member-text" x="12" y="93">- studioName : String</text>
+    <line class="divider" x1="0" y1="105" x2="290" y2="105" />
+    <text class="method-text" x="12" y="127">+ assignLesson()</text>
+    <text class="method-text" x="12" y="148">+ inspectLogs()</text>
+  </g>
+
+
+  <!-- ================= ROW 2 (MIDDLE) ================= -->
+
+  <!-- 4. Song (X=40, Y=280, W=290, H=180) -->
+  <g transform="translate(40, 280)">
+    <rect class="class-box" width="290" height="180" />
+    <text class="class-title" x="145" y="24">Song</text>
+    <line class="divider" x1="0" y1="34" x2="290" y2="34" />
+    <text class="member-text" x="12" y="55">- songId : String</text>
+    <text class="member-text" x="12" y="74">- title : String</text>
+    <text class="member-text" x="12" y="93">- bpm : int</text>
+    <text class="member-text" x="12" y="112">- difficulty : String</text>
+    <line class="divider" x1="0" y1="124" x2="290" y2="124" />
+    <text class="method-text" x="12" y="146">+ extractStems()</text>
+    <text class="method-text" x="12" y="167">+ transcribeNotes()</text>
+  </g>
+
+  <!-- 5. PracticeSession (X=405, Y=280, W=290, H=180) -->
+  <g transform="translate(405, 280)">
+    <rect class="class-box" width="290" height="180" />
+    <text class="class-title" x="145" y="24">PracticeSession</text>
+    <line class="divider" x1="0" y1="34" x2="290" y2="34" />
+    <text class="member-text" x="12" y="55">- sessionId : String</text>
+    <text class="member-text" x="12" y="74">- studentId : String</text>
+    <text class="member-text" x="12" y="93">- handMode : String</text>
+    <text class="member-text" x="12" y="112">- accuracy : double</text>
+    <line class="divider" x1="0" y1="124" x2="290" y2="124" />
+    <text class="method-text" x="12" y="146">+ recordKeystroke()</text>
+    <text class="method-text" x="12" y="167">+ evaluateAttempt()</text>
+  </g>
+
+  <!-- 6. Lesson (X=770, Y=280, W=290, H=180) -->
+  <g transform="translate(770, 280)">
+    <rect class="class-box" width="290" height="180" />
+    <text class="class-title" x="145" y="24">Lesson</text>
+    <line class="divider" x1="0" y1="34" x2="290" y2="34" />
+    <text class="member-text" x="12" y="55">- lessonId : String</text>
+    <text class="member-text" x="12" y="74">- targetHand : String</text>
+    <text class="member-text" x="12" y="93">- targetTempo : int</text>
+    <text class="member-text" x="12" y="112">- status : String</text>
+    <line class="divider" x1="0" y1="124" x2="290" y2="124" />
+    <text class="method-text" x="12" y="146">+ assignStudent()</text>
+    <text class="method-text" x="12" y="167">+ markComplete()</text>
+  </g>
+
+
+  <!-- ================= ROW 3 (LOWER) ================= -->
+
+  <!-- 7. Mistake (X=40, Y=540, W=290, H=180) -->
+  <g transform="translate(40, 540)">
+    <rect class="class-box" width="290" height="180" />
+    <text class="class-title" x="145" y="24">Mistake</text>
+    <line class="divider" x1="0" y1="34" x2="290" y2="34" />
+    <text class="member-text" x="12" y="55">- mistakeId : String</text>
+    <text class="member-text" x="12" y="74">- errorType : String</text>
+    <text class="member-text" x="12" y="93">- expectedPitch : int</text>
+    <text class="member-text" x="12" y="112">- playedPitch : int</text>
+    <line class="divider" x1="0" y1="124" x2="290" y2="124" />
+    <text class="method-text" x="12" y="146">+ classifyError()</text>
+    <text class="method-text" x="12" y="167">+ getCategory()</text>
+  </g>
+
+  <!-- 8. AICoachFeedback (X=405, Y=540, W=290, H=180) -->
+  <g transform="translate(405, 540)">
+    <rect class="class-box" width="290" height="180" />
+    <text class="class-title" x="145" y="24">AICoachFeedback</text>
+    <line class="divider" x1="0" y1="34" x2="290" y2="34" />
+    <text class="member-text" x="12" y="55">- feedbackId : String</text>
+    <text class="member-text" x="12" y="74">- techniqueTip : String</text>
+    <text class="member-text" x="12" y="93">- rhythmAdvice : String</text>
+    <text class="member-text" x="12" y="112">- explanation : String</text>
+    <line class="divider" x1="0" y1="124" x2="290" y2="124" />
+    <text class="method-text" x="12" y="146">+ formulateAdvice()</text>
+    <text class="method-text" x="12" y="167">+ explainMistakes()</text>
+  </g>
+
+  <!-- 9. NoteEvent (X=770, Y=540, W=290, H=180) -->
+  <g transform="translate(770, 540)">
+    <rect class="class-box" width="290" height="180" />
+    <text class="class-title" x="145" y="24">NoteEvent</text>
+    <line class="divider" x1="0" y1="34" x2="290" y2="34" />
+    <text class="member-text" x="12" y="55">- noteId : String</text>
+    <text class="member-text" x="12" y="74">- pitch : int</text>
+    <text class="member-text" x="12" y="93">- startTime : double</text>
+    <text class="member-text" x="12" y="112">- hand : String</text>
+    <line class="divider" x1="0" y1="124" x2="290" y2="124" />
+    <text class="method-text" x="12" y="146">+ getPitchName()</text>
+    <text class="method-text" x="12" y="167">+ isChordNote()</text>
+  </g>
+
+
+  <!-- ================= ROW 4 (BOTTOM) ================= -->
+
+  <!-- 10. AdaptiveDrill (X=40, Y=780, W=290, H=170) -->
+  <g transform="translate(40, 780)">
+    <rect class="class-box" width="290" height="170" />
+    <text class="class-title" x="145" y="24">AdaptiveDrill</text>
+    <line class="divider" x1="0" y1="34" x2="290" y2="34" />
+    <text class="member-text" x="12" y="55">- drillId : String</text>
+    <text class="member-text" x="12" y="74">- startMeasure : int</text>
+    <text class="member-text" x="12" y="93">- endMeasure : int</text>
+    <text class="member-text" x="12" y="112">- tempo : int</text>
+    <line class="divider" x1="0" y1="124" x2="290" y2="124" />
+    <text class="method-text" x="12" y="146">+ loopPassage()</text>
+    <text class="method-text" x="12" y="167">+ verifyMastery()</text>
+  </g>
+
+  <!-- 11. PracticeHistory (X=770, Y=780, W=290, H=170) -->
+  <g transform="translate(770, 780)">
+    <rect class="class-box" width="290" height="170" />
+    <text class="class-title" x="145" y="24">PracticeHistory</text>
+    <line class="divider" x1="0" y1="34" x2="290" y2="34" />
+    <text class="member-text" x="12" y="55">- historyId : String</text>
+    <text class="member-text" x="12" y="74">- totalAttempts : int</text>
+    <text class="member-text" x="12" y="93">- bestAccuracy : double</text>
+    <text class="member-text" x="12" y="112">- lastPracticed : Date</text>
+    <line class="divider" x1="0" y1="124" x2="290" y2="124" />
+    <text class="method-text" x="12" y="146">+ updateHistory()</text>
+    <text class="method-text" x="12" y="167">+ aggregateMetrics()</text>
+  </g>
+
+
+  <!-- ================= ASSOCIATIONS (NON-OVERLAPPING & BOLD) ================= -->
+
+  <!-- Top Row Horizontal: Admin -> Student (330 to 405) -->
+  <line class="line" x1="330" y1="115" x2="405" y2="115" />
+  <text class="assoc-label" x="345" y="105">manages</text>
+  <text class="cardinality" x="335" y="133">1</text>
+  <text class="cardinality" x="380" y="133">0..*</text>
+
+  <!-- Top Row Horizontal: Student -> Teacher (695 to 770) -->
+  <line class="line" x1="695" y1="115" x2="770" y2="115" />
+  <text class="assoc-label" x="702" y="105">assigned to</text>
+  <text class="cardinality" x="700" y="133">0..*</text>
+  <text class="cardinality" x="745" y="133">0..*</text>
+
+  <!-- Vertical Top to Middle: Teacher -> Lesson (915, 200 to 915, 280) -->
+  <line class="line" x1="915" y1="200" x2="915" y2="280" />
+  <text class="assoc-label" x="925" y="245">creates</text>
+  <text class="cardinality" x="895" y="225">1</text>
+  <text class="cardinality" x="890" y="270">0..*</text>
+
+  <!-- Diagonal Top to Middle: Student -> Song (405, 160 to 330, 310) -->
+  <line class="line" x1="405" y1="160" x2="330" y2="310" />
+  <text class="assoc-label" x="375" y="235">has</text>
+  <text class="cardinality" x="385" y="185">0..*</text>
+  <text class="cardinality" x="340" y="295">0..*</text>
+
+  <!-- Middle Row Horizontal: Song -> PracticeSession (330 to 405) -->
+  <line class="line" x1="330" y1="370" x2="405" y2="370" />
+  <text class="assoc-label" x="335" y="360">required by</text>
+  <text class="cardinality" x="335" y="390">0..*</text>
+  <text class="cardinality" x="380" y="390">0..*</text>
+
+  <!-- Middle Row Horizontal: PracticeSession -> Lesson (695 to 770) -->
+  <line class="line" x1="695" y1="370" x2="770" y2="370" />
+  <text class="assoc-label" x="718" y="360">has</text>
+  <text class="cardinality" x="700" y="390">1</text>
+  <text class="cardinality" x="745" y="390">0..*</text>
+
+  <!-- Middle to Lower: PracticeSession to Mistake (Dashed diagonal 405, 430 to 330, 560) -->
+  <line class="dep-line" x1="405" y1="430" x2="335" y2="555" />
+  <text class="assoc-label" x="375" y="490">generated for</text>
+  <text class="cardinality" x="385" y="455">1</text>
+  <text class="cardinality" x="340" y="540">0..*</text>
+
+  <!-- Left Column Vertical: Mistake -> AdaptiveDrill (185, 720 to 185, 780) -->
+  <line class="line" x1="185" y1="720" x2="185" y2="774" />
+  <polygon points="185,780 179,770 191,770" fill="#000000" />
+  <text class="assoc-label" x="195" y="755">creates</text>
+  <text class="cardinality" x="160" y="740">1</text>
+  <text class="cardinality" x="155" y="770">1..*</text>
+
+  <!-- Middle Center Vertical: PracticeSession -> AICoachFeedback (550, 460 to 550, 540) -->
+  <line class="line" x1="550" y1="460" x2="550" y2="540" />
+  <text class="assoc-label" x="560" y="505">has</text>
+  <text class="cardinality" x="530" y="485">1</text>
+  <text class="cardinality" x="525" y="525">0..*</text>
+
+  <!-- Lower Row Horizontal: AICoachFeedback -> NoteEvent (695 to 770) -->
+  <line class="line" x1="695" y1="630" x2="770" y2="630" />
+  <text class="assoc-label" x="708" y="620">provides</text>
+  <text class="cardinality" x="700" y="650">1</text>
+  <text class="cardinality" x="745" y="650">0..*</text>
+
+  <!-- Bottom Row Horizontal: AdaptiveDrill -> PracticeHistory (330 to 770) -->
+  <line class="line" x1="330" y1="865" x2="770" y2="865" />
+  <text class="assoc-label" x="535" y="855">has</text>
+  <text class="cardinality" x="340" y="885">1</text>
+  <text class="cardinality" x="740" y="885">0..*</text>
+
+  <!-- Diagonal Lower to Bottom: AICoachFeedback -> PracticeHistory (Dashed 695, 680 to 770, 790) -->
+  <line class="dep-line" x1="695" y1="680" x2="765" y2="785" />
+  <text class="assoc-label" x="735" y="735">used for model improvement</text>
+  <text class="cardinality" x="700" y="705">0..*</text>
+  <text class="cardinality" x="745" y="775">0..*</text>
+
+
+  <!-- ================= CAPTION ================= -->
+  <text class="caption" x="550" y="1025">Fig 5.4 Class Diagram</text>
+
+</svg>

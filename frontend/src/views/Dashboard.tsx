@@ -1,10 +1,13 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Flame, Sparkles, BookOpen, Clock, Target, PlayCircle, Loader2 } from 'lucide-react';
+import { Flame, Sparkles, BookOpen, Clock, Target, PlayCircle, Loader2, Layers, CheckCircle } from 'lucide-react';
 import { Button } from '../components/Button';
 import { motion } from 'framer-motion';
 import { useUser } from '../context/UserContext';
 import { apiClient } from '../api/client';
+import { xpService } from '../services/xpService';
+import { studentClassroomApi, type StudentAssignment } from '../api/classroom';
+import type { StudentStats } from '../types/progress';
 import styles from './Dashboard.module.css';
 
 interface CurriculumLesson {
@@ -25,6 +28,8 @@ export function Dashboard() {
   const { profile } = useUser();
   const userName = profile.firstName || profile.full_name?.split(' ')[0] || profile.email?.split('@')[0] || 'Musician';
   const [curriculum, setCurriculum] = useState<CurriculumLesson[]>([]);
+  const [stats, setStats] = useState<StudentStats | null>(null);
+  const [assignments, setAssignments] = useState<StudentAssignment[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
@@ -40,6 +45,8 @@ export function Dashboard() {
       }
     };
     fetchCurriculum();
+    xpService.fetchStats().then(setStats).catch(() => {});
+    studentClassroomApi.getAssignments().then(setAssignments).catch(() => {});
   }, []);
 
   const activeLesson = curriculum.length > 0 ? curriculum[0] : null;
@@ -52,7 +59,7 @@ export function Dashboard() {
       transition={{ duration: 0.4 }}
     >
       <header className={styles.header}>
-        <h1 className={styles.greeting}>Good Afternoon, {userName}</h1>
+        <h1 className={styles.greeting}>{new Date().getHours() < 12 ? 'Good Morning' : new Date().getHours() < 17 ? 'Good Afternoon' : 'Good Evening'}, {userName}</h1>
         <div className={styles.date}>Personalized AI Piano Curriculum</div>
       </header>
 
@@ -119,11 +126,21 @@ export function Dashboard() {
           <div className={`${styles.card} ${styles.goalCard}`}>
             <h2 className={styles.cardTitle} style={{ justifyContent: 'center' }}>Daily Goal</h2>
             <div className={styles.goalCircle}>
-              <svg width="120" height="120" viewBox="0 0 120 120">
-                <circle cx="60" cy="60" r="54" fill="none" stroke="var(--bg-elevated)" strokeWidth="8" />
-                <circle cx="60" cy="60" r="54" fill="none" stroke="var(--accent-primary)" strokeWidth="8" strokeDasharray="339" strokeDashoffset="180" strokeLinecap="round" style={{ transform: 'rotate(-90deg)', transformOrigin: '50% 50%' }} />
-              </svg>
-              <div className={styles.goalText}>15<span style={{ fontSize: '14px', color: 'var(--text-secondary)' }}>/30</span></div>
+              {(() => {
+                const mins = stats?.totalPracticeMinutes ?? 0;
+                const target = 30;
+                const pct = Math.min(100, Math.round((mins / target) * 100));
+                const offset = Math.round(339 - (339 * pct) / 100);
+                return (
+                  <>
+                    <svg width="120" height="120" viewBox="0 0 120 120">
+                      <circle cx="60" cy="60" r="54" fill="none" stroke="var(--bg-elevated)" strokeWidth="8" />
+                      <circle cx="60" cy="60" r="54" fill="none" stroke="var(--accent-primary)" strokeWidth="8" strokeDasharray="339" strokeDashoffset={offset} strokeLinecap="round" style={{ transform: 'rotate(-90deg)', transformOrigin: '50% 50%', transition: 'stroke-dashoffset 0.6s ease' }} />
+                    </svg>
+                    <div className={styles.goalText}>{mins}<span style={{ fontSize: '14px', color: 'var(--text-secondary)' }}>/{target}</span></div>
+                  </>
+                );
+              })()}
             </div>
             <div className={styles.goalLabel}>minutes practice completed</div>
           </div>
@@ -133,11 +150,61 @@ export function Dashboard() {
               <Sparkles size={20} /> AI Curriculum Coach
             </h2>
             <p className={styles.aiText}>
-              Start practicing to let AI curriculum coach guide you.
+              {stats && stats.totalSessions > 0
+                ? `You've completed ${stats.totalSessions} practice sessions (${stats.songsMastered} songs mastered). Keep your ${stats.streak}-day streak going!`
+                : 'Start your first practice session on the Piano Journey to let AI coach evaluate your playing.'}
             </p>
           </div>
         </div>
       </div>
+
+      {/* Class Assignments Due Section */}
+      {assignments.length > 0 && (
+        <section className={styles.section} style={{ marginTop: '32px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+            <h2 className={styles.cardTitle} style={{ marginBottom: 0 }}>
+              <Layers size={20} color="var(--accent-primary)" style={{ marginRight: '8px' }} />
+              Classroom Assignments ({assignments.length})
+            </h2>
+            <Button variant="ghost" onClick={() => navigate('/classes')}>View My Classes →</Button>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '16px' }}>
+            {assignments.slice(0, 3).map((a) => (
+              <div
+                key={a.id}
+                className={styles.card}
+                onClick={() => navigate(`/classes/${a.class_id}`)}
+                style={{ cursor: 'pointer', padding: '16px' }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                  <span style={{ fontSize: '11px', fontWeight: 700, color: '#818cf8', textTransform: 'uppercase' }}>
+                    {a.class_name}
+                  </span>
+                  <span style={{
+                    fontSize: '11px', fontWeight: 600, padding: '2px 8px', borderRadius: '10px',
+                    background: a.status === 'graded' ? 'rgba(34, 197, 94, 0.1)' : a.status === 'submitted' ? 'rgba(59, 130, 246, 0.1)' : 'rgba(234, 179, 8, 0.1)',
+                    color: a.status === 'graded' ? '#22c55e' : a.status === 'submitted' ? '#3b82f6' : '#eab308'
+                  }}>
+                    {a.status.toUpperCase()}
+                  </span>
+                </div>
+
+                <h3 style={{ fontSize: '15px', fontWeight: 600, margin: '8px 0 4px', color: '#fff' }}>{a.title}</h3>
+                <div style={{ fontSize: '12px', color: '#888', marginBottom: '12px' }}>
+                  Piece: <strong style={{ color: '#ccc' }}>{a.song_title}</strong> (Phase {a.target_phase})
+                </div>
+
+                {a.due_date && (
+                  <div style={{ fontSize: '11px', color: '#aaa', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    <Clock size={12} /> Due {new Date(a.due_date).toLocaleDateString()}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* 3-Tier Curriculum Path Section */}
       <section className={styles.section} style={{ marginTop: '48px' }}>
@@ -147,7 +214,7 @@ export function Dashboard() {
             Structured Curriculum Progression ({curriculum.length} Lessons)
           </h2>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--status-warning)', fontWeight: 600 }}>
-            <Flame size={20} /> Active Learner
+            <Flame size={20} /> {stats?.streak ?? 0} Day Streak • Level {stats?.level ?? 1} {stats?.levelTitle ?? 'Beginner'}
           </div>
         </div>
 

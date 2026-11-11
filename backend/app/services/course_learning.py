@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from statistics import median
+from typing import Optional, Sequence
 
 from sqlalchemy.orm import Session
 from sqlalchemy import func
@@ -19,6 +20,11 @@ ERROR_TYPES = {
     "hint_dependent",
     "identified_wrong",
     "played_wrong_key",
+    "wrong_quality",
+    "missing_note",
+    "extra_note",
+    "wrong_inversion",
+    "invalid",
 }
 
 
@@ -28,32 +34,117 @@ class EvaluatedAttempt:
     error_type: Optional[str]
 
 
+def baseline_ms_for_item(db: Session, *, user_id, item_key: str, exercise_type: str) -> Optional[int]:
+    values = [
+        value
+        for (value,) in db.query(CourseAttempt.response_time_ms).filter(
+            CourseAttempt.user_id == user_id,
+            CourseAttempt.item_key == item_key,
+            CourseAttempt.exercise_type == exercise_type,
+            CourseAttempt.is_correct.is_(True),
+            CourseAttempt.response_time_ms.is_not(None),
+        ).order_by(CourseAttempt.created_at.desc()).limit(20).all()
+        if value is not None
+    ]
+    return round(median(values)) if values else None
+
+
+def _due(value: datetime) -> bool:
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value <= datetime.now(timezone.utc)
+
+
 def evaluate_course_attempt(
     *,
+    exercise_type: str,
     expected_identity: str,
-    expected_note: str,
+    expected_note: str | None,
     answer_given: Optional[str],
     notes_played: list[dict],
     response_time_ms: Optional[int],
     baseline_ms: Optional[int],
     hints_used: int,
+    expected_notes: Sequence[str] = (),
+    expected_quality: Optional[str] = None,
+    expected_inversion: Optional[str] = None,
 ) -> EvaluatedAttempt:
-    identity_correct = answer_given is None or answer_given.strip().upper() == expected_identity.upper()
-    played_notes = {
+    normalized_type = exercise_type.lower()
+    if normalized_type == "listen_and_identify":
+        if not answer_given or not answer_given.strip():
+            return EvaluatedAttempt(False, "invalid")
+        return EvaluatedAttempt(
+            answer_given.strip().upper() == expected_identity.upper(),
+            None if answer_given.strip().upper() == expected_identity.upper() else "identified_wrong",
+        )
+
+    if normalized_type in {"listen_and_play", "find_and_play", "echo"} and not notes_played:
+        return EvaluatedAttempt(False, "invalid")
+
+    played_notes = [
         str(note.get("note", "")).strip().upper()
         for note in notes_played
         if isinstance(note, dict)
-    }
-    played_correct = not notes_played or expected_note.upper() in played_notes
-    if answer_given is not None and not identity_correct:
-        return EvaluatedAttempt(False, "identified_wrong")
-    if notes_played and not played_correct:
-        return EvaluatedAttempt(False, "played_wrong_key")
+    ]
+    expected_sequence = [note.upper() for note in expected_notes] or (
+        [expected_note.upper()] if expected_note else []
+    )
+    if normalized_type == "echo":
+        if played_notes != expected_sequence:
+            return EvaluatedAttempt(False, "random_note")
+    elif expected_quality or expected_inversion:
+        played_set = set(played_notes)
+        expected_set = set(expected_sequence)
+        if len(played_notes) > len(expected_sequence):
+            return EvaluatedAttempt(False, "extra_note")
+        if expected_quality and not any(
+            str(note.get("quality", "")).lower() == expected_quality.lower()
+            for note in notes_played
+        ):
+            return EvaluatedAttempt(False, "wrong_quality")
+        if expected_inversion and notes_played[0].get("inversion") not in (None, expected_inversion):
+            return EvaluatedAttempt(False, "wrong_inversion")
+        if not expected_set.issubset(played_set):
+            return EvaluatedAttempt(False, "missing_note")
+    else:
+        if played_notes != expected_sequence:
+            if expected_sequence and expected_sequence[0] in played_notes:
+                return EvaluatedAttempt(False, "played_wrong_key" if normalized_type != "chord" else "extra_note")
+            wrong = _classify_wrong_note(
+                expected_sequence[0] if expected_sequence else "",
+                played_notes[0] if played_notes else None,
+            )
+            return EvaluatedAttempt(
+                False,
+                "played_wrong_key" if normalized_type != "chord" else wrong.error_type,
+            )
     if hints_used:
         return EvaluatedAttempt(True, "hint_dependent")
     if baseline_ms and response_time_ms and response_time_ms > baseline_ms * 1.5:
         return EvaluatedAttempt(True, "slow_correct")
     return EvaluatedAttempt(True, None)
+
+
+def _classify_wrong_note(expected: str, given: Optional[str]) -> EvaluatedAttempt:
+    if not given:
+        return EvaluatedAttempt(False, "random_note")
+    expected_parts = _note_parts(expected)
+    given_parts = _note_parts(given)
+    if expected_parts and given_parts:
+        expected_pitch, expected_octave = expected_parts
+        given_pitch, given_octave = given_parts
+        if expected_pitch == given_pitch and expected_octave != given_octave:
+            return EvaluatedAttempt(False, "octave_error")
+        pitch_order = {
+            "C": 0, "C#": 1, "D": 2, "D#": 3, "E": 4,
+            "F": 5, "F#": 6, "G": 7, "G#": 8, "A": 9,
+            "A#": 10, "B": 11,
+        }
+        if expected_octave == given_octave and expected_pitch in pitch_order and given_pitch in pitch_order:
+            distance = abs(pitch_order[expected_pitch] - pitch_order[given_pitch])
+            if 1 <= distance <= 2:
+                return EvaluatedAttempt(False, "adjacent_key")
+    return EvaluatedAttempt(False, "random_note")
 
 
 def _note_parts(note: str) -> tuple[str, int] | None:
@@ -79,27 +170,7 @@ def classify_attempt(
         if baseline_ms and response_time_ms and response_time_ms > baseline_ms * 1.5:
             return EvaluatedAttempt(True, "slow_correct")
         return EvaluatedAttempt(True, None)
-    if not given:
-        return EvaluatedAttempt(False, "wrong_note")
-
-    expected_parts = _note_parts(expected)
-    given_parts = _note_parts(given)
-    if expected_parts and given_parts:
-        expected_pitch, expected_octave = expected_parts
-        given_pitch, given_octave = given_parts
-        if expected_pitch == given_pitch and expected_octave != given_octave:
-            return EvaluatedAttempt(False, "octave_error")
-        if expected_octave == given_octave:
-            pitch_order = {
-                "C": 0, "C#": 1, "D": 2, "D#": 3, "E": 4,
-                "F": 5, "F#": 6, "G": 7, "G#": 8, "A": 9,
-                "A#": 10, "B": 11,
-            }
-            if expected_pitch in pitch_order and given_pitch in pitch_order:
-                distance = abs(pitch_order[expected_pitch] - pitch_order[given_pitch])
-                if distance <= 2:
-                    return EvaluatedAttempt(False, "adjacent_key")
-    return EvaluatedAttempt(False, "random_note")
+    return _classify_wrong_note(expected, given)
 
 
 def _next_due(box: int, now: datetime) -> datetime:
@@ -131,13 +202,9 @@ def record_attempt(
     ).first()
     baseline = None
     if learner and learner.correct_count:
-        baseline = db.query(func.avg(CourseAttempt.response_time_ms)).filter(
-            CourseAttempt.user_id == user_id,
-            CourseAttempt.item_key == item_key,
-            CourseAttempt.is_correct.is_(True),
-            CourseAttempt.response_time_ms.is_not(None),
-        ).scalar()
-        baseline = int(baseline) if baseline else None
+        baseline = baseline_ms_for_item(
+            db, user_id=user_id, item_key=item_key, exercise_type=exercise_type
+        )
     evaluated = evaluated or classify_attempt(
         expected_answer, given_answer, response_time_ms, baseline, hints_used
     )

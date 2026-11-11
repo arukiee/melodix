@@ -76,8 +76,8 @@ export function Onboarding() {
         setLoadingStep(prev => {
           if (prev >= 3) {
             clearInterval(interval);
-            setTimeout(() => {
-              completeOnboarding(accountType || 'student', {
+            setTimeout(async () => {
+              await completeOnboarding(accountType || 'student', {
                 pianoExperience: experience || '',
                 favoriteGenres: genres,
                 dailyPracticeGoal: practiceTime || '',

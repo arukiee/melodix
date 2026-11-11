@@ -28,6 +28,8 @@ def update_users_me(
         current_user.full_name = updates.full_name
     if updates.avatar_url is not None:
         current_user.avatar_url = updates.avatar_url
+    if updates.role is not None and updates.role.upper() in ("STUDENT", "TEACHER", "ADMIN"):
+        current_user.role = updates.role.upper()
     db.commit()
     db.refresh(current_user)
     return current_user

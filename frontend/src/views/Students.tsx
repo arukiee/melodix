@@ -1,24 +1,46 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search, Filter, Plus, ChevronRight } from 'lucide-react';
+import { Search, Filter, Plus, ChevronRight, Loader2 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
+import { apiClient } from '../api/client';
 import styles from './Students.module.css';
 
-const mockStudents = [
-  { id: '1', name: 'Sarah Jenkins', avatar: 'S', lastActive: '2 hrs ago', lesson: 'Clair de Lune', time: '4.5 hrs', accuracy: '94%', status: 'On Track', statusColor: 'var(--status-success)' },
-  { id: '2', name: 'Michael Chen', avatar: 'M', lastActive: '1 day ago', lesson: 'Für Elise', time: '2.1 hrs', accuracy: '82%', status: 'Needs Review', statusColor: 'var(--status-warning)' },
-  { id: '3', name: 'Emma Watson', avatar: 'E', lastActive: '4 days ago', lesson: 'Canon in D', time: '0 hrs', accuracy: '--', status: 'Inactive', statusColor: 'var(--status-error)' },
-  { id: '4', name: 'David Miller', avatar: 'D', lastActive: '5 hrs ago', lesson: 'Gymnopédie No.1', time: '3.2 hrs', accuracy: '89%', status: 'On Track', statusColor: 'var(--status-success)' },
-  { id: '5', name: 'Jessica Lee', avatar: 'J', lastActive: '2 days ago', lesson: 'Minuet in G', time: '1.5 hrs', accuracy: '85%', status: 'On Track', statusColor: 'var(--status-success)' },
-];
+interface StudentItem {
+  id: string;
+  name: string;
+  avatar: string;
+  lastActive: string;
+  lesson: string;
+  time: string;
+  accuracy: string;
+  status: string;
+  statusColor: string;
+}
 
 export function Students() {
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
+  const [students, setStudents] = useState<StudentItem[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
 
-  const filteredStudents = mockStudents.filter(s => s.name.toLowerCase().includes(search.toLowerCase()));
+  useEffect(() => {
+    const fetchStudents = async () => {
+      setIsLoading(true);
+      try {
+        const { data } = await apiClient.get('/teacher/students');
+        setStudents(data);
+      } catch (err) {
+        console.error('Failed to fetch students:', err);
+      } finally {
+        setIsLoading(false);
+      }
+    };
+    fetchStudents();
+  }, []);
+
+  const filteredStudents = students.filter(s => s.name.toLowerCase().includes(search.toLowerCase()));
 
   return (
     <div className={styles.container}>
@@ -27,7 +49,7 @@ export function Students() {
           <h1 className={styles.title}>All Students</h1>
           <p className={styles.subtitle}>Manage your roster and track progress.</p>
         </div>
-        <Button variant="primary">
+        <Button variant="primary" onClick={() => navigate('/friends')}>
           <Plus size={16} style={{ marginRight: '8px' }} />
           Add Student
         </Button>
@@ -49,7 +71,11 @@ export function Students() {
       </div>
 
       <div className={styles.tableContainer}>
-        {filteredStudents.length === 0 ? (
+        {isLoading ? (
+          <div style={{ textAlign: 'center', padding: '40px' }}>
+            <Loader2 size={28} className="spin" color="var(--accent-primary)" />
+          </div>
+        ) : filteredStudents.length === 0 ? (
           <div className={styles.emptyState}>
             <h3>No students found</h3>
             <p>Try adjusting your search filters.</p>

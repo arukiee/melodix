@@ -199,6 +199,44 @@ export interface AnalysisResult {
   extra_notes: number;
 }
 
+export interface ScoreSegmentPayload {
+  segment_id: string;
+  processing_job_id?: string;
+  song_id?: string;
+  mission_id?: string;
+  student_notes: Array<{
+    note: string;
+    onset: number;
+    velocity: number;
+    duration: number;
+  }>;
+  reference_notes: Array<{
+    note: string;
+    onset: number;
+    velocity: number;
+    duration: number;
+  }>;
+}
+
+export interface ScoreResponse {
+  segment: {
+    segment_id: string;
+    accuracy_score: number;
+    expressiveness_score: number;
+    error_tags: Array<{
+      position: number;
+      ref_note: string | null;
+      stu_note: string | null;
+      tags: string[];
+    }>;
+  };
+  session_summary?: {
+    overall_accuracy: number;
+    overall_expressiveness: number;
+    segments_scored: number;
+  } | null;
+}
+
 export const practiceApi = {
   getSongPractice: async (songId: string): Promise<PracticeSessionResponse> => {
     const response = await apiClient.get<PracticeSessionResponse>(`/api/v1/practice/songs/${songId}`);
@@ -233,6 +271,11 @@ export const practiceApi = {
       `/api/v1/practice/jobs/${jobId}/missions/${missionId}`,
       { status, score }
     );
+    return response.data;
+  },
+
+  scoreSegment: async (payload: ScoreSegmentPayload): Promise<ScoreResponse> => {
+    const response = await apiClient.post<ScoreResponse>('/api/v1/practice/score', payload);
     return response.data;
   },
 

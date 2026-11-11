@@ -1,0 +1,209 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 830" width="1120" height="830" style="background:#ffffff; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+  <defs>
+    <!-- Solid Call Arrow -->
+    <marker id="call-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#111111" />
+    </marker>
+    <!-- Return Arrow (Dashed) -->
+    <marker id="return-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 9 5 L 0 9" fill="none" stroke="#111111" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+    </marker>
+    <style>
+      .title { font-size: 16px; font-weight: bold; text-anchor: middle; fill: #111; }
+      .caption { font-size: 13.5px; font-weight: bold; text-anchor: middle; fill: #111; }
+      .box-label { font-size: 11.5px; font-weight: bold; text-anchor: middle; fill: #111; }
+      .box-sub { font-size: 10px; font-weight: normal; text-anchor: middle; fill: #333; }
+      .actor-label { font-size: 12px; font-weight: bold; text-anchor: middle; fill: #111; }
+      .msg-text { font-size: 9.5px; fill: #111; font-weight: 500; }
+      .alt-label { font-size: 11px; font-weight: bold; fill: #111; }
+      .alt-condition { font-size: 10px; font-weight: bold; fill: #222; }
+      
+      .lifeline { stroke: #555555; stroke-width: 1; stroke-dasharray: 4,4; }
+      .call-line { stroke: #222222; stroke-width: 1.1; fill: none; marker-end: url(#call-arrow); }
+      .return-line { stroke: #222222; stroke-width: 1.1; stroke-dasharray: 4,3; fill: none; marker-end: url(#return-arrow); }
+      .alt-box { fill: none; stroke: #222222; stroke-width: 1.2; }
+      .alt-tag { fill: #ffffff; stroke: #222222; stroke-width: 1.2; }
+      
+      .participant-box { fill: #ffffff; stroke: #222222; stroke-width: 1.3; }
+      .actor-shape { stroke: #111111; stroke-width: 1.5; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+      .actor-head { stroke: #111111; stroke-width: 1.5; fill: #ffffff; }
+    </style>
+  </defs>
+
+  <!-- ================= TOP TITLE ================= -->
+  <text class="title" x="560" y="38">Sequence Diagram — Interactive Practice and Adaptive Learning Session</text>
+
+  <!-- ================= PARTICIPANTS ================= -->
+
+  <!-- 1. Student (Actor, X=65) -->
+  <g transform="translate(65, 80)">
+    <circle class="actor-head" cx="0" cy="-28" r="11" />
+    <line class="actor-shape" x1="0" y1="-17" x2="0" y2="8" />
+    <line class="actor-shape" x1="-14" y1="-7" x2="14" y2="-7" />
+    <line class="actor-shape" x1="0" y1="8" x2="-10" y2="26" />
+    <line class="actor-shape" x1="0" y1="8" x2="10" y2="26" />
+    <text class="actor-label" x="0" y="42">Student</text>
+  </g>
+
+  <!-- 2. Frontend (React UI, X=200) -->
+  <rect class="participant-box" x="145" y="65" width="110" height="42" rx="0" />
+  <text class="box-label" x="200" y="83">Frontend</text>
+  <text class="box-sub" x="200" y="97">(React UI)</text>
+
+  <!-- 3. Backend API (FastAPI, X=340) -->
+  <rect class="participant-box" x="285" y="65" width="110" height="42" rx="0" />
+  <text class="box-label" x="340" y="83">Backend API</text>
+  <text class="box-sub" x="340" y="97">(FastAPI)</text>
+
+  <!-- 4. Database & Storage (PostgreSQL / MinIO, X=485) -->
+  <rect class="participant-box" x="425" y="65" width="120" height="42" rx="0" />
+  <text class="box-label" x="485" y="83">Database &amp; Storage</text>
+  <text class="box-sub" x="485" y="97">(PostgreSQL / MinIO)</text>
+
+  <!-- 5. Audio ML Pipeline (Demucs + Basic Pitch, X=635) -->
+  <rect class="participant-box" x="575" y="65" width="120" height="42" rx="0" />
+  <text class="box-label" x="635" y="83">Audio ML Pipeline</text>
+  <text class="box-sub" x="635" y="97">(Demucs + Basic Pitch)</text>
+
+  <!-- 6. Scoring Engine (Deterministic, X=785) -->
+  <rect class="participant-box" x="725" y="65" width="120" height="42" rx="0" />
+  <text class="box-label" x="785" y="83">Scoring Engine</text>
+  <text class="box-sub" x="785" y="97">(Deterministic Eval)</text>
+
+  <!-- 7. Pedagogy & Coach Module (X=925) -->
+  <rect class="participant-box" x="865" y="65" width="120" height="42" rx="0" />
+  <text class="box-label" x="925" y="83">AI Coach Module</text>
+  <text class="box-sub" x="925" y="97">(Adaptive Drills + LLM)</text>
+
+  <!-- 8. Visualization Module (Tone.js / Recharts, X=1050) -->
+  <rect class="participant-box" x="995" y="65" width="110" height="42" rx="0" />
+  <text class="box-label" x="1050" y="83">Visualization</text>
+  <text class="box-sub" x="1050" y="97">(Tone.js / Recharts)</text>
+
+
+  <!-- ================= LIFELINES ================= -->
+  <line class="lifeline" x1="65" y1="125" x2="65" y2="775" />
+  <line class="lifeline" x1="200" y1="107" x2="200" y2="775" />
+  <line class="lifeline" x1="340" y1="107" x2="340" y2="775" />
+  <line class="lifeline" x1="485" y1="107" x2="485" y2="775" />
+  <line class="lifeline" x1="635" y1="107" x2="635" y2="775" />
+  <line class="lifeline" x1="785" y1="107" x2="785" y2="775" />
+  <line class="lifeline" x1="925" y1="107" x2="925" y2="775" />
+  <line class="lifeline" x1="1050" y1="107" x2="1050" y2="775" />
+
+
+  <!-- ================= SEQUENCE MESSAGES ================= -->
+
+  <!-- 1. Student -> Frontend -->
+  <line class="call-line" x1="65" y1="145" x2="198" y2="145" />
+  <text class="msg-text" x="75" y="139">1. Select song &amp; hand mode (Left/Right/Both)</text>
+
+  <!-- 2. Frontend -> Backend -->
+  <line class="call-line" x1="200" y1="172" x2="338" y2="172" />
+  <text class="msg-text" x="210" y="166">2. Send practice request (JSON)</text>
+
+  <!-- 3. Backend -> Database -->
+  <line class="call-line" x1="340" y1="198" x2="483" y2="198" />
+  <text class="msg-text" x="350" y="192">3. Fetch song metadata, note score &amp; stems</text>
+
+  <!-- 4. Database -> Backend (Return) -->
+  <line class="return-line" x1="485" y1="224" x2="342" y2="224" />
+  <text class="msg-text" x="360" y="218">4. Return note events &amp; audio assets</text>
+
+  <!-- 5. Backend -> Audio ML -->
+  <line class="call-line" x1="340" y1="250" x2="633" y2="250" />
+  <text class="msg-text" x="350" y="244">5. Perform stem separation &amp; polyphonic pitch tracking (Demucs + Basic Pitch)</text>
+
+  <!-- 6. Audio ML -> Backend (Return) -->
+  <line class="return-line" x1="635" y1="276" x2="342" y2="276" />
+  <text class="msg-text" x="360" y="270">6. Return transcribed MIDI note array with beat alignments</text>
+
+  <!-- 7. Backend -> Scoring Engine -->
+  <line class="call-line" x1="340" y1="304" x2="783" y2="304" />
+  <text class="msg-text" x="350" y="298">7. Evaluate student keystrokes deterministically against score</text>
+
+  <!-- 8. Scoring Engine -> Backend (Return) -->
+  <line class="return-line" x1="785" y1="330" x2="342" y2="330" />
+  <text class="msg-text" x="360" y="324">8. Return pitch accuracy, timing offsets (±Δt) &amp; categorized errors</text>
+
+  <!-- 9. Backend -> AI Coach Module -->
+  <line class="call-line" x1="340" y1="358" x2="923" y2="358" />
+  <text class="msg-text" x="350" y="352">9. Synthesize adaptive drills &amp; structured coaching explanation</text>
+
+  <!-- 10. AI Coach Module -> Backend (Return) -->
+  <line class="return-line" x1="925" y1="384" x2="342" y2="384" />
+  <text class="msg-text" x="360" y="378">10. Return targeted loop drills &amp; pedagogical feedback</text>
+
+  <!-- 11. Backend -> Visualization -->
+  <line class="call-line" x1="340" y1="412" x2="1048" y2="412" />
+  <text class="msg-text" x="350" y="406">11. Generate interactive playback &amp; analytics (Tone.js &amp; Recharts)</text>
+
+  <!-- 12. Visualization -> Backend (Return) -->
+  <line class="return-line" x1="1050" y1="438" x2="342" y2="438" />
+  <text class="msg-text" x="360" y="432">12. Return audio synthesis parameters &amp; accuracy charts</text>
+
+  <!-- 13. Backend -> Frontend (Return) -->
+  <line class="return-line" x1="340" y1="465" x2="202" y2="465" />
+  <text class="msg-text" x="210" y="458">13. Display score, feedback &amp; drill recommendations</text>
+
+
+  <!-- ================= ALT BLOCK 1: TARGETED DRILL ================= -->
+  <rect class="alt-box" x="25" y="492" width="1075" height="125" />
+  <!-- Alt Tag -->
+  <polygon class="alt-tag" points="25,492 65,492 75,508 25,508" />
+  <text class="alt-label" x="32" y="504">alt</text>
+  <text class="alt-condition" x="85" y="504">[Targeted Drill Practice / Weak Measure Loop]</text>
+
+  <!-- 14. Student -> Frontend -->
+  <line class="call-line" x1="65" y1="528" x2="198" y2="528" />
+  <text class="msg-text" x="75" y="522">14. Execute targeted drill loop</text>
+
+  <!-- 15. Frontend -> Backend -->
+  <line class="call-line" x1="200" y1="548" x2="338" y2="548" />
+  <text class="msg-text" x="210" y="542">15. Send drill keystrokes</text>
+
+  <!-- 16. Backend -> AI Coach Module -->
+  <line class="call-line" x1="340" y1="570" x2="923" y2="570" />
+  <text class="msg-text" x="350" y="564">16. Re-evaluate error cluster &amp; adapt tempo progression (60% → 100% BPM)</text>
+
+  <!-- 17. AI Coach Module -> Backend (Return) -->
+  <line class="return-line" x1="925" y1="592" x2="342" y2="592" />
+  <text class="msg-text" x="360" y="586">17. Return mastery verification &amp; updated exercise</text>
+
+  <!-- 18. Backend -> Frontend -> Student -->
+  <line class="return-line" x1="340" y1="608" x2="67" y2="608" />
+  <text class="msg-text" x="75" y="603">18. Display updated drill progress &amp; next step</text>
+
+
+  <!-- ================= ALT BLOCK 2: VIEW ANALYTICS ================= -->
+  <rect class="alt-box" x="25" y="630" width="1075" height="115" />
+  <!-- Alt Tag -->
+  <polygon class="alt-tag" points="25,630 65,630 75,646 25,646" />
+  <text class="alt-label" x="32" y="642">alt</text>
+  <text class="alt-condition" x="85" y="642">[View Student Performance &amp; Practice History]</text>
+
+  <!-- 19. Student -> Frontend -->
+  <line class="call-line" x1="65" y1="664" x2="198" y2="664" />
+  <text class="msg-text" x="75" y="658">19. Request historical performance &amp; mistake analytics</text>
+
+  <!-- 20. Frontend -> Backend -->
+  <line class="call-line" x1="200" y1="684" x2="338" y2="684" />
+  <text class="msg-text" x="210" y="678">20. Fetch student practice logs</text>
+
+  <!-- 21. Backend -> Database -->
+  <line class="call-line" x1="340" y1="704" x2="483" y2="704" />
+  <text class="msg-text" x="350" y="698">21. Fetch past session records &amp; mistake distributions</text>
+
+  <!-- 22. Database -> Backend (Return) -->
+  <line class="return-line" x1="485" y1="724" x2="342" y2="724" />
+  <text class="msg-text" x="360" y="718">22. Return progress &amp; streak history</text>
+
+  <!-- 23. Backend -> Frontend -> Student -->
+  <line class="return-line" x1="340" y1="738" x2="67" y2="738" />
+  <text class="msg-text" x="75" y="733">23. Display historical accuracy curves &amp; progress charts</text>
+
+
+  <!-- ================= CAPTION ================= -->
+  <text class="caption" x="560" y="805">Fig 5.2 Sequence Diagram</text>
+
+</svg>

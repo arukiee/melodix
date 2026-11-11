@@ -1,70 +1,90 @@
-import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, Loader2, CheckCircle } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, Loader2, CheckCircle, Music } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
 import { apiClient } from '../api/client';
+import { teacherApi, type ClassroomItem } from '../api/classroom';
 import styles from './CreateAssignment.module.css';
 
 type Step = 'form' | 'processing' | 'success';
 
-interface StudentOption {
+interface SongOption {
   id: string;
-  name: string;
+  title: string;
+  artist?: string;
+  difficulty?: string;
 }
 
 export function CreateAssignment() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const preselectedClassId = searchParams.get('classId') || '';
+
   const [step, setStep] = useState<Step>('form');
   const [error, setError] = useState('');
 
   // Form State
   const [title, setTitle] = useState('');
-  const [targetStudentId, setTargetStudentId] = useState('');
+  const [targetClassId, setTargetClassId] = useState(preselectedClassId);
+  const [songId, setSongId] = useState('');
+  const [targetPhase, setTargetPhase] = useState<number>(1);
+  const [targetAccuracy, setTargetAccuracy] = useState<number>(85);
   const [dueDate, setDueDate] = useState('');
   const [instructions, setInstructions] = useState('');
-  const [students, setStudents] = useState<StudentOption[]>([]);
-  const [isLoadingStudents, setIsLoadingStudents] = useState(true);
+
+  // Dropdown data
+  const [classes, setClasses] = useState<ClassroomItem[]>([]);
+  const [songs, setSongs] = useState<SongOption[]>([]);
+  const [loadingDropdowns, setLoadingDropdowns] = useState(true);
 
   useEffect(() => {
-    const fetchStudents = async () => {
+    const fetchData = async () => {
+      setLoadingDropdowns(true);
       try {
-        const { data } = await apiClient.get('/social/friends');
-        const formatted = data.map((f: any) => ({
-          id: f.friend.id,
-          name: f.friend.full_name || f.friend.email
-        }));
-        setStudents(formatted);
-        if (formatted.length > 0) {
-          setTargetStudentId(formatted[0].id);
+        const [clsData, songsRes] = await Promise.all([
+          teacherApi.getClasses(),
+          apiClient.get('/songs?limit=50'),
+        ]);
+
+        setClasses(clsData);
+        if (clsData.length > 0 && !targetClassId) {
+          setTargetClassId(clsData[0].id);
+        }
+
+        const songList = Array.isArray(songsRes.data) ? songsRes.data : songsRes.data.items || [];
+        setSongs(songList);
+        if (songList.length > 0) {
+          setSongId(songList[0].id);
         }
       } catch (err) {
-        console.error('Failed to fetch students/friends:', err);
+        console.error('Failed to load classes or songs:', err);
       } finally {
-        setIsLoadingStudents(false);
+        setLoadingDropdowns(false);
       }
     };
-    fetchStudents();
+    fetchData();
   }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !dueDate) {
-      setError('Please fill out all required fields.');
+    if (!targetClassId || !songId) {
+      setError('Please select a target classroom and a song.');
       return;
     }
     setError('');
     setStep('processing');
     
     try {
-      await apiClient.post('/lessons', {
-        title: title.trim(),
-        description: instructions.trim() || `Due on ${dueDate}`,
-        category: 'Assignment',
-        difficulty: 'BEGINNER',
-        estimated_duration: 20,
-        is_published: true
+      await teacherApi.createAssignment({
+        target_class_id: targetClassId,
+        song_id: songId,
+        title: title.trim() || undefined,
+        instructions: instructions.trim() || undefined,
+        target_phase: targetPhase,
+        target_accuracy: targetAccuracy,
+        due_date: dueDate || undefined,
       });
       setStep('success');
     } catch (err: any) {
@@ -81,8 +101,8 @@ export function CreateAssignment() {
             <ArrowLeft size={20} />
           </button>
           <div>
-            <h1 className={styles.title}>Create Assignment</h1>
-            <p className={styles.subtitle}>Assign lessons and exercises to your students.</p>
+            <h1 className={styles.title}>Create Class Assignment</h1>
+            <p className={styles.subtitle}>Select a song from the Melodix catalog and assign it with mastery goals.</p>
           </div>
         </div>
       </header>
@@ -92,48 +112,92 @@ export function CreateAssignment() {
           <motion.form initial={{ opacity: 0 }} animate={{ opacity: 1 }} onSubmit={handleSubmit}>
             {error && <div className={styles.errorBanner}>{error}</div>}
 
-            <div className={styles.formGroup}>
-              <Input 
-                label="Assignment Title" 
-                placeholder="e.g. Moonlight Sonata Practice - Measure 1-15"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                required
-              />
-            </div>
-
             <div className={styles.formGrid}>
+              {/* Classroom Selector */}
               <div className={styles.inputGroup}>
-                <label className={styles.label}>Assign To (Student)</label>
-                {isLoadingStudents ? (
-                  <div style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>Loading roster...</div>
-                ) : students.length === 0 ? (
+                <label className={styles.label}>Target Classroom *</label>
+                {loadingDropdowns ? (
+                  <div style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>Loading classrooms...</div>
+                ) : classes.length === 0 ? (
                   <select className={styles.select} disabled>
-                    <option>No active friends/students found</option>
+                    <option>No classrooms created yet</option>
                   </select>
                 ) : (
-                  <select className={styles.select} value={targetStudentId} onChange={(e) => setTargetStudentId(e.target.value)}>
-                    {students.map(s => (
-                      <option key={s.id} value={s.id}>{s.name}</option>
+                  <select
+                    className={styles.select}
+                    value={targetClassId}
+                    onChange={(e) => setTargetClassId(e.target.value)}
+                    required
+                  >
+                    {classes.map(c => (
+                      <option key={c.id} value={c.id}>{c.name} ({c.students} students)</option>
                     ))}
                   </select>
                 )}
               </div>
 
+              {/* Song Selector */}
+              <div className={styles.inputGroup}>
+                <label className={styles.label}>Song from Melodix Library *</label>
+                {loadingDropdowns ? (
+                  <div style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>Loading catalog...</div>
+                ) : songs.length === 0 ? (
+                  <select className={styles.select} disabled>
+                    <option>No songs available</option>
+                  </select>
+                ) : (
+                  <select
+                    className={styles.select}
+                    value={songId}
+                    onChange={(e) => setSongId(e.target.value)}
+                    required
+                  >
+                    {songs.map(s => (
+                      <option key={s.id} value={s.id}>{s.title} {s.artist ? `by ${s.artist}` : ''}</option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            </div>
+
+            <div className={styles.formGroup} style={{ marginTop: '16px' }}>
               <Input 
-                label="Due Date" 
-                type="date"
-                value={dueDate}
-                onChange={(e) => setDueDate(e.target.value)}
-                required
+                label="Assignment Title (Optional override)" 
+                placeholder="Leave blank to use song title..."
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
               />
             </div>
 
-            <div className={styles.formGroup}>
-              <label className={styles.label}>Teacher Instructions (Optional)</label>
+            <div className={styles.formGrid} style={{ marginTop: '16px' }}>
+              {/* Target Phase */}
+              <div className={styles.inputGroup}>
+                <label className={styles.label}>Target Phase</label>
+                <select
+                  className={styles.select}
+                  value={targetPhase}
+                  onChange={(e) => setTargetPhase(Number(e.target.value))}
+                >
+                  <option value={1}>Phase 1: One Hand Melody</option>
+                  <option value={2}>Phase 2: Chords</option>
+                  <option value={3}>Phase 3: Two Hands + Chords</option>
+                </select>
+              </div>
+
+              {/* Due Date */}
+              <Input 
+                label="Due Date (Optional)" 
+                type="date"
+                value={dueDate}
+                onChange={(e) => setDueDate(e.target.value)}
+              />
+            </div>
+
+            <div className={styles.formGroup} style={{ marginTop: '16px' }}>
+              <label className={styles.label}>Teacher Instructions / Notes (Optional)</label>
               <textarea 
                 className={styles.textarea}
-                placeholder="Add any specific notes or focus areas for the student..."
+                placeholder="Add practice tips, tempo focus, or dynamics notes..."
                 value={instructions}
                 onChange={(e) => setInstructions(e.target.value)}
               />
@@ -141,7 +205,9 @@ export function CreateAssignment() {
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '24px' }}>
               <Button type="button" variant="ghost" onClick={() => navigate(-1)}>Cancel</Button>
-              <Button type="submit" variant="primary">Create & Send</Button>
+              <Button type="submit" variant="primary" disabled={classes.length === 0 || songs.length === 0}>
+                Create & Assign
+              </Button>
             </div>
           </motion.form>
         )}
@@ -149,7 +215,7 @@ export function CreateAssignment() {
         {step === 'processing' && (
           <div style={{ textAlign: 'center', padding: '48px 0' }}>
             <Loader2 size={48} className="spin" color="var(--accent-primary)" />
-            <h2 style={{ marginTop: '16px', fontSize: '18px' }}>Creating assignment...</h2>
+            <h2 style={{ marginTop: '16px', fontSize: '18px' }}>Assigning to classroom...</h2>
           </div>
         )}
 
@@ -158,10 +224,10 @@ export function CreateAssignment() {
             <CheckCircle size={56} color="var(--status-success)" style={{ marginBottom: '16px' }} />
             <h2 style={{ fontSize: '24px', fontWeight: 600 }}>Assignment Created!</h2>
             <p style={{ color: 'var(--text-secondary)', marginTop: '8px', marginBottom: '24px' }}>
-              The assignment has been successfully saved and sent.
+              The assignment has been posted to the classroom and student submissions initialized.
             </p>
-            <Button variant="primary" onClick={() => navigate('/teacher')}>
-              Return to Teacher Dashboard
+            <Button variant="primary" onClick={() => navigate('/teacher/assignments')}>
+              View Assignments
             </Button>
           </div>
         )}

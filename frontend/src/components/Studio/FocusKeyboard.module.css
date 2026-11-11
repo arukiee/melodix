@@ -1,0 +1,105 @@
+.keyboard {
+  width: min(980px, 100%);
+  height: 190px;
+  display: flex;
+  justify-content: center;
+  padding: 0 12px;
+  overflow-x: auto;
+}
+
+.keyboardSection {
+  width: min(980px, 100%);
+}
+
+.keyboardHint {
+  margin: 0 0 8px;
+  color: #cbd5e1;
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+.keyWrap {
+  position: relative;
+  flex: 1 0 54px;
+  max-width: 78px;
+  min-width: 42px;
+  height: 100%;
+}
+
+.whiteKey,
+.blackKey {
+  font: inherit;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.whiteKey {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  padding-top: 12px;
+  padding-bottom: 18px;
+  border: 1px solid #cbd5e1;
+  border-radius: 0 0 9px 9px;
+  color: #334155;
+  background: linear-gradient(180deg, #fff 0%, #e2e8f0 100%);
+  font-size: 0.78rem;
+  font-weight: 800;
+  transition: background 100ms ease, transform 100ms ease;
+}
+
+.whiteKey span,
+.whiteKey small {
+  display: block;
+}
+
+.whiteKey small {
+  margin-bottom: 112px;
+  color: #0f172a;
+  font-size: 0.9rem;
+  font-weight: 900;
+}
+
+.whiteKey span {
+  color: #64748b;
+  font-size: 0.7rem;
+}
+
+.blackKey {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  right: -18px;
+  width: 36px;
+  height: 112px;
+  padding: 0;
+  border: 1px solid #020617;
+  border-radius: 0 0 6px 6px;
+  background: linear-gradient(180deg, #334155, #020617);
+  box-shadow: 0 5px 8px rgba(0,0,0,0.4);
+  color: #f8fafc;
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+
+.whiteKey.target { background: linear-gradient(180deg, #bbf7d0, #4ade80); }
+.blackKey.target { background: linear-gradient(180deg, #22c55e, #166534); }
+.whiteKey.pressed,
+.blackKey:active { transform: translateY(3px); }
+.whiteKey.wrong,
+.blackKey.wrong { background: linear-gradient(180deg, #fecaca, #ef4444); animation: shake 220ms ease; }
+
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  35% { transform: translateX(-4px); }
+  70% { transform: translateX(4px); }
+}
+
+@media (max-width: 640px) {
+  .keyboard { height: 160px; justify-content: flex-start; }
+  .whiteKey { padding-top: 10px; padding-bottom: 14px; }
+  .whiteKey small { margin-bottom: 88px; }
+  .blackKey { height: 92px; }
+}

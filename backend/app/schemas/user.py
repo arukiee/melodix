@@ -12,6 +12,7 @@ class UserCreate(UserBase):
 class UserUpdate(BaseModel):
     full_name: Optional[str] = None
     avatar_url: Optional[str] = None
+    role: Optional[str] = None
 
 class UserInDBBase(UserBase):
     id: uuid.UUID

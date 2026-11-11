@@ -281,10 +281,6 @@ def _get_song_notes(db: Session, song: Song) -> list[Any]:
                     notes_list.append((str(note_name), idx * beat_dur, beat_dur))
                 break
 
-    if not notes_list:
-        midi_nums = [60, 60, 67, 67, 69, 69, 67, 65, 65, 64, 64, 62, 62, 60]
-        notes_list = [(midi_to_note_name(m), idx * beat_dur, beat_dur) for idx, m in enumerate(midi_nums)]
-
     class SimpleNote:
         def __init__(self, name: str, start: float, dur: float):
             self.note_name = name

@@ -1,19 +1,104 @@
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Play } from 'lucide-react';
+import { Play, Trophy, CheckCircle2, Music, Flame, Award, ChevronRight, Loader2, Volume2, VolumeX } from 'lucide-react';
 import { Button } from '../components/Button';
 import { PracticeAnalytics } from '../components/Learn/PracticeAnalytics';
 import { xpService } from '../services/xpService';
+import type { StudentStats, SongProgress } from '../types/progress';
+import { MASTERY_CONFIG } from '../types/progress';
 import styles from './Progress.module.css';
+
+const PHASE_LABELS: Record<number, { title: string; subtitle: string; color: string }> = {
+  1: { title: 'Phase 1', subtitle: 'One Hand Melody', color: '#22c55e' },
+  2: { title: 'Phase 2', subtitle: 'Chords', color: '#3b82f6' },
+  3: { title: 'Phase 3', subtitle: 'Two Hands with Chords', color: '#a855f7' },
+};
 
 export function Progress() {
   const navigate = useNavigate();
-  const totalXP = xpService.getTotalXP();
-  const level = xpService.getLevel();
-  const levelTitle = xpService.getLevelTitle();
-  const streak = xpService.getStreak();
+  const [stats, setStats] = useState<StudentStats | null>(null);
+  const [songProgressList, setSongProgressList] = useState<SongProgress[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [playingSongId, setPlayingSongId] = useState<string | null>(null);
+  const previewTimersRef = useRef<number[]>([]);
+
+  const stopPreview = () => {
+    previewTimersRef.current.forEach(clearTimeout);
+    previewTimersRef.current = [];
+    setPlayingSongId(null);
+  };
+
+  const handleListenSong = async (songId: string) => {
+    if (playingSongId === songId) {
+      stopPreview();
+      return;
+    }
+    stopPreview();
+    setPlayingSongId(songId);
+
+    try {
+      const { practiceApi } = await import('../api/practice');
+      const { audioEngine } = await import('../services/audioEngine');
+      if (!audioEngine.isInitialized()) await audioEngine.init();
+
+      const curr = await practiceApi.getSongPractice(songId);
+      const mission = curr.levels?.[0]?.missions?.[0] || curr.phases?.[0]?.missions?.[0];
+      const events = mission?.expectedEvents || [];
+
+      if (events.length === 0) {
+        stopPreview();
+        return;
+      }
+
+      events.forEach((ev, i) => {
+        const delay = (ev.relative_time || i * 0.5) * 1000;
+        const tid = window.setTimeout(() => {
+          audioEngine.playNote(ev.note, 1, Math.max(0.3, ev.duration || 0.4));
+          if (i === events.length - 1) {
+            stopPreview();
+          }
+        }, delay);
+        previewTimersRef.current.push(tid);
+      });
+    } catch (err) {
+      console.error('Failed to preview song:', err);
+      stopPreview();
+    }
+  };
+
+  useEffect(() => () => stopPreview(), []);
+
+  useEffect(() => {
+    let isMounted = true;
+    async function loadData() {
+      setIsLoading(true);
+      try {
+        const [fetchedStats, fetchedProgress] = await Promise.all([
+          xpService.fetchStats(),
+          xpService.fetchProgress(),
+        ]);
+        if (isMounted) {
+          setStats(fetchedStats);
+          setSongProgressList(fetchedProgress);
+        }
+      } catch (err) {
+        console.error('Failed to load progress data:', err);
+      } finally {
+        if (isMounted) setIsLoading(false);
+      }
+    }
+    loadData();
+    return () => { isMounted = false; };
+  }, []);
+
+  // Fallback to local service values if not yet loaded
+  const level = stats?.level ?? xpService.getLevel();
+  const levelTitle = stats?.levelTitle ?? xpService.getLevelTitle();
+  const totalXP = stats?.totalXp ?? xpService.getTotalXP();
+  const streak = stats?.streak ?? xpService.getStreak();
   const { current: levelXP, needed: levelNeeded } = xpService.getProgressToNextLevel();
-  const hasData = xpService.getRecentSessions(1).length > 0;
+  const hasSessions = (stats?.totalSessions ?? 0) > 0 || xpService.getRecentSessions(1).length > 0;
 
   return (
     <motion.div
@@ -24,11 +109,11 @@ export function Progress() {
     >
       <header className={styles.header} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '16px', marginBottom: '32px' }}>
         <div>
-          <h1 className={styles.title}>Progress</h1>
-          <p className={styles.subtitle}>Your learning journey at a glance</p>
+          <h1 className={styles.title}>Student Progress & Mastery</h1>
+          <p className={styles.subtitle}>Long-term skill tracking and 3-phase curriculum mastery</p>
         </div>
 
-        {/* Hero level pill */}
+        {/* Hero Level & Stats Pill */}
         <div style={{
           display: 'flex',
           alignItems: 'center',
@@ -37,6 +122,7 @@ export function Progress() {
           background: 'var(--bg-card)',
           border: '1px solid var(--border-color)',
           borderRadius: '16px',
+          flexWrap: 'wrap',
         }}>
           <div>
             <div style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Your Level</div>
@@ -44,7 +130,7 @@ export function Progress() {
           </div>
           <div style={{ height: '36px', width: '1px', background: 'var(--border-color)' }} />
           <div>
-            <div style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>XP Total</div>
+            <div style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Total XP</div>
             <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#f59e0b' }}>{totalXP.toLocaleString()}</div>
           </div>
           <div style={{ height: '36px', width: '1px', background: 'var(--border-color)' }} />
@@ -52,31 +138,223 @@ export function Progress() {
             <div style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Streak</div>
             <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#ef4444' }}>🔥 {streak} days</div>
           </div>
+          <div style={{ height: '36px', width: '1px', background: 'var(--border-color)' }} />
+          <div>
+            <div style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Mastered</div>
+            <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#10b981' }}>🏆 {stats?.songsMastered ?? 0} songs</div>
+          </div>
         </div>
       </header>
 
       {/* Level progress bar */}
-      {hasData && (
-        <div style={{ marginBottom: '28px', padding: '16px 20px', background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '10px', fontSize: '0.82rem' }}>
-            <span style={{ color: 'var(--text-secondary)' }}>Progress to Level {level + 1}</span>
-            <span style={{ color: 'var(--text-muted)' }}>{levelXP} / {levelNeeded} XP</span>
-          </div>
-          <div style={{ height: '8px', background: 'var(--bg-elevated)', borderRadius: '4px', overflow: 'hidden' }}>
-            <div style={{
-              height: '100%',
-              width: `${Math.min(100, Math.round((levelXP / levelNeeded) * 100))}%`,
-              background: 'linear-gradient(90deg, #8b5cf6, #3b82f6)',
-              borderRadius: '4px',
-              transition: 'width 0.6s ease',
-            }} />
+      <div style={{ marginBottom: '32px', padding: '16px 20px', background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '10px', fontSize: '0.82rem' }}>
+          <span style={{ color: 'var(--text-secondary)' }}>Progress to Level {level + 1}</span>
+          <span style={{ color: 'var(--text-muted)' }}>{levelXP} / {levelNeeded} XP</span>
+        </div>
+        <div style={{ height: '8px', background: 'var(--bg-elevated)', borderRadius: '4px', overflow: 'hidden' }}>
+          <div style={{
+            height: '100%',
+            width: `${Math.min(100, Math.round((levelXP / levelNeeded) * 100))}%`,
+            background: 'linear-gradient(90deg, #8b5cf6, #3b82f6)',
+            borderRadius: '4px',
+            transition: 'width 0.6s ease',
+          }} />
+        </div>
+      </div>
+
+      {/* 3-Phase Mastery Section */}
+      <section style={{ marginBottom: '48px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+          <div>
+            <h2 style={{ fontSize: '1.3rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <Trophy size={22} color="#f59e0b" /> Song Learning & Phase Mastery
+            </h2>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', marginTop: '4px' }}>
+              Requires ≥{MASTERY_CONFIG.minSessions} sessions with ≥{MASTERY_CONFIG.accuracyThreshold}% rolling accuracy
+            </p>
           </div>
         </div>
-      )}
 
+        {isLoading ? (
+          <div style={{ textAlign: 'center', padding: '40px 0' }}>
+            <Loader2 size={32} className="spin" color="var(--accent-primary)" style={{ margin: '0 auto 12px' }} />
+            <p style={{ color: 'var(--text-secondary)' }}>Loading song mastery records...</p>
+          </div>
+        ) : songProgressList.length === 0 ? (
+          <div style={{ textAlign: 'center', padding: '48px 24px', background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px' }}>
+            <Music size={40} color="var(--text-muted)" style={{ margin: '0 auto 12px' }} />
+            <h3 style={{ fontSize: '1.1rem', marginBottom: '6px' }}>No songs practiced yet</h3>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginBottom: '20px' }}>
+              Choose a song to start Phase 1 (melody), unlock Phase 2 (chords), and master Phase 3 (two hands).
+            </p>
+            <Button variant="primary" onClick={() => navigate('/library')} style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+              <Play size={16} /> Browse Song Library
+            </Button>
+          </div>
+        ) : (
+          <div style={{ display: 'grid', gap: '20px' }}>
+            {songProgressList.map(song => (
+              <div
+                key={song.songId}
+                style={{
+                  background: 'var(--bg-card)',
+                  border: song.mastered ? '1px solid #10b981' : '1px solid var(--border-color)',
+                  borderRadius: '16px',
+                  padding: '24px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '20px',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    <div style={{
+                      width: '42px',
+                      height: '42px',
+                      borderRadius: '12px',
+                      background: song.mastered ? 'rgba(16, 185, 129, 0.15)' : 'var(--bg-elevated)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}>
+                      {song.mastered ? <Trophy size={22} color="#10b981" /> : <Music size={22} color="var(--accent-primary)" />}
+                    </div>
+                    <div>
+                      <h3 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>{song.songTitle}</h3>
+                      <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                        {song.lastPlayedAt ? `Last practiced: ${new Date(song.lastPlayedAt).toLocaleDateString()}` : 'In progress'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    {song.mastered ? (
+                      <span style={{
+                        padding: '4px 12px',
+                        borderRadius: '20px',
+                        background: 'rgba(16, 185, 129, 0.12)',
+                        color: '#10b981',
+                        fontSize: '0.82rem',
+                        fontWeight: 700,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                      }}>
+                        <CheckCircle2 size={16} /> Song Mastered
+                      </span>
+                    ) : (
+                      <span style={{
+                        padding: '4px 12px',
+                        borderRadius: '20px',
+                        background: 'var(--bg-elevated)',
+                        color: 'var(--text-secondary)',
+                        fontSize: '0.82rem',
+                        fontWeight: 600,
+                      }}>
+                        In Training
+                      </span>
+                    )}
+
+                    <Button
+                      variant="ghost"
+                      onClick={() => void handleListenSong(song.songId)}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem' }}
+                      title="Listen to the notes before practicing"
+                    >
+                      {playingSongId === song.songId ? (
+                        <>
+                          <VolumeX size={16} color="var(--accent-primary)" /> Stop
+                        </>
+                      ) : (
+                        <>
+                          <Volume2 size={16} /> Listen
+                        </>
+                      )}
+                    </Button>
+
+                    <Button
+                      variant="secondary"
+                      onClick={() => navigate(`/studio/${song.songId}`)}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem' }}
+                    >
+                      Practice <ChevronRight size={16} />
+                    </Button>
+                  </div>
+                </div>
+
+                {/* 3-Phase Cards Grid */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px' }}>
+                  {[1, 2, 3].map(phaseNum => {
+                    const phaseData = song.phases.find(p => p.phase === phaseNum) || {
+                      phase: phaseNum as 1 | 2 | 3,
+                      accuracy: 0,
+                      mastered: false,
+                      sessionCount: 0,
+                    };
+                    const meta = PHASE_LABELS[phaseNum];
+                    return (
+                      <div
+                        key={phaseNum}
+                        style={{
+                          background: 'var(--bg-elevated)',
+                          border: phaseData.mastered ? '1px solid rgba(16, 185, 129, 0.4)' : '1px solid var(--border-color)',
+                          borderRadius: '12px',
+                          padding: '16px',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '10px',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                          <div>
+                            <span style={{ fontSize: '0.72rem', fontWeight: 800, color: meta.color, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                              {meta.title}
+                            </span>
+                            <div style={{ fontSize: '0.92rem', fontWeight: 600, marginTop: '2px' }}>{meta.subtitle}</div>
+                          </div>
+                          {phaseData.mastered && (
+                            <span title="Phase Mastered" style={{ color: '#10b981', display: 'flex', alignItems: 'center' }}>
+                              <CheckCircle2 size={18} />
+                            </span>
+                          )}
+                        </div>
+
+                        <div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', marginBottom: '6px' }}>
+                            <span style={{ color: 'var(--text-secondary)' }}>Rolling Accuracy</span>
+                            <span style={{ fontWeight: 700, color: phaseData.accuracy >= MASTERY_CONFIG.accuracyThreshold ? '#10b981' : 'var(--text-primary)' }}>
+                              {Math.round(phaseData.accuracy)}%
+                            </span>
+                          </div>
+                          <div style={{ height: '6px', background: 'var(--bg-card)', borderRadius: '3px', overflow: 'hidden' }}>
+                            <div style={{
+                              height: '100%',
+                              width: `${Math.min(100, Math.round(phaseData.accuracy))}%`,
+                              background: phaseData.mastered ? '#10b981' : meta.color,
+                              borderRadius: '3px',
+                            }} />
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 'auto' }}>
+                          <span>{phaseData.sessionCount} sessions</span>
+                          <span>{phaseData.mastered ? 'Mastered' : phaseData.sessionCount >= MASTERY_CONFIG.minSessions ? 'Improving' : `${MASTERY_CONFIG.minSessions - phaseData.sessionCount} left to qualify`}</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Analytics breakdown */}
       <PracticeAnalytics />
 
-      {!hasData && (
+      {!hasSessions && (
         <div style={{ textAlign: 'center', marginTop: '32px' }}>
           <Button variant="primary" onClick={() => navigate('/learn')} style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
             <Play size={16} /> Start Piano Journey

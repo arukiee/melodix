@@ -1,27 +1,65 @@
+import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Plus, MessageSquare, Play, Calendar, Star, TrendingUp, TrendingDown, Check } from 'lucide-react';
+import { ArrowLeft, Plus, MessageSquare, Play, Calendar, Star, TrendingUp, TrendingDown, Check, Loader2 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { Button } from '../components/Button';
+import { apiClient } from '../api/client';
 import styles from './StudentDetail.module.css';
+
+interface StudentData {
+  id: string;
+  name: string;
+  avatar: string;
+  email: string;
+  level: string;
+  joinDate: string;
+  lastActive: string;
+  stats: {
+    practiceTime: string;
+    accuracy: string;
+    assignmentsCompleted: number;
+  };
+}
 
 export function StudentDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const [student, setStudent] = useState<StudentData | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
 
-  // Mock data based on id
-  const student = {
-    id: id,
-    name: 'Sarah Jenkins',
-    avatar: 'S',
-    level: 'Intermediate',
-    joinDate: 'Sept 2025',
-    lastActive: '2 hrs ago',
-    stats: {
-      practiceTime: '24.5 hrs',
-      accuracy: '94%',
-      assignmentsCompleted: 12
-    }
-  };
+  useEffect(() => {
+    const fetchStudent = async () => {
+      setIsLoading(true);
+      try {
+        const { data } = await apiClient.get(`/teacher/students/${id}`);
+        setStudent(data);
+      } catch (err) {
+        console.error('Failed to fetch student details:', err);
+      } finally {
+        setIsLoading(false);
+      }
+    };
+    if (id) fetchStudent();
+  }, [id]);
+
+  if (isLoading) {
+    return (
+      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '60vh' }}>
+        <Loader2 size={32} className="spin" color="var(--accent-primary)" />
+      </div>
+    );
+  }
+
+  if (!student) {
+    return (
+      <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-secondary)' }}>
+        <h2>Student not found</h2>
+        <Button variant="secondary" onClick={() => navigate('/teacher/students')} style={{ marginTop: '16px' }}>
+          Back to Students
+        </Button>
+      </div>
+    );
+  }
 
   return (
     <motion.div 
@@ -47,7 +85,7 @@ export function StudentDetail() {
             <MessageSquare size={16} style={{ marginRight: '8px' }} />
             Message
           </Button>
-          <Button variant="primary" onClick={() => alert('Assigning lesson...')}>
+          <Button variant="primary" onClick={() => navigate(`/teacher/assignments/create?student=${encodeURIComponent(student.name)}&studentId=${student.id}`)}>
             <Plus size={16} style={{ marginRight: '8px' }} />
             Assign Lesson
           </Button>
