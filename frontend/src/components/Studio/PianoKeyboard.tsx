@@ -3,6 +3,7 @@ import styles from './PianoKeyboard.module.css';
 import type { TimelineNote } from '../../services/timeline';
 import { audioEngine } from '../../services/audioEngine';
 import { keyboardMapper } from '../../services/keyboardMapper';
+import { noteEvent, type NoteEvent } from '../../services/inputSource';
 
 interface PianoKeyboardProps {
   isPlaying?: boolean;
@@ -10,18 +11,21 @@ interface PianoKeyboardProps {
   highlightNotes?: string[];
   highlightedNotes?: string[];
   onNotePlay?: (note: string) => void;
+  onNoteEvent?: (event: NoteEvent) => void;
 }
 
 const EMPTY_TIMELINE_NOTES: TimelineNote[] = [];
 const EMPTY_HIGHLIGHT_NOTES: string[] = [];
 
-export function PianoKeyboard({ isPlaying, timelineNotes = EMPTY_TIMELINE_NOTES, highlightNotes, highlightedNotes, onNotePlay }: PianoKeyboardProps) {
+export function PianoKeyboard({ isPlaying, timelineNotes = EMPTY_TIMELINE_NOTES, highlightNotes, highlightedNotes, onNotePlay, onNoteEvent }: PianoKeyboardProps) {
   const activeHighlights = highlightNotes ?? highlightedNotes ?? EMPTY_HIGHLIGHT_NOTES;
   const [numKeys, setNumKeys] = useState(61);
   const [activeKeys, setActiveKeys] = useState<Set<number>>(new Set());
   const isMouseDown = useRef(false);
   const onNotePlayRef = useRef(onNotePlay);
   onNotePlayRef.current = onNotePlay;
+  const onNoteEventRef = useRef(onNoteEvent);
+  onNoteEventRef.current = onNoteEvent;
   const currentKeyMap = useMemo(() => keyboardMapper.generateMapping(timelineNotes), [timelineNotes]);
 
   useEffect(() => {
@@ -66,6 +70,7 @@ export function PianoKeyboard({ isPlaying, timelineNotes = EMPTY_TIMELINE_NOTES,
         audioEngine.playNote(noteName);
         setActiveKeys(prev => new Set(prev).add(index));
         onNotePlayRef.current?.(noteName);
+        onNoteEventRef.current?.(noteEvent(noteName, index + 24, 100, 'on_screen'));
       }
     };
 
@@ -94,6 +99,7 @@ export function PianoKeyboard({ isPlaying, timelineNotes = EMPTY_TIMELINE_NOTES,
           audioEngine.playNote(noteName, velocity / 127);
           setActiveKeys(prev => new Set(prev).add(index));
           onNotePlayRef.current?.(noteName);
+          onNoteEventRef.current?.(noteEvent(noteName, note, velocity, 'midi'));
         }
       } else if (command === 128 || (command === 144 && velocity === 0)) { // Note off
         const index = note - 24;
@@ -154,6 +160,7 @@ export function PianoKeyboard({ isPlaying, timelineNotes = EMPTY_TIMELINE_NOTES,
       if (onNotePlay) {
         onNotePlay(noteName);
       }
+      onNoteEventRef.current?.(noteEvent(noteName, index + 24, 100, 'on_screen'));
     }
   };
 
