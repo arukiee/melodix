@@ -17,6 +17,8 @@ ERROR_TYPES = {
     "random_note",
     "slow_correct",
     "hint_dependent",
+    "identified_wrong",
+    "played_wrong_key",
 }
 
 
@@ -24,6 +26,34 @@ ERROR_TYPES = {
 class EvaluatedAttempt:
     is_correct: bool
     error_type: Optional[str]
+
+
+def evaluate_course_attempt(
+    *,
+    expected_identity: str,
+    expected_note: str,
+    answer_given: Optional[str],
+    notes_played: list[dict],
+    response_time_ms: Optional[int],
+    baseline_ms: Optional[int],
+    hints_used: int,
+) -> EvaluatedAttempt:
+    identity_correct = answer_given is None or answer_given.strip().upper() == expected_identity.upper()
+    played_notes = {
+        str(note.get("note", "")).strip().upper()
+        for note in notes_played
+        if isinstance(note, dict)
+    }
+    played_correct = not notes_played or expected_note.upper() in played_notes
+    if answer_given is not None and not identity_correct:
+        return EvaluatedAttempt(False, "identified_wrong")
+    if notes_played and not played_correct:
+        return EvaluatedAttempt(False, "played_wrong_key")
+    if hints_used:
+        return EvaluatedAttempt(True, "hint_dependent")
+    if baseline_ms and response_time_ms and response_time_ms > baseline_ms * 1.5:
+        return EvaluatedAttempt(True, "slow_correct")
+    return EvaluatedAttempt(True, None)
 
 
 def _note_parts(note: str) -> tuple[str, int] | None:
@@ -92,6 +122,7 @@ def record_attempt(
     response_time_ms: Optional[int],
     hints_used: int,
     replays_used: int,
+    evaluated: Optional[EvaluatedAttempt] = None,
 ) -> CourseAttempt:
     now = datetime.now(timezone.utc)
     learner = db.query(CourseLearnerItem).filter(
@@ -107,7 +138,9 @@ def record_attempt(
             CourseAttempt.response_time_ms.is_not(None),
         ).scalar()
         baseline = int(baseline) if baseline else None
-    evaluated = classify_attempt(expected_answer, given_answer, response_time_ms, baseline, hints_used)
+    evaluated = evaluated or classify_attempt(
+        expected_answer, given_answer, response_time_ms, baseline, hints_used
+    )
 
     if learner is None:
         learner = CourseLearnerItem(
@@ -115,6 +148,12 @@ def record_attempt(
             item_key=item_key,
             category=category,
             due_at=now,
+            mastery=0.0,
+            box=1,
+            correct_count=0,
+            incorrect_count=0,
+            slow_count=0,
+            hint_count=0,
         )
         db.add(learner)
     if evaluated.is_correct:

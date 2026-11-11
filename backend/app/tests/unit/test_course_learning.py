@@ -1,4 +1,12 @@
-from app.services.course_learning import classify_attempt
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from app.core.database import Base
+from app.api.course import CourseAttemptIn
+from app.models.course_learning import CourseConfusionPair, CourseLearnerItem
+from app.models.curriculum import CurriculumExercise, CurriculumLesson, CurriculumUnit, CurriculumModule, LearningPath
+from app.models.user import User
+from app.services.course_learning import classify_attempt, evaluate_course_attempt, record_attempt
 
 
 def test_classifies_adjacent_note():
@@ -15,3 +23,101 @@ def test_classifies_octave_error():
 def test_classifies_slow_correct_and_hint_dependency():
     assert classify_attempt("D4", "D4", 1001, 500, 0).error_type == "slow_correct"
     assert classify_attempt("D4", "D4", 500, 500, 1).error_type == "hint_dependent"
+
+
+def test_hearing_and_finding_errors_are_separate():
+    heard_wrong = evaluate_course_attempt(
+        expected_identity="D",
+        expected_note="D4",
+        answer_given="E",
+        notes_played=[],
+        response_time_ms=500,
+        baseline_ms=None,
+        hints_used=0,
+    )
+    assert heard_wrong.error_type == "identified_wrong"
+
+    played_wrong = evaluate_course_attempt(
+        expected_identity="D",
+        expected_note="D4",
+        answer_given="D",
+        notes_played=[{"note": "E4"}],
+        response_time_ms=500,
+        baseline_ms=None,
+        hints_used=0,
+    )
+    assert played_wrong.error_type == "played_wrong_key"
+
+
+def test_tampered_expected_or_correct_values_cannot_change_server_evaluation():
+    result = evaluate_course_attempt(
+        expected_identity="D",
+        expected_note="D4",
+        answer_given="E",
+        notes_played=[],
+        response_time_ms=500,
+        baseline_ms=None,
+        hints_used=0,
+    )
+    assert result.is_correct is False
+
+
+def test_attempt_payload_rejects_client_evaluation_fields():
+    from pydantic import ValidationError
+
+    try:
+        CourseAttemptIn(
+            exercise_id="00000000-0000-0000-0000-000000000001",
+            input_source="on_screen",
+            expected_answer="D",
+            correct=True,
+        )
+    except ValidationError:
+        pass
+    else:
+        raise AssertionError("client evaluation fields must be rejected")
+
+
+def test_simulated_learners_update_confusions_and_mastery():
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    db = sessionmaker(bind=engine)()
+    user = User(email="learner@example.com", full_name="Learner", role="STUDENT")
+    path = LearningPath(title="Path", slug="path")
+    module = CurriculumModule(title="Module", slug="module", path=path)
+    unit = CurriculumUnit(title="Unit", slug="unit", module=module)
+    lesson = CurriculumLesson(title="Lesson", slug="lesson", unit=unit)
+    exercise = CurriculumExercise(
+        title="D", lesson=lesson, content={"concept": {"kind": "note", "note": "D4", "pitch_class": "D"}}
+    )
+    db.add_all([user, path, module, unit, lesson, exercise])
+    db.commit()
+
+    for _ in range(3):
+        evaluated = evaluate_course_attempt(
+            expected_identity="D", expected_note="D4", answer_given="E",
+            notes_played=[], response_time_ms=500, baseline_ms=None, hints_used=0,
+        )
+        record_attempt(
+            db, user_id=user.id, lesson_id=lesson.id, exercise_id=exercise.id,
+            item_key="D", category="note", exercise_type="DRILL", input_source="on_screen",
+            expected_answer="D", given_answer="E", actual_notes=[], response_time_ms=500,
+            hints_used=0, replays_used=0, evaluated=evaluated,
+        )
+    pair = db.query(CourseConfusionPair).one()
+    learner = db.query(CourseLearnerItem).one()
+    assert pair.expected_item == "D" and pair.answered_item == "E" and pair.count == 3
+    assert learner.mastery == 0.2 and learner.box == 1
+
+    evaluated = evaluate_course_attempt(
+        expected_identity="D", expected_note="D4", answer_given="D",
+        notes_played=[{"note": "E4"}], response_time_ms=500, baseline_ms=None, hints_used=0,
+    )
+    attempt = record_attempt(
+        db, user_id=user.id, lesson_id=lesson.id, exercise_id=exercise.id,
+        item_key="D", category="note", exercise_type="DRILL", input_source="on_screen",
+        expected_answer="D", given_answer="D", actual_notes=[{"note": "E4"}],
+        response_time_ms=500, hints_used=0, replays_used=0, evaluated=evaluated,
+    )
+    assert attempt.error_type == "played_wrong_key"
+    assert attempt.is_correct is False

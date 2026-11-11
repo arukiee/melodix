@@ -2,28 +2,25 @@ from typing import List, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_active_student
 from app.core.database import get_db
 from app.models.course_learning import CourseConfusionPair, CourseLearnerItem
+from app.models.curriculum import CurriculumExercise
 from app.models.user import User
-from app.services.course_learning import record_attempt
+from app.services.course_learning import evaluate_course_attempt, record_attempt
 
 router = APIRouter(prefix="/course", tags=["course"])
 
 
 class CourseAttemptIn(BaseModel):
-    lesson_id: UUID
+    model_config = ConfigDict(extra="forbid")
     exercise_id: UUID
-    item_key: str = Field(min_length=1, max_length=120)
-    category: str = Field(min_length=1, max_length=50)
-    exercise_type: str = Field(min_length=1, max_length=50)
+    answer_given: Optional[str] = Field(default=None, max_length=120)
+    notes_played: List[dict] = []
     input_source: str = Field(pattern="^(on_screen|midi|microphone)$")
-    expected_answer: str = Field(min_length=1, max_length=120)
-    given_answer: Optional[str] = Field(default=None, max_length=120)
-    actual_notes: List[dict] = []
     response_time_ms: Optional[int] = Field(default=None, ge=0)
     hints_used: int = Field(default=0, ge=0)
     replays_used: int = Field(default=0, ge=0)
@@ -35,21 +32,41 @@ def submit_course_attempt(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_student),
 ):
+    exercise = db.query(CurriculumExercise).filter(CurriculumExercise.id == payload.exercise_id).first()
+    if exercise is None:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail="Exercise not found")
+    concept = (exercise.content or {}).get("concept") or {}
+    expected_note = str(concept.get("note") or "")
+    expected_identity = str(concept.get("pitch_class") or expected_note)
+    if not expected_note:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=422, detail="Exercise has no expected answer")
+    evaluated = evaluate_course_attempt(
+        expected_identity=expected_identity,
+        expected_note=expected_note,
+        answer_given=payload.answer_given,
+        notes_played=payload.notes_played,
+        response_time_ms=payload.response_time_ms,
+        baseline_ms=None,
+        hints_used=payload.hints_used,
+    )
     attempt = record_attempt(
         db,
         user_id=current_user.id,
-        lesson_id=payload.lesson_id,
+        lesson_id=exercise.lesson_id,
         exercise_id=payload.exercise_id,
-        item_key=payload.item_key,
-        category=payload.category,
-        exercise_type=payload.exercise_type,
+        item_key=expected_identity,
+        category=str(concept.get("kind") or "note"),
+        exercise_type=exercise.exercise_type,
         input_source=payload.input_source,
-        expected_answer=payload.expected_answer,
-        given_answer=payload.given_answer,
-        actual_notes=payload.actual_notes,
+        expected_answer=expected_identity,
+        given_answer=payload.answer_given,
+        actual_notes=payload.notes_played,
         response_time_ms=payload.response_time_ms,
         hints_used=payload.hints_used,
         replays_used=payload.replays_used,
+        evaluated=evaluated,
     )
     return {
         "id": str(attempt.id),

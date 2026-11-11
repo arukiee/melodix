@@ -14,6 +14,8 @@ export function CourseLesson() {
   const [stageIndex, setStageIndex] = useState(0);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const [hasHeard, setHasHeard] = useState(false);
+  const [hasAttempted, setHasAttempted] = useState(false);
   const stageStartedAt = useRef(performance.now());
   const [replaysUsed, setReplaysUsed] = useState(0);
 
@@ -36,11 +38,14 @@ export function CourseLesson() {
     if (!targetNote) return;
     if (!audioEngine.isInitialized()) await audioEngine.init();
     audioEngine.playNote(targetNote);
+    setHasHeard(true);
   };
 
   useEffect(() => {
     stageStartedAt.current = performance.now();
     setSelected(null);
+    setHasHeard(false);
+    setHasAttempted(false);
   }, [stageIndex]);
 
   const recordAnswer = async (
@@ -49,19 +54,13 @@ export function CourseLesson() {
     actualNotes: NoteEvent[],
   ) => {
     if (!lesson || !exercise || !targetNote) return;
+    setHasAttempted(true);
     try {
       const result = await courseApi.submitAttempt({
-        lesson_id: lesson.id,
         exercise_id: exercise.id,
-        item_key: exercise.content.concept?.pitch_class ?? targetNote,
-        category: 'white_key_notes',
-        exercise_type: stage?.type ?? 'unknown',
         input_source: source,
-        expected_answer: stage?.type === 'listen_and_identify'
-          ? exercise.content.concept?.pitch_class ?? targetNote
-          : targetNote,
-        given_answer: givenAnswer,
-        actual_notes: actualNotes,
+        answer_given: givenAnswer,
+        notes_played: actualNotes,
         response_time_ms: Math.round(performance.now() - stageStartedAt.current),
         hints_used: 0,
         replays_used: replaysUsed,
@@ -84,11 +83,12 @@ export function CourseLesson() {
   };
 
   const handleNoteEvent = (event: NoteEvent) => {
-    if (!stage || !targetNote || stage.type === 'listen_and_identify') return;
+    if (!stage || !targetNote || !hasHeard || stage.type === 'listen_and_identify') return;
     void recordAnswer(event.note, event.source, [event]);
   };
 
   const chooseOption = (option: string) => {
+    if (!hasHeard) return;
     setSelected(option);
     void recordAnswer(option, 'on_screen', []);
   };
@@ -109,21 +109,31 @@ export function CourseLesson() {
       </header>
       <section style={{ padding: 24, borderRadius: 16, background: 'var(--bg-card)', border: '1px solid var(--border-color)' }}>
         <p style={{ color: 'var(--text-secondary)' }}>Step {stageIndex + 1} of {exercise.content.stages?.length ?? 1}</p>
-        <h2>{stage.type === 'listen_and_identify' ? 'Which note did you hear?' : stage.type === 'find_and_play' ? `Find and play ${targetNote}` : 'Listen, then play the same note'}</h2>
+        <h2>
+          {hasAttempted
+            ? 'Review your answer'
+            : stage.type === 'listen_and_identify'
+            ? 'Listen, then identify the note'
+            : stage.type === 'find_and_play'
+              ? 'Listen, then find and play the note'
+              : 'Listen, then play the same note'}
+        </h2>
         <div style={{ display: 'flex', gap: 10, margin: '18px 0' }}>
           <button type="button" onClick={() => { setReplaysUsed(count => count + 1); void playTarget(); }}><Volume2 size={16} /> Replay</button>
           <button type="button" onClick={() => { setStageIndex(0); setFeedback(null); }}><RotateCcw size={16} /> Restart</button>
         </div>
         {stage.type === 'listen_and_identify' ? (
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            {options.map(option => (
-              <button key={option} type="button" onClick={() => chooseOption(option)} aria-pressed={selected === option}>
-                {option}
-              </button>
-            ))}
-          </div>
+          hasHeard && (
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              {options.map(option => (
+                <button key={option} type="button" onClick={() => chooseOption(option)} aria-pressed={selected === option}>
+                  {option}
+                </button>
+              ))}
+            </div>
+          )
         ) : (
-          <FocusKeyboard notes={keyboardNotes} onNotePlay={() => undefined} onNoteEvent={handleNoteEvent} />
+          <FocusKeyboard notes={hasHeard ? keyboardNotes : []} onNotePlay={() => undefined} onNoteEvent={handleNoteEvent} />
         )}
         {feedback && <p role="status" style={{ marginTop: 18, color: feedback.startsWith('Correct') || feedback.startsWith('Lesson') ? '#22c55e' : '#f59e0b' }}>{feedback}</p>}
       </section>

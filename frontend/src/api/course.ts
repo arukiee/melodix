@@ -62,15 +62,10 @@ export const courseApi = {
     return response.data;
   },
   submitAttempt: async (payload: {
-    lesson_id: string;
     exercise_id: string;
-    item_key: string;
-    category: string;
-    exercise_type: string;
     input_source: 'on_screen' | 'midi' | 'microphone';
-    expected_answer: string;
-    given_answer?: string;
-    actual_notes: Array<{ pitch: number; note: string; onset: number; velocity: number; source: string }>;
+    answer_given?: string;
+    notes_played: Array<{ pitch: number; note: string; onset: number; velocity: number; source: string }>;
     response_time_ms: number;
     hints_used: number;
     replays_used: number;
