@@ -18,6 +18,23 @@
   text-align: center;
 }
 
+.keyboardControls {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 8px;
+}
+
+.keyboardControls button {
+  border: 1px solid #475569;
+  border-radius: 6px;
+  padding: 5px 10px;
+  color: #e2e8f0;
+  background: #1e293b;
+  cursor: pointer;
+}
+
 .keyWrap {
   position: relative;
   flex: 1 0 54px;

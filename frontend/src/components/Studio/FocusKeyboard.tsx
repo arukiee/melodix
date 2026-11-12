@@ -24,24 +24,31 @@ function noteToMidi(note: string) {
   return match ? (Number(match[2]) + 1) * 12 + (PITCH_CLASS[match[1]] ?? 0) : null;
 }
 
-function midiToNote(midi: number) {
-  return keyboardMapper.getNoteNameFromIndex(midi - 24);
-}
+function midiToNote(midi: number) { return keyboardMapper.getNoteNameFromIndex(midi - 24); }
+
+const WHITE_KEYS = ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', ';', "'"];
+const BLACK_KEYS: Array<string | null> = ['w', 'e', null, 't', 'y', 'u', null, 'o', 'p', null, null];
 
 export function FocusKeyboard({ notes, activeNote, wrongNote, onNotePlay, onNoteEvent }: FocusKeyboardProps) {
   const [activeKeys, setActiveKeys] = useState<Set<number>>(new Set());
+  const [startOctave, setStartOctave] = useState(4);
   const onNotePlayRef = useRef(onNotePlay);
   onNotePlayRef.current = onNotePlay;
-  const range = useMemo(() => {
-    const midis = notes.map(noteToMidi).filter((midi): midi is number => midi !== null);
-    const start = midis.length ? Math.floor(Math.min(...midis) / 12) * 12 : 60;
-    const end = Math.max(start + 2, midis.length ? Math.floor(Math.max(...midis) / 12) * 12 + 11 : start + 11);
-    return { start, end };
-  }, [notes]);
-  const keyMap = useMemo(() => keyboardMapper.generateMapping([]), []);
-  const laptopKeyForMidi = (midi: number) => (
-    Object.entries(keyMap).find(([, index]) => index + 24 === midi)?.[0]
-  );
+  const range = useMemo(() => ({ start: startOctave * 12 + 12, end: startOctave * 12 + 24 }), [startOctave]);
+  const keyMap = useMemo(() => {
+    const map: Record<string, number> = {};
+    let whiteIndex = 0;
+    for (let midi = range.start; midi <= range.end && whiteIndex < WHITE_KEYS.length; midi += 1) {
+      if (WHITE_PITCHES.has(midi % 12)) {
+        map[WHITE_KEYS[whiteIndex]] = midi;
+        const blackKey = BLACK_KEYS[whiteIndex];
+        if (blackKey && midi + 1 <= range.end && BLACK_PITCHES.has((midi + 1) % 12)) map[blackKey] = midi + 1;
+        whiteIndex += 1;
+      }
+    }
+    return map;
+  }, [range.end, range.start]);
+  const laptopKeyForMidi = (midi: number) => Object.entries(keyMap).find(([, mapped]) => mapped === midi)?.[0];
 
   const playKey = async (midi: number) => {
     if (!audioEngine.isInitialized()) await audioEngine.init();
@@ -54,16 +61,23 @@ export function FocusKeyboard({ notes, activeNote, wrongNote, onNotePlay, onNote
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.repeat) return;
-      const index = keyMap[event.key.toLowerCase()];
-      const midi = index === undefined ? null : index + 24;
-      if (midi !== null && midi >= range.start && midi <= range.end) void playKey(midi);
+      const key = event.key.toLowerCase();
+      if (key === 'z') {
+        setStartOctave(octave => Math.max(2, octave - 1));
+        return;
+      }
+      if (key === 'x') {
+        setStartOctave(octave => Math.min(5, octave + 1));
+        return;
+      }
+      const midi = keyMap[key];
+      if (midi !== undefined && !activeKeys.has(midi)) void playKey(midi);
     };
     const handleKeyUp = (event: KeyboardEvent) => {
-      const index = keyMap[event.key.toLowerCase()];
-      if (index !== undefined) setActiveKeys(previous => {
+      const midi = keyMap[event.key.toLowerCase()];
+      if (midi !== undefined) setActiveKeys(previous => {
         const next = new Set(previous);
-        next.delete(index + 24);
+        next.delete(midi);
         return next;
       });
     };
@@ -73,7 +87,7 @@ export function FocusKeyboard({ notes, activeNote, wrongNote, onNotePlay, onNote
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
     };
-  }, [keyMap, range.end, range.start]);
+  }, [activeKeys, keyMap]);
 
   const whiteKeys = [];
   for (let midi = range.start; midi <= range.end; midi += 1) {
@@ -85,7 +99,10 @@ export function FocusKeyboard({ notes, activeNote, wrongNote, onNotePlay, onNote
         <button
           className={`${styles.whiteKey} ${activeNote === note ? styles.target : ''} ${wrongNote === note ? styles.wrong : ''} ${activeKeys.has(midi) ? styles.pressed : ''}`}
           onMouseDown={() => void playKey(midi)}
+          onMouseUp={() => setActiveKeys(previous => new Set([...previous].filter(key => key !== midi)))}
+          onMouseLeave={() => setActiveKeys(previous => new Set([...previous].filter(key => key !== midi)))}
           onTouchStart={event => { event.preventDefault(); void playKey(midi); }}
+          onTouchEnd={() => setActiveKeys(previous => new Set([...previous].filter(key => key !== midi)))}
         >
           <small>{laptopKeyForMidi(midi)?.toUpperCase() ?? ''}</small>
           <span>{note}</span>
@@ -95,7 +112,9 @@ export function FocusKeyboard({ notes, activeNote, wrongNote, onNotePlay, onNote
             aria-label={midiToNote(midi + 1)}
             className={`${styles.blackKey} ${activeNote === midiToNote(midi + 1) ? styles.target : ''} ${wrongNote === midiToNote(midi + 1) ? styles.wrong : ''}`}
             onMouseDown={() => void playKey(midi + 1)}
+            onMouseUp={() => setActiveKeys(previous => new Set([...previous].filter(key => key !== midi + 1)))}
             onTouchStart={event => { event.preventDefault(); void playKey(midi + 1); }}
+            onTouchEnd={() => setActiveKeys(previous => new Set([...previous].filter(key => key !== midi + 1)))}
           >
             {laptopKeyForMidi(midi + 1)?.toUpperCase() ?? ''}
           </button>
@@ -106,7 +125,12 @@ export function FocusKeyboard({ notes, activeNote, wrongNote, onNotePlay, onNote
 
   return (
     <section className={styles.keyboardSection}>
-      <p className={styles.keyboardHint}>Press the laptop key shown on each piano key, or click the piano key.</p>
+      <div className={styles.keyboardControls}>
+        <button type="button" onClick={() => setStartOctave(octave => Math.max(2, octave - 1))}>← Lower</button>
+        <strong>Octave {startOctave} · C{startOctave}–C{startOctave + 2}</strong>
+        <button type="button" onClick={() => setStartOctave(octave => Math.min(5, octave + 1))}>Higher →</button>
+      </div>
+      <p className={styles.keyboardHint}>A S D F G H J K L ; ' = white keys · W E T Y U O P = black keys · Z/X shift octave</p>
       <div className={styles.keyboard} aria-label="Focus piano keyboard">{whiteKeys}</div>
     </section>
   );
