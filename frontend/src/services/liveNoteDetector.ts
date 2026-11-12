@@ -1,6 +1,7 @@
 import { PitchDetector } from 'pitchy';
 
 export type NoteDetectionCallback = (note: string, pitch: number, clarity: number) => void;
+export class MicrophonePermissionError extends Error {}
 
 class LiveNoteDetector {
   private audioContext: AudioContext | null = null;
@@ -10,6 +11,9 @@ class LiveNoteDetector {
   private inputBuffer: Float32Array<ArrayBuffer> | null = null;
   private animationFrameId: number | null = null;
   private callbacks: Set<NoteDetectionCallback> = new Set();
+  private candidateNote: string | null = null;
+  private candidateSince = 0;
+  private lastEmittedNote: string | null = null;
   
   private isListening = false;
 
@@ -38,7 +42,12 @@ class LiveNoteDetector {
       this.isListening = true;
       this.detectPitch();
     } catch (err) {
-      console.error("Error accessing microphone for pitch detection:", err);
+      this.stopListening();
+      throw new MicrophonePermissionError(
+        err instanceof DOMException && err.name === 'NotAllowedError'
+          ? 'Microphone access was denied. Keyboard input remains available.'
+          : 'Microphone input is unavailable. Keyboard input remains available.',
+      );
     }
   }
 
@@ -80,7 +89,17 @@ class LiveNoteDetector {
       
       if (clarity > 0.8) {
         const noteName = this.pitchToNoteName(pitch);
-        this.callbacks.forEach(cb => cb(noteName, pitch, clarity));
+        const now = performance.now();
+        if (noteName !== this.candidateNote) {
+          this.candidateNote = noteName;
+          this.candidateSince = now;
+        } else if (now - this.candidateSince >= 60 && noteName !== this.lastEmittedNote) {
+          this.lastEmittedNote = noteName;
+          this.callbacks.forEach(cb => cb(noteName, pitch, clarity));
+        }
+      } else {
+        this.candidateNote = null;
+        this.lastEmittedNote = null;
       }
     }
 

@@ -238,6 +238,19 @@ export interface ScoreResponse {
 }
 
 export const practiceApi = {
+  saveNoteResults: async (sessionId: string, results: Array<{
+    expected_pitch: number;
+    played_pitch: number | null;
+    result_type: 'correct' | 'wrong_pitch' | 'early' | 'late' | 'missed';
+    timing_offset_ms: number | null;
+  }>): Promise<{ saved: number }> => {
+    const response = await apiClient.post<{ saved: number }>(
+      `/api/v1/practice/sessions/${sessionId}/note-results`,
+      results,
+    );
+    return response.data;
+  },
+
   getSongPractice: async (songId: string): Promise<PracticeSessionResponse> => {
     const response = await apiClient.get<PracticeSessionResponse>(`/api/v1/practice/songs/${songId}`);
     return response.data;

@@ -5,6 +5,7 @@ class AudioEngine {
   private ac: AudioContext | null = null;
   private piano: Soundfont.Player | null = null;
   private initialized: boolean = false;
+  private muted = false;
 
   async init() {
     if (this.initialized) return;
@@ -23,7 +24,7 @@ class AudioEngine {
   }
 
   playNote(note: string, velocity: number = 1.0, duration: number = 0.5) {
-    if (!this.piano) return;
+    if (!this.piano || this.muted) return;
     this.piano.play(note, this.ac?.currentTime, {
       gain: velocity,
       duration: duration
@@ -31,7 +32,7 @@ class AudioEngine {
   }
 
   playChord(notes: string[], velocity: number = 1.0, duration: number = 0.5) {
-    if (!this.piano) return;
+    if (!this.piano || this.muted) return;
     const now = this.ac?.currentTime || 0;
     notes.forEach(note => {
       this.piano!.play(note, now, {
@@ -43,6 +44,10 @@ class AudioEngine {
 
   isInitialized() {
     return this.initialized;
+  }
+
+  setMuted(muted: boolean) {
+    this.muted = muted;
   }
 }
 

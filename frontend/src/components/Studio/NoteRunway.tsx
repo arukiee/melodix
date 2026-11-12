@@ -10,7 +10,7 @@ interface NoteRunwayProps {
   onExit: () => void;
   playheadPosition?: number;
   showLetters?: boolean;
-  noteStates?: Array<'on-time' | 'early' | 'late' | 'missed' | 'extra'>;
+  noteStates?: Array<'on-time' | 'wrong' | 'early' | 'late' | 'missed' | 'extra'>;
   extraNotes?: string[];
 }
 

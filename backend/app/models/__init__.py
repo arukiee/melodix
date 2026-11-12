@@ -10,6 +10,7 @@ from app.models.curriculum import (
 )
 from app.models.student_progress import StudentLearningState
 from app.models.practice_session import PracticeSession
+from app.models.practice_note_result import PracticeNoteResult
 from app.models.course_learning import CourseAttempt, CourseLearnerItem, CourseConfusionPair
 from app.models.discovery import (
     SavedSong,

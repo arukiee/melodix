@@ -9,6 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.core.database import get_db
 from app.api.deps import get_current_user
 from app.models.user import User
+from app.models.practice_session import PracticeSession
+from app.models.practice_note_result import PracticeNoteResult
 from app.services.music_engine.practice_scorer import (
     score_segment,
     build_session_summary,
@@ -44,6 +46,43 @@ class PracticeSessionResponse(BaseModel):
 class MissionUpdatePayload(BaseModel):
     status: str
     score: Optional[float] = None
+
+
+class NoteResultIn(BaseModel):
+    exercise_id: Optional[UUID] = None
+    expected_pitch: int
+    played_pitch: Optional[int] = None
+    result_type: str = Field(pattern="^(correct|wrong_pitch|early|late|missed)$")
+    timing_offset_ms: Optional[int] = None
+
+
+@router.post("/sessions/{session_id}/note-results", status_code=201)
+def save_note_results(
+    session_id: UUID,
+    results: List[NoteResultIn],
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    session = db.query(PracticeSession).filter(
+        PracticeSession.id == session_id,
+        PracticeSession.user_id == current_user.id,
+    ).first()
+    if session is None:
+        raise HTTPException(status_code=404, detail="Practice session not found")
+    db.add_all([
+        PracticeNoteResult(
+            practice_session_id=session.id,
+            user_id=current_user.id,
+            exercise_id=result.exercise_id,
+            expected_pitch=result.expected_pitch,
+            played_pitch=result.played_pitch,
+            result_type=result.result_type,
+            timing_offset_ms=result.timing_offset_ms,
+        )
+        for result in results
+    ])
+    db.commit()
+    return {"saved": len(results)}
 
 
 # ---------------------------------------------------------------------------

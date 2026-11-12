@@ -10,10 +10,14 @@ import type {
 import { practiceApi } from '../../api/practice';
 import { FocusKeyboard } from './FocusKeyboard';
 import { NoteRunway } from './NoteRunway';
+import { scoreNotes } from '../../services/noteScoring';
+import { liveNoteDetector, MicrophonePermissionError } from '../../services/liveNoteDetector';
+import { apiClient } from '../../api/client';
+import { audioEngine } from '../../services/audioEngine';
 
 type TempoChoice = 'slower' | 'normal';
 type AttemptState = 'ready' | 'counting' | 'playing' | 'review';
-type NoteState = 'on-time' | 'early' | 'late' | 'missed' | 'extra';
+type NoteState = 'on-time' | 'wrong' | 'early' | 'late' | 'missed' | 'extra';
 
 interface PracticeModeWorkspaceProps {
   mission: PracticeMission;
@@ -50,11 +54,17 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
   const [noteStates, setNoteStates] = useState<NoteState[]>([]);
   const [extraNotes, setExtraNotes] = useState<string[]>([]);
   const [isListening, setIsListening] = useState(false);
+  const [microphoneEnabled, setMicrophoneEnabled] = useState(false);
+  const [microphoneError, setMicrophoneError] = useState<string | null>(null);
+  const [detectedNote, setDetectedNote] = useState<string | null>(null);
+  const [speakerMuted, setSpeakerMuted] = useState(false);
   const attemptStartRef = useRef<number | null>(null);
+  const stateRef = useRef<AttemptState>('ready');
   const playedNotesRef = useRef<ScoreSegmentPayload['student_notes']>([]);
   const animationRef = useRef<number | null>(null);
   const countTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const listeningTimersRef = useRef<number[]>([]);
+  const microphoneUnsubscribeRef = useRef<(() => void) | null>(null);
 
   const tempoScale = tempo === 'slower' ? 0.75 : 1;
   const totalDuration = useMemo(() => {
@@ -72,6 +82,39 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
     animationRef.current = null;
     setIsListening(false);
     setPlayheadPosition(0);
+  };
+
+  const stopMicrophone = () => {
+    microphoneUnsubscribeRef.current?.();
+    microphoneUnsubscribeRef.current = null;
+    liveNoteDetector.stopListening();
+    setMicrophoneEnabled(false);
+  };
+
+  const startMicrophone = async () => {
+    setMicrophoneError(null);
+    try {
+      await liveNoteDetector.startListening();
+      microphoneUnsubscribeRef.current = liveNoteDetector.subscribe((note, pitch) => {
+        setDetectedNote(note);
+        window.setTimeout(() => setDetectedNote(null), 800);
+        if (stateRef.current !== 'playing') return;
+        const startedAt = attemptStartRef.current ?? performance.now();
+        attemptStartRef.current = startedAt;
+        const expected = events[playedNotesRef.current.length];
+        playedNotesRef.current = [...playedNotesRef.current, {
+          note,
+          onset: (performance.now() - startedAt) / 1000,
+          velocity: 64,
+          duration: expected?.duration ?? 0,
+        }];
+      });
+      setMicrophoneEnabled(true);
+    } catch (error) {
+      setMicrophoneError(error instanceof MicrophonePermissionError
+        ? error.message
+        : 'Microphone input is unavailable. Keyboard input remains available.');
+    }
   };
 
   const startListening = async () => {
@@ -111,9 +154,27 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
     if (animationRef.current !== null) cancelAnimationFrame(animationRef.current);
     if (countTimerRef.current) clearInterval(countTimerRef.current);
     listeningTimersRef.current.forEach(clearTimeout);
+    stopMicrophone();
   }, []);
 
   const finishAttempt = async (studentNotes: ScoreSegmentPayload['student_notes']) => {
+    const liveScore = scoreNotes(
+      events.map(event => ({
+        pitch: noteToMidi(event.note) ?? -1,
+        startTime: event.relative_time / tempoScale,
+        duration: event.duration / tempoScale,
+      })),
+      studentNotes.map(note => ({
+        pitch: noteToMidi(note.note) ?? -1,
+        time: note.onset,
+      })),
+    );
+    setNoteStates(liveScore.notes.map(note => (
+      note.result === 'correct' ? 'on-time'
+        : note.result === 'wrong_pitch' ? 'wrong'
+          : note.result
+    )));
+    setExtraNotes(liveScore.extraNotes.map(note => String(note.pitch)));
     const payload: ScoreSegmentPayload = {
       segment_id: mission.id,
       mission_id: mission.id,
@@ -133,13 +194,21 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
     setScoreError(null);
     try {
       const result = await practiceApi.scoreSegment(payload);
+      if ('songId' in scoreTarget) {
+        const session = await apiClient.post<{ id: string }>('/students/me/sessions', {
+          song_id: scoreTarget.songId,
+          phase: 1,
+          accuracy: result.segment.accuracy_score * 100,
+          duration_seconds: Math.round(totalDuration),
+        });
+        await practiceApi.saveNoteResults(session.data.id, liveScore.notes.map(note => ({
+          expected_pitch: note.expectedPitch,
+          played_pitch: note.playedPitch,
+          result_type: note.result,
+          timing_offset_ms: note.timingOffsetMs === null ? null : Math.round(note.timingOffsetMs),
+        })));
+      }
       setScoreResult(result);
-      setNoteStates(events.map((_, index) => {
-        const error = result.segment.error_tags[index];
-        if (!error || error.stu_note === null) return 'missed';
-        return error.tags.includes('timing_error') ? 'late' : 'on-time';
-      }));
-      setExtraNotes(studentNotes.slice(events.length).map(note => note.note));
     } catch (error) {
       setScoreError(error instanceof Error ? error.message : 'Unable to score this attempt.');
     }
@@ -159,6 +228,7 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
     attemptStartRef.current = null;
     setCountIn(4);
     setState('counting');
+    stateRef.current = 'counting';
     let remaining = 4;
     countTimerRef.current = setInterval(() => {
       remaining -= 1;
@@ -168,6 +238,7 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
         const startedAt = performance.now();
         attemptStartRef.current = startedAt;
         setState('playing');
+        stateRef.current = 'playing';
         const tick = (now: number) => {
           const elapsed = (now - startedAt) / 1000;
           const position = Math.min(1, elapsed / totalDuration);
@@ -175,6 +246,7 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
           if (position >= 1) {
             animationRef.current = null;
             void finishAttempt(playedNotesRef.current);
+            stateRef.current = 'review';
           } else {
             animationRef.current = requestAnimationFrame(tick);
           }
@@ -221,6 +293,29 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
         <p style={{ margin: 0, color: 'var(--text-secondary, #9ca3af)', fontSize: '0.75rem', letterSpacing: '0.14em', textTransform: 'uppercase' }}>Timed practice</p>
         <h1 style={{ margin: '8px 0 0', fontSize: 'clamp(1.5rem, 4vw, 2.4rem)' }}>Play along</h1>
       </header>
+
+      <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' }}>
+        <button
+          type="button"
+          onClick={() => (microphoneEnabled ? stopMicrophone() : void startMicrophone())}
+          style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--border-color)', background: microphoneEnabled ? 'rgba(34, 197, 94, 0.18)' : 'var(--bg-card)', color: '#fff' }}
+        >
+          {microphoneEnabled ? 'Mic on' : 'Use microphone'}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            const muted = !speakerMuted;
+            setSpeakerMuted(muted);
+            audioEngine.setMuted(muted);
+          }}
+          style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--border-color)', background: speakerMuted ? 'rgba(245, 158, 11, 0.18)' : 'var(--bg-card)', color: '#fff' }}
+        >
+          {speakerMuted ? 'Speaker off' : 'Speaker on'}
+        </button>
+        {detectedNote && <span style={{ color: '#86efac' }}>Detected {detectedNote}</span>}
+        {microphoneError && <span style={{ color: '#fca5a5' }}>{microphoneError}</span>}
+      </div>
 
       {state === 'counting' && <div style={{ fontSize: '2rem', color: 'var(--text-secondary, #9ca3af)' }}>{countIn}</div>}
       {state === 'ready' && (
