@@ -76,8 +76,17 @@ export const courseApi = {
     response_time_ms: number;
     hints_used: number;
     replays_used: number;
-  }): Promise<{ is_correct: boolean; error_type?: string }> => {
+  }): Promise<{ id: string; is_correct: boolean; error_type?: string }> => {
     const response = await apiClient.post('/api/v1/course/attempts', payload);
+    return response.data;
+  },
+  saveAttemptNoteResults: async (attemptId: string, results: Array<{
+    expected_pitch: number;
+    played_pitch: number | null;
+    result_type: 'correct' | 'wrong_pitch' | 'early' | 'late' | 'missed';
+    timing_offset_ms: number | null;
+  }>): Promise<{ saved: number }> => {
+    const response = await apiClient.post(`/api/v1/course/attempts/${attemptId}/note-results`, results);
     return response.data;
   },
   getTargetedPractice: async (): Promise<{ items: Array<{

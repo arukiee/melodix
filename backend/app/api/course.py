@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_active_student
 from app.core.database import get_db
 from app.models.course_learning import CourseAttempt, CourseConfusionPair, CourseLearnerItem
+from app.models.practice_note_result import PracticeNoteResult
 from app.models.curriculum import CurriculumExercise
 from app.models.user import User
 from app.services.course_learning import baseline_ms_for_item, evaluate_course_attempt, record_attempt
@@ -25,6 +26,43 @@ class CourseAttemptIn(BaseModel):
     response_time_ms: Optional[int] = Field(default=None, ge=0)
     hints_used: int = Field(default=0, ge=0)
     replays_used: int = Field(default=0, ge=0)
+
+
+class CourseNoteResultIn(BaseModel):
+    expected_pitch: int
+    played_pitch: Optional[int] = None
+    result_type: str = Field(pattern="^(correct|wrong_pitch|early|late|missed)$")
+    timing_offset_ms: Optional[int] = None
+
+
+@router.post("/attempts/{attempt_id}/note-results", status_code=201)
+def save_course_note_results(
+    attempt_id: UUID,
+    results: List[CourseNoteResultIn],
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_student),
+):
+    attempt = db.query(CourseAttempt).filter(
+        CourseAttempt.id == attempt_id,
+        CourseAttempt.user_id == current_user.id,
+    ).first()
+    if attempt is None:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail="Course attempt not found")
+    db.add_all([
+        PracticeNoteResult(
+            course_attempt_id=attempt.id,
+            user_id=current_user.id,
+            exercise_id=attempt.exercise_id,
+            expected_pitch=result.expected_pitch,
+            played_pitch=result.played_pitch,
+            result_type=result.result_type,
+            timing_offset_ms=result.timing_offset_ms,
+        )
+        for result in results
+    ])
+    db.commit()
+    return {"saved": len(results)}
 
 
 @router.post("/attempts")

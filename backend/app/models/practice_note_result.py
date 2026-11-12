@@ -14,7 +14,13 @@ class PracticeNoteResult(Base):
     practice_session_id = Column(
         ConditionalUUID,
         ForeignKey("practice_sessions.id", ondelete="CASCADE"),
-        nullable=False,
+        nullable=True,
+        index=True,
+    )
+    course_attempt_id = Column(
+        ConditionalUUID,
+        ForeignKey("course_attempts.id", ondelete="CASCADE"),
+        nullable=True,
         index=True,
     )
     user_id = Column(ConditionalUUID, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)

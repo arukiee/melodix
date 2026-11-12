@@ -6,6 +6,15 @@ import { FocusKeyboard } from '../components/Studio/FocusKeyboard';
 import { audioEngine } from '../services/audioEngine';
 import type { NoteEvent } from '../services/inputSource';
 
+function noteToMidi(note: string): number | null {
+  const pitchClass: Record<string, number> = {
+    C: 0, 'C#': 1, Db: 1, D: 2, 'D#': 3, Eb: 3, E: 4, F: 5,
+    'F#': 6, Gb: 6, G: 7, 'G#': 8, Ab: 8, A: 9, 'A#': 10, Bb: 10, B: 11,
+  };
+  const match = note.trim().match(/^([A-G][#b]?)(\d+)$/);
+  return match ? (Number(match[2]) + 1) * 12 + (pitchClass[match[1]] ?? 0) : null;
+}
+
 export function CourseLesson({ practiceSession = false }: { practiceSession?: boolean }) {
   const { lessonSlug } = useParams<{ lessonSlug: string }>();
   const navigate = useNavigate();
@@ -75,6 +84,14 @@ export function CourseLesson({ practiceSession = false }: { practiceSession?: bo
         hints_used: 0,
         replays_used: replaysUsed,
       });
+      await courseApi.saveAttemptNoteResults(result.id, [{
+        expected_pitch: noteToMidi(targetNote) ?? 0,
+        played_pitch: actualNotes[0]?.pitch ?? null,
+        result_type: result.is_correct ? 'correct' : actualNotes.length ? 'wrong_pitch' : 'missed',
+        timing_offset_ms: actualNotes[0]
+          ? Math.round(actualNotes[0].onset - stageStartedAt.current)
+          : null,
+      }]);
       if (result.is_correct) completeStage();
       else setFeedback(`You played ${givenAnswer}. Listen again and try ${targetNote}.`);
     } catch {
