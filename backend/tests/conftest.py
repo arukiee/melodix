@@ -76,7 +76,13 @@ def pytest_configure(config):
             join_code="INT101",
             join_code_enabled=True,
         )
-        db.add_all((classroom, second_class))
+        dev_class = Classroom(
+            name="Dev Piano Class",
+            teacher_id=users["teacher@melodix.app"].id,
+            join_code="DEV12345",
+            join_code_enabled=True,
+        )
+        db.add_all((classroom, second_class, dev_class))
         db.flush()
         db.add_all((
             ClassMembership(class_id=classroom.id, user_id=users["student1@melodix.app"].id),

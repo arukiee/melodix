@@ -20,6 +20,7 @@ export function Progress() {
   const [stats, setStats] = useState<StudentStats | null>(null);
   const [songProgressList, setSongProgressList] = useState<SongProgress[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [playingSongId, setPlayingSongId] = useState<string | null>(null);
   const previewTimersRef = useRef<number[]>([]);
 
@@ -73,6 +74,7 @@ export function Progress() {
     let isMounted = true;
     async function loadData() {
       setIsLoading(true);
+      setLoadError(null);
       try {
         const [fetchedStats, fetchedProgress] = await Promise.all([
           xpService.fetchStats(),
@@ -84,6 +86,7 @@ export function Progress() {
         }
       } catch (err) {
         console.error('Failed to load progress data:', err);
+        if (isMounted) setLoadError('Progress could not be loaded. Please try again.');
       } finally {
         if (isMounted) setIsLoading(false);
       }
@@ -92,13 +95,16 @@ export function Progress() {
     return () => { isMounted = false; };
   }, []);
 
-  // Fallback to local service values if not yet loaded
-  const level = stats?.level ?? xpService.getLevel();
-  const levelTitle = stats?.levelTitle ?? xpService.getLevelTitle();
-  const totalXP = stats?.totalXp ?? xpService.getTotalXP();
-  const streak = stats?.streak ?? xpService.getStreak();
-  const { current: levelXP, needed: levelNeeded } = xpService.getProgressToNextLevel();
-  const hasSessions = (stats?.totalSessions ?? 0) > 0 || xpService.getRecentSessions(1).length > 0;
+  if (loadError) return <p style={{ color: '#ef4444' }}>{loadError}</p>;
+  if (!stats) return <p style={{ color: 'var(--text-secondary)' }}>Loading progress...</p>;
+
+  const level = stats.level;
+  const levelTitle = stats.levelTitle;
+  const totalXP = stats.totalXp;
+  const streak = stats.streak;
+  const thresholds = [0, 200, 500, 1000, 2000, 3500, 5000, Infinity];
+  const levelXP = totalXP - thresholds[level - 1];
+  const levelNeeded = thresholds[level] - thresholds[level - 1];
 
   return (
     <motion.div
@@ -354,7 +360,7 @@ export function Progress() {
       {/* Analytics breakdown */}
       <PracticeAnalytics />
 
-      {!hasSessions && (
+      {stats.totalSessions === 0 && (
         <div style={{ textAlign: 'center', marginTop: '32px' }}>
           <Button variant="primary" onClick={() => navigate('/learn')} style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
             <Play size={16} /> Start Piano Journey

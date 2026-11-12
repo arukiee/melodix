@@ -13,6 +13,7 @@ export function Assignments() {
   const [filter, setFilter] = useState<'all' | 'active' | 'completed'>('all');
   const [assignments, setAssignments] = useState<TeacherAssignment[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Submissions Modal State
   const [activeAssignment, setActiveAssignment] = useState<TeacherAssignment | null>(null);
@@ -29,6 +30,7 @@ export function Assignments() {
       setAssignments(data);
     } catch (err) {
       console.error('Failed to fetch assignments:', err);
+      setLoadError('Assignments could not be loaded. Please try again.');
     } finally {
       setIsLoading(false);
     }
@@ -119,6 +121,8 @@ export function Assignments() {
           <Loader2 size={36} className="spin" color="var(--accent-primary)" />
           <p style={{ marginTop: '12px', color: 'var(--text-secondary)' }}>Loading assignments...</p>
         </div>
+      ) : loadError ? (
+        <div className={styles.emptyState}><p style={{ color: '#ef4444' }}>{loadError}</p></div>
       ) : filteredAssignments.length === 0 ? (
         <div className={styles.emptyState}>
           <Clock size={48} color="var(--text-muted)" style={{ marginBottom: '16px' }} />

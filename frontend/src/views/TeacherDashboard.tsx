@@ -22,7 +22,8 @@ export function TeacherDashboard() {
 
   const [students, setStudents] = useState<RosterStudent[]>([]);
   const [needReviewCount, setNeedReviewCount] = useState<number>(0);
-  const [avgAccuracy, setAvgAccuracy] = useState<string>('92%');
+  const [avgAccuracy, setAvgAccuracy] = useState<string>('--');
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isLoadingStudents, setIsLoadingStudents] = useState(true);
   const [notification, setNotification] = useState<string | null>(null);
 
@@ -33,9 +34,10 @@ export function TeacherDashboard() {
         const { data } = await apiClient.get('/teacher/dashboard');
         setStudents(data.students || []);
         setNeedReviewCount(data.need_review_count || 0);
-        setAvgAccuracy(data.avg_accuracy || '90%');
+        setAvgAccuracy(data.avg_accuracy || '--');
       } catch (err) {
         console.error('Failed to fetch teacher dashboard data:', err);
+        setLoadError('Teacher dashboard could not be loaded. Please try again.');
       } finally {
         setIsLoadingStudents(false);
       }
@@ -86,6 +88,7 @@ export function TeacherDashboard() {
           {notification}
         </div>
       )}
+      {loadError && <p style={{ color: '#ef4444' }}>{loadError}</p>}
 
       <header className={styles.hero}>
         <div>

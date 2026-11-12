@@ -24,6 +24,7 @@ export function Students() {
   const [search, setSearch] = useState('');
   const [students, setStudents] = useState<StudentItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     const fetchStudents = async () => {
@@ -33,6 +34,7 @@ export function Students() {
         setStudents(data);
       } catch (err) {
         console.error('Failed to fetch students:', err);
+        setLoadError('Students could not be loaded. Please try again.');
       } finally {
         setIsLoading(false);
       }
@@ -75,6 +77,8 @@ export function Students() {
           <div style={{ textAlign: 'center', padding: '40px' }}>
             <Loader2 size={28} className="spin" color="var(--accent-primary)" />
           </div>
+        ) : loadError ? (
+          <div className={styles.emptyState}><p style={{ color: '#ef4444' }}>{loadError}</p></div>
         ) : filteredStudents.length === 0 ? (
           <div className={styles.emptyState}>
             <h3>No students found</h3>

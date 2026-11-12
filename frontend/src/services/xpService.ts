@@ -196,20 +196,8 @@ class XPService {
         level: data.level ?? 1,
         levelTitle: data.level_title ?? data.levelTitle ?? 'Beginner',
       };
-    } catch {
-      // Fallback to local state
-      const state = loadState();
-      const level = getLevel(state.totalXP);
-      return {
-        totalXp: state.totalXP,
-        streak: state.streak,
-        totalSessions: state.sessions.length,
-        totalPracticeMinutes: this.getTotalPracticeMinutes(),
-        songsMastered: 0,
-        songsInProgress: state.sessions.length > 0 ? 1 : 0,
-        level,
-        levelTitle: getLevelTitle(level),
-      };
+    } catch (error) {
+      throw error;
     }
   }
 
@@ -230,8 +218,8 @@ class XPService {
         masteredAt: item.mastered_at ?? item.masteredAt,
         lastPlayedAt: item.last_played_at ?? item.lastPlayedAt,
       }));
-    } catch {
-      return [];
+    } catch (error) {
+      throw error;
     }
   }
 

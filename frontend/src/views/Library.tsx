@@ -34,6 +34,7 @@ export function Library({ title = 'Library', isPracticeView }: LibraryProps = {}
   const [searchQuery] = useState('');
   const [songs, setSongs] = useState<SongItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [songError, setSongError] = useState<string | null>(null);
   const [audioAssets, setAudioAssets] = useState<AudioAsset[]>([]);
   const [audioLoading, setAudioLoading] = useState(true);
   const [audioError, setAudioError] = useState<string | null>(null);
@@ -42,6 +43,7 @@ export function Library({ title = 'Library', isPracticeView }: LibraryProps = {}
 
   const fetchSongs = async (query = '', difficultyFilter = 'All') => {
     setIsLoading(true);
+    setSongError(null);
     try {
       const params: Record<string, string> = {};
       if (query.trim()) params.q = query.trim();
@@ -52,6 +54,7 @@ export function Library({ title = 'Library', isPracticeView }: LibraryProps = {}
       setSongs(data);
     } catch (err) {
       console.error('Failed to fetch songs:', err);
+      setSongError('Songs could not be loaded. Please try again.');
     } finally {
       setIsLoading(false);
     }
@@ -179,6 +182,8 @@ export function Library({ title = 'Library', isPracticeView }: LibraryProps = {}
           <Loader2 size={36} className="spin" color="var(--accent-primary)" />
           <p style={{ marginTop: '16px', color: 'var(--text-secondary)' }}>Loading catalog pieces...</p>
         </div>
+      ) : songError ? (
+        <div style={{ textAlign: 'center', padding: '64px 0', color: '#ef4444' }}>{songError}</div>
       ) : songs.length === 0 ? (
         <div style={{ textAlign: 'center', padding: '64px 0', color: 'var(--text-secondary)' }}>
           <Music size={48} color="var(--text-muted)" style={{ marginBottom: '16px' }} />

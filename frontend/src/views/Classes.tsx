@@ -11,6 +11,7 @@ export function Classes() {
   const [classes, setClasses] = useState<ClassroomItem[]>([]);
   const [search, setSearch] = useState('');
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // Create Modal state
@@ -28,6 +29,7 @@ export function Classes() {
       setClasses(data);
     } catch (err) {
       console.error('Failed to fetch classes:', err);
+      setLoadError('Classrooms could not be loaded. Please try again.');
     } finally {
       setIsLoading(false);
     }
@@ -110,6 +112,8 @@ export function Classes() {
           <div style={{ textAlign: 'center', padding: '40px' }}>
             <Loader2 size={28} className="spin" color="var(--accent-primary)" />
           </div>
+        ) : loadError ? (
+          <div style={{ textAlign: 'center', padding: '40px', color: '#ef4444' }}>{loadError}</div>
         ) : filteredClasses.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '40px', color: 'var(--text-secondary)' }}>
             <p>No classes found. Click "Create Classroom" to set up your first class.</p>

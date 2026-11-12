@@ -31,6 +31,7 @@ export function Dashboard() {
   const [stats, setStats] = useState<StudentStats | null>(null);
   const [assignments, setAssignments] = useState<StudentAssignment[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     const fetchCurriculum = async () => {
@@ -40,6 +41,7 @@ export function Dashboard() {
         setCurriculum(data.items || []);
       } catch (err) {
         console.error('Failed to fetch curriculum lessons:', err);
+        setLoadError('Dashboard data could not be loaded. Please try again.');
       } finally {
         setIsLoading(false);
       }
@@ -68,7 +70,9 @@ export function Dashboard() {
         <div className={styles.continueSection}>
           <div className={styles.card} style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
             <h2 className={styles.cardTitle}>Up Next in Curriculum</h2>
-            {isLoading ? (
+            {loadError ? (
+              <p style={{ color: '#ef4444' }}>{loadError}</p>
+            ) : isLoading ? (
               <div style={{ textAlign: 'center', padding: '48px 0' }}>
                 <Loader2 size={36} className="spin" color="var(--accent-primary)" />
                 <p style={{ marginTop: '12px', color: 'var(--text-secondary)' }}>Loading your curriculum path...</p>
