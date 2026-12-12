@@ -5,6 +5,7 @@ import { audioEngine } from '../../services/audioEngine';
 import { keyboardMapper } from '../../services/keyboardMapper';
 import { noteEvent, type NoteEvent } from '../../services/inputSource';
 import { keyboardIndexFromMidi, noteFromKeyboardIndex, noteFromMidi } from '../../services/pianoNotes';
+import { pingPracticeActivity } from '../../services/practiceActivity';
 
 interface PianoKeyboardProps {
   isPlaying?: boolean;
@@ -93,6 +94,7 @@ export function PianoKeyboard({ isPlaying, timelineNotes = EMPTY_TIMELINE_NOTES,
     const handleMidiMessage = async (message: any) => {
       const [command, note, velocity] = message.data;
       if (command === 144 && velocity > 0) { // Note on
+        pingPracticeActivity();
         const index = keyboardIndexFromMidi(note);
         if (index >= 0 && index < numKeys) {
           if (!audioEngine.isInitialized()) await audioEngine.init();

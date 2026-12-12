@@ -1,4 +1,5 @@
 import type { PianoNote } from './pianoNotes.js';
+import { pingPracticeActivity } from './practiceActivity.js';
 
 let context: AudioContext | null = null;
 const active = new Set<OscillatorNode>();
@@ -13,7 +14,7 @@ export function unlockAudio() {
 }
 
 export function playNote(note: PianoNote) {
-  globalThis.dispatchEvent?.(new Event('melodix:practice-activity')); // counts listening toward practice time
+  pingPracticeActivity();
   const audio = getContext();
   unlockAudio();
   const gain = audio.createGain();

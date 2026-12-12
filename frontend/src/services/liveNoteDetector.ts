@@ -1,4 +1,5 @@
 import { PitchDetector } from 'pitchy';
+import { pingPracticeActivity } from './practiceActivity';
 
 export type NoteDetectionCallback = (note: string, pitch: number, clarity: number) => void;
 export class MicrophonePermissionError extends Error {}
@@ -95,7 +96,7 @@ class LiveNoteDetector {
           this.candidateSince = now;
         } else if (now - this.candidateSince >= 60 && noteName !== this.lastEmittedNote) {
           this.lastEmittedNote = noteName;
-          globalThis.dispatchEvent?.(new Event('melodix:practice-activity')); // a heard note counts as practice
+          pingPracticeActivity();
           this.callbacks.forEach(cb => cb(noteName, pitch, clarity));
         }
       } else {

@@ -1,32 +1,18 @@
 import { useEffect } from 'react';
 import { xpService } from '../services/xpService';
+import { createActivityTracker, PRACTICE_ACTIVITY_EVENT } from '../services/practiceActivity';
 
-// A student counts as practicing for this long after their last key, pointer or audio activity.
-const IDLE_MS = 60_000;
 const tabId = Math.random().toString(36).slice(2);
 const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('melodix-practice-clock');
-let lastOwnActivity = 0;
-let lastOtherActivity = 0;
-let lastBroadcast = 0;
+const tracker = createActivityTracker(at => channel?.postMessage({ tab: tabId, at }));
 
 channel?.addEventListener('message', event => {
-  if (event.data?.tab !== tabId) lastOtherActivity = Math.max(lastOtherActivity, Number(event.data?.at) || 0);
+  if (event.data?.tab !== tabId) tracker.heardFromOtherTab(Number(event.data?.at) || 0);
 });
 
-/** Records student activity (key, pointer, or audio playing) and tells other tabs this one is in use. */
-function markPracticeActivity() {
-  const now = Date.now();
-  // Throttle the broadcast; the timestamp itself stays exact.
-  lastOwnActivity = now;
-  if (now - lastBroadcast > 1000) {
-    lastBroadcast = now;
-    channel?.postMessage({ tab: tabId, at: now });
-  }
-}
-
+const markPracticeActivity = () => tracker.mark(Date.now());
 // Counts when visible, recently active, and the most recently active tab, so two open tabs never double count.
-const isCounting = (now: number) =>
-  document.visibilityState === 'visible' && now - lastOwnActivity < IDLE_MS && lastOwnActivity >= lastOtherActivity;
+const isCounting = (now: number) => tracker.isCounting(now, document.visibilityState === 'visible');
 
 /** MIDI notes don't create page events, so listen to every input; only if MIDI is already allowed, so no prompt appears. */
 function listenToMidi(): () => void {
@@ -70,7 +56,7 @@ export function usePracticeClock(active: boolean) {
       }
       lastTick = now;
     };
-    const activityEvents = ['keydown', 'pointerdown', 'pointermove', 'wheel', 'touchstart', 'melodix:practice-activity'];
+    const activityEvents = ['keydown', 'pointerdown', 'pointermove', 'wheel', 'touchstart', PRACTICE_ACTIVITY_EVENT];
     const interval = window.setInterval(flush, 10_000);
     document.addEventListener('visibilitychange', flush);
     activityEvents.forEach(name => window.addEventListener(name, markPracticeActivity, { passive: true }));

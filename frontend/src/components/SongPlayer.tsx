@@ -3,6 +3,7 @@ import * as Tone from 'tone';
 import { FocusKeyboard } from './Studio/FocusKeyboard';
 import { noteFromMidi } from '../services/pianoNotes';
 import { scoreSong, type SongNoteResult, type SongScore } from '../services/songScoring';
+import { pingPracticeActivity } from '../services/practiceActivity';
 
 export interface CourseSong {
   id: string;
@@ -93,6 +94,7 @@ export function SongPlayer({ song, onScore }: {
           const [status, midi, velocity] = data;
           const command = status & 0xf0;
           if (command === 0x90 && velocity > 0) {
+            pingPracticeActivity();
             playInputRef.current(midi);
             synth.current?.triggerAttackRelease(noteFromMidi(midi).name, '8n');
           } else if (command === 0x80 || (command === 0x90 && velocity === 0)) synth.current?.triggerRelease();

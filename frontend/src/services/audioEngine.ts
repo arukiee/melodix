@@ -1,5 +1,6 @@
 import * as Tone from 'tone';
 import Soundfont from 'soundfont-player';
+import { pingPracticeActivity } from './practiceActivity';
 
 class AudioEngine {
   private ac: AudioContext | null = null;
@@ -37,7 +38,7 @@ class AudioEngine {
   }
 
   playNote(note: string, velocity: number = 1.0, duration: number = 0.5) {
-  globalThis.dispatchEvent?.(new Event('melodix:practice-activity')); // counts listening toward practice time
+    pingPracticeActivity(); // listening counts toward practice time
     if (!this.piano || this.muted) return;
     this.piano.play(note, this.ac?.currentTime, {
       gain: velocity,
