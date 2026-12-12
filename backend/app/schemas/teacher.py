@@ -6,22 +6,42 @@ class StudentSummary(BaseModel):
     name: str
     email: str
     avatar: str
-    lastActive: str = "Recently"
-    lesson: str = "Clair de Lune"
-    time: str = "2.5 hrs"
-    accuracy: str = "90%"
-    status: str = "On Track"
-    statusColor: str = "var(--status-success)"
+    lastActive: str
+    lesson: str
+    time: str
+    accuracy: str
+    status: str = "Not started"
+    statusColor: str = "var(--status-neutral, #888)"
+    struggling: bool = False
+    weakNotes: List[str] = []
+    accuracyAnswers: int = 0
+    daysSinceActive: Optional[int] = None
 
 class StudentDetailResponse(BaseModel):
     id: str
     name: str
     email: str
     avatar: str
-    level: str = "Intermediate"
+    level: str
     joinDate: str = "Recent"
-    lastActive: str = "Today"
+    lastActive: str
     stats: Dict[str, Any]
+    status: str
+    statusColor: str
+    totalXp: int
+    lessonsCompleted: int
+    streak: int
+    practiceMinutesToday: int
+    practiceMinutes7d: int
+    # None means fewer than 20 answers (accuracy) or 10 timed answers (response time): "not enough data yet".
+    accuracyPercent: Optional[int] = None
+    accuracyAnswers: int = 0
+    averageResponseMs: Optional[int] = None
+    struggling: bool = False
+    weakNotes: List[str] = []
+    upcomingAssignments: List[Dict[str, Any]] = []
+    nextLesson: Optional[Dict[str, Any]] = None
+    recentAnswers: List[Dict[str, Any]] = []
 
 class TeacherDashboardResponse(BaseModel):
     teacher_name: str

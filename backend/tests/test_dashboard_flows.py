@@ -115,7 +115,8 @@ def test_dashboard_classroom_assignment_submission_and_progress_flow():
             f"/teacher/students/{student_user.id}", headers=teacher
         )
         assert teacher_progress.status_code == 200
-        assert teacher_progress.json()["stats"]["accuracy"] == "88%"
+        # One song session with no per-note results is under the 20-answer minimum, so no percentage is shown.
+        assert teacher_progress.json()["stats"]["accuracy"] == "Not enough data yet"
     finally:
         db.close()
 

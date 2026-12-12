@@ -298,8 +298,9 @@ export function ClassDetail() {
 
                       <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
                         <div style={{ textAlign: 'right', fontSize: '12px', color: '#888' }}>
-                          <div>Acc: <strong style={{ color: '#22c55e' }}>{m.accuracy || '--'}</strong></div>
-                          <div>Active: {m.lastActive || 'Recently'}</div>
+                          <div><strong style={{ color: m.statusColor }}>{m.status}</strong>{m.struggling && <> · Struggling{m.weakNotes?.length ? ` (${m.weakNotes.join(', ')})` : ''}</>}</div>
+                          <div>Acc: <strong>{m.accuracy}</strong></div>
+                          <div>Last active: {m.lastActive}</div>
                         </div>
                         <button
                           onClick={(e) => {

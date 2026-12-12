@@ -4,6 +4,7 @@ import { ArrowLeft, Plus, Calendar, Loader2 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { Button } from '../components/Button';
 import { apiClient } from '../api/client';
+import { parseServerDate } from '../services/serverTime';
 import styles from './StudentDetail.module.css';
 
 interface StudentData {
@@ -19,7 +20,29 @@ interface StudentData {
     accuracy: string;
     assignmentsCompleted: number;
   };
+  status: string;
+  statusColor: string;
+  totalXp: number;
+  lessonsCompleted: number;
+  streak: number;
+  practiceMinutesToday: number;
+  practiceMinutes7d: number;
+  accuracyPercent: number | null;
+  accuracyAnswers: number;
+  averageResponseMs: number | null;
+  struggling: boolean;
+  weakNotes: string[];
+  upcomingAssignments: { id: string; title: string; class_name: string; due_date: string | null }[];
+  nextLesson: { slug: string; title: string } | null;
+  recentAnswers: { created_at: string; target: string; played: string | null; correct: boolean; response_time_ms: number | null }[];
 }
+
+const NOT_ENOUGH_DATA = 'Not enough data yet';
+// Due dates are calendar dates: show the same day everywhere, with no timezone shift.
+const formatDueDate = (value: string) => {
+  const [year, month, day] = value.split('-').map(Number);
+  return new Date(year, month - 1, day).toLocaleDateString();
+};
 
 export function StudentDetail() {
   const { id } = useParams();
@@ -80,8 +103,9 @@ export function StudentDetail() {
           <div>
             <h1 className={styles.name}>{student.name}</h1>
             <p className={styles.meta}>
-              {student.level} • Joined {student.joinDate} • Last active {student.lastActive}
+              {student.level} • {student.lessonsCompleted} {student.lessonsCompleted === 1 ? 'lesson' : 'lessons'} completed • Joined {student.joinDate} • Last active {student.lastActive}
             </p>
+            <span style={{ color: student.statusColor, fontWeight: 600 }}>{student.status}</span>
           </div>
         </div>
         <div className={styles.headerActions}>
@@ -92,16 +116,38 @@ export function StudentDetail() {
         </div>
       </header>
 
+      {student.struggling && (
+        <div className={styles.card} role="status" style={{ marginBottom: '24px', borderColor: 'var(--status-warning)' }}>
+          <strong>Struggling:</strong> {student.accuracyPercent}% correct over the last {student.accuracyAnswers} answers.
+          {student.weakNotes.length > 0 && <> Weakest notes: {student.weakNotes.join(', ')}.</>}
+        </div>
+      )}
+
       <div className={styles.statsGrid}>
         <div className={styles.statCard}>
-          <div className={styles.statHeader}>Total Practice Time</div>
-          <div className={styles.statValue}>{student.stats.practiceTime}</div>
-          <div className={styles.statTrend}>From recorded practice sessions</div>
+          <div className={styles.statHeader}>Practice Time</div>
+          <div className={styles.statValue}>{student.practiceMinutesToday} min today</div>
+          <div className={styles.statTrend}>{student.practiceMinutes7d} min in the last 7 days</div>
         </div>
         <div className={styles.statCard}>
-          <div className={styles.statHeader}>Average Accuracy</div>
-          <div className={styles.statValue}>{student.stats.accuracy}</div>
-          <div className={styles.statTrend}>Average of recorded sessions</div>
+          <div className={styles.statHeader}>Streak</div>
+          <div className={styles.statValue}>{student.streak} {student.streak === 1 ? 'day' : 'days'}</div>
+          <div className={styles.statTrend}>Days with a lesson answer or song session</div>
+        </div>
+        <div className={styles.statCard}>
+          <div className={styles.statHeader}>Accuracy (30 days)</div>
+          <div className={styles.statValue}>{student.accuracyPercent === null ? NOT_ENOUGH_DATA : `${student.accuracyPercent}%`}</div>
+          <div className={styles.statTrend}>{student.accuracyAnswers} {student.accuracyAnswers === 1 ? 'answer' : 'answers'}{student.accuracyPercent === null ? ' (needs 20)' : ''}</div>
+        </div>
+        <div className={styles.statCard}>
+          <div className={styles.statHeader}>Average Response Time</div>
+          <div className={styles.statValue}>{student.averageResponseMs === null ? NOT_ENOUGH_DATA : `${(student.averageResponseMs / 1000).toFixed(1)} s`}</div>
+          <div className={styles.statTrend}>Course answers, last 30 days (needs 10)</div>
+        </div>
+        <div className={styles.statCard}>
+          <div className={styles.statHeader}>Lessons Completed</div>
+          <div className={styles.statValue}>{student.lessonsCompleted}</div>
+          <div className={styles.statTrend}>{student.totalXp} XP total</div>
         </div>
         <div className={styles.statCard}>
           <div className={styles.statHeader}>Assignments</div>
@@ -113,10 +159,33 @@ export function StudentDetail() {
       <div className={styles.layout}>
         <div className={styles.mainCol}>
           <section className={styles.section}>
-            <h2 className={styles.sectionTitle}>Recent Activity</h2>
-            <div className={styles.emptyState}>
-              <p>Recent session details are not available from this endpoint yet.</p>
-            </div>
+            <h2 className={styles.sectionTitle}>Recent Answers</h2>
+            {student.recentAnswers.length === 0 ? (
+              <div className={styles.emptyState}>
+                <p>No course answers recorded yet.</p>
+              </div>
+            ) : (
+              <div className={styles.card}>
+                <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                  <thead>
+                    <tr style={{ textAlign: 'left', color: 'var(--text-secondary)' }}>
+                      <th>When</th><th>Target</th><th>Played</th><th>Result</th><th>Response time</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {student.recentAnswers.map((answer, index) => (
+                      <tr key={`${answer.created_at}-${index}`}>
+                        <td>{parseServerDate(answer.created_at).toLocaleString()}</td>
+                        <td>{answer.target}</td>
+                        <td>{answer.played || '—'}</td>
+                        <td>{answer.correct ? 'Correct' : 'Wrong'}</td>
+                        <td>{answer.response_time_ms === null ? 'Not recorded' : `${(answer.response_time_ms / 1000).toFixed(1)} s`}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </section>
 
           <section className={styles.section}>
@@ -140,12 +209,30 @@ export function StudentDetail() {
           </section>
           
           <section className={styles.section}>
-            <h2 className={styles.sectionTitle}>Upcoming Lessons</h2>
+            <h2 className={styles.sectionTitle}>Upcoming</h2>
             <div className={styles.card}>
-              <div className={styles.emptyState}>
-                <Calendar size={32} color="var(--text-muted)" style={{ marginBottom: '12px' }} />
-                <p>No upcoming scheduled lessons.</p>
-              </div>
+              {student.upcomingAssignments.length === 0 && !student.nextLesson ? (
+                <div className={styles.emptyState}>
+                  <Calendar size={32} color="var(--text-muted)" style={{ marginBottom: '12px' }} />
+                  <p>Nothing upcoming: no open assignments from you, and the course is finished.</p>
+                </div>
+              ) : (
+                <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: '12px' }}>
+                  {student.upcomingAssignments.map(item => (
+                    <li key={item.id}>
+                      <strong>{item.title}</strong>
+                      <div className={styles.statTrend}>{item.class_name} · {item.due_date ? `Due ${formatDueDate(item.due_date)}` : 'No due date'}</div>
+                    </li>
+                  ))}
+                  {student.upcomingAssignments.length === 0 && <li className={styles.statTrend}>No open assignments from you.</li>}
+                  {student.nextLesson && (
+                    <li>
+                      <strong>{student.nextLesson.title}</strong>
+                      <div className={styles.statTrend}>Next course lesson</div>
+                    </li>
+                  )}
+                </ul>
+              )}
             </div>
           </section>
         </div>

@@ -18,9 +18,14 @@ def pitch_name(midi: int | None) -> str | None:
 
 @router.get("/mistakes")
 def progress_mistakes(db: Session = Depends(get_db), current_user: User = Depends(get_current_active_student)):
+    return note_mistakes(db, current_user.id)
+
+
+def note_mistakes(db: Session, user_id):
+    """Per-note accuracy and confusions; shared by the student's mistakes view and the teacher's struggling flag."""
     totals: dict[str, list[int]] = defaultdict(lambda: [0, 0])
     confusions: Counter[tuple[str, str]] = Counter()
-    lesson_attempts = db.query(CourseLessonAttempt).filter_by(user_id=current_user.id).order_by(CourseLessonAttempt.created_at.asc()).all()
+    lesson_attempts = db.query(CourseLessonAttempt).filter_by(user_id=user_id).order_by(CourseLessonAttempt.created_at.asc()).all()
     recent_sessions: list[dict] = []
     for attempt in lesson_attempts:
         target = attempt.target_note.upper()
@@ -28,7 +33,7 @@ def progress_mistakes(db: Session = Depends(get_db), current_user: User = Depend
         totals[target][1] += int(attempt.correct)
         if not attempt.correct and attempt.played_note:
             confusions[(target, attempt.played_note.upper())] += 1
-    note_results = db.query(PracticeNoteResult).filter_by(user_id=current_user.id).order_by(PracticeNoteResult.created_at.asc()).all()
+    note_results = db.query(PracticeNoteResult).filter_by(user_id=user_id).order_by(PracticeNoteResult.created_at.asc()).all()
     session_buckets: dict[str, list[int]] = defaultdict(lambda: [0, 0])
     for result in note_results:
         target, played = pitch_name(result.expected_pitch), pitch_name(result.played_pitch)

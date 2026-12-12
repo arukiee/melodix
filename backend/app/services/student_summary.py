@@ -9,8 +9,10 @@ from typing import Iterable, Optional
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.core.mastery_config import STATUS_ACTIVE_MAX_DAYS, STATUS_SLOWING_MAX_DAYS, STRUGGLING_ACCURACY_BELOW
 from app.models.course_learning import CourseAttempt
 from app.models.course_lesson import CourseLessonAttempt, CourseLessonProgress, CourseLessonRun
+from app.models.practice_day import PracticeDay
 from app.models.practice_note_result import PracticeNoteResult
 from app.models.practice_session import PracticeSession
 from app.models.user_gamification import UserGamification
@@ -128,6 +130,14 @@ def average_response_ms(db: Session, user_id, now: Optional[datetime] = None) ->
     return round(sum(values) / len(values)) if len(values) >= MIN_RESPONSE_SAMPLES else None
 
 
+def status_for(days_since_active: Optional[int]) -> str:
+    if days_since_active is None:
+        return "Not started"
+    if days_since_active <= STATUS_ACTIVE_MAX_DAYS:
+        return "Active"
+    return "Slowing down" if days_since_active <= STATUS_SLOWING_MAX_DAYS else "Inactive"
+
+
 def student_summary(db: Session, user_id, tz_offset_minutes: int, now: Optional[datetime] = None) -> dict:
     days = practice_dates(db, user_id, tz_offset_minutes)
     today = local_today(tz_offset_minutes)
@@ -135,8 +145,17 @@ def student_summary(db: Session, user_id, tz_offset_minutes: int, now: Optional[
     xp = total_xp(db, user_id)
     level, title = level_for(xp)
     last_active = max((t if t.tzinfo else t.replace(tzinfo=timezone.utc) for t in times), default=None)
+    days_since = None if last_active is None else (today - local_date(last_active, tz_offset_minutes)).days
+    week_seconds = db.query(func.coalesce(func.sum(PracticeDay.seconds), 0)).filter(
+        PracticeDay.user_id == user_id, PracticeDay.local_date > today - timedelta(days=7),
+        PracticeDay.local_date <= today).scalar()
+    result_accuracy = accuracy(db, user_id, now)
     return {
         "last_active": last_active,
+        "days_since_active": days_since,
+        "status": status_for(days_since),
+        "struggling": result_accuracy["percent"] is not None and result_accuracy["percent"] < STRUGGLING_ACCURACY_BELOW,
+        "practice_minutes_7d": int(week_seconds) // 60,
         "last_practice_date": max(days, default=None),
         "streak": streak_from_dates(days, today),
         "practice_minutes_today": practice_time.seconds_on(db, user_id, today) // 60,
@@ -146,6 +165,6 @@ def student_summary(db: Session, user_id, tz_offset_minutes: int, now: Optional[
         "total_xp": xp,
         "level": level,
         "level_title": title,
-        "accuracy": accuracy(db, user_id, now),
+        "accuracy": result_accuracy,
         "average_response_ms": average_response_ms(db, user_id, now),
     }

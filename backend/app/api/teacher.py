@@ -5,10 +5,14 @@ from datetime import datetime, timezone, timedelta
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Response, status, Query
 from sqlalchemy.orm import Session
-from sqlalchemy import or_, func
+from sqlalchemy import or_, func, select
 
 from app.core.database import get_db
-from app.core.mastery_config import NEED_REVIEW_ACCURACY_BELOW, FALLING_BEHIND_INACTIVE_DAYS
+from app.api.course import _path_and_lessons
+from app.api.progress_mistakes import note_mistakes
+from app.models.course_learning import CourseAttempt
+from app.models.course_lesson import CourseLessonAttempt, CourseLessonProgress
+from app.services.student_summary import resolve_offset, student_summary
 from app.api.deps import get_current_active_teacher
 from app.models.user import User
 from app.models.discovery import (
@@ -50,64 +54,83 @@ def _generate_join_code(db: Session, length: int = 6) -> str:
     return uuid.uuid4().hex[:8].upper()
 
 
-def _get_student_stats(db: Session, student_id: uuid.UUID):
-    """Compute student stats from PracticeSession table."""
-    total_seconds = db.query(func.coalesce(func.sum(PracticeSession.duration_seconds), 0)).filter(
-        PracticeSession.user_id == student_id
-    ).scalar()
-    hours = total_seconds / 3600
-    practice_time = f"{hours:.1f} hrs"
+STATUS_COLORS = {
+    "Active": "var(--status-success)",
+    "Slowing down": "var(--status-warning)",
+    "Inactive": "var(--status-danger)",
+    "Not started": "var(--status-neutral, #888)",
+}
+# Who needs the teacher first: stopped practising, then struggling, then never started, then the rest.
+STATUS_ORDER = {"Inactive": 0, "Slowing down": 1, "Not started": 3, "Active": 4}
+NOT_ENOUGH_DATA = "Not enough data yet"
 
-    avg_acc = db.query(func.avg(PracticeSession.accuracy)).filter(
-        PracticeSession.user_id == student_id
-    ).scalar()
-    accuracy = int(avg_acc) if avg_acc is not None else 0
 
-    latest = (
-        db.query(PracticeSession)
-        .filter(PracticeSession.user_id == student_id)
-        .order_by(PracticeSession.created_at.desc())
-        .first()
-    )
-    last_song = "No sessions yet"
-    last_active_str = "Never"
-    if latest:
-        if latest.song:
-            last_song = latest.song.title
-        created = latest.created_at if latest.created_at.tzinfo else latest.created_at.replace(tzinfo=timezone.utc)
-        diff = datetime.now(timezone.utc) - created
-        if diff.days == 0:
-            last_active_str = "Today"
-        elif diff.days == 1:
-            last_active_str = "Yesterday"
-        elif diff.days < 7:
-            last_active_str = f"{diff.days}d ago"
-        else:
-            last_active_str = latest.created_at.strftime("%b %d")
+def _last_active_text(summary: dict) -> str:
+    days = summary["days_since_active"]
+    if days is None:
+        return "Never"
+    if days == 0:
+        return "Today"
+    if days == 1:
+        return "Yesterday"
+    return f"{days}d ago" if days < 7 else summary["last_practice_date"].strftime("%b %d")
 
-    status_str = "On Track"
-    status_color = "var(--status-success)"
-    if not latest:
-        status_str = "Not Started"
-        status_color = "var(--status-neutral, #888)"
-    elif accuracy < NEED_REVIEW_ACCURACY_BELOW:
-        status_str = "Needs Review"
-        status_color = "var(--status-warning)"
-    else:
-        created = latest.created_at if latest.created_at.tzinfo else latest.created_at.replace(tzinfo=timezone.utc)
-        if created < datetime.now(timezone.utc) - timedelta(days=FALLING_BEHIND_INACTIVE_DAYS):
-            status_str = "Falling Behind"
-            status_color = "var(--status-danger)"
 
+def _overview(db: Session, student: User) -> dict:
+    """Everything the teacher sees about one student, read from student_summary() only."""
+    profile = student.profile
+    summary = student_summary(db, student.id, resolve_offset(None, profile.tz_offset_minutes if profile else None))
+    percent = summary["accuracy"]["percent"]
+    weak = [item["note"] for item in note_mistakes(db, student.id)["weakest_notes"][:3]] if summary["struggling"] else []
     return {
-        "practice_time": practice_time,
-        "accuracy": f"{accuracy}%",
-        "accuracy_num": accuracy,
-        "lesson": last_song,
-        "last_active": last_active_str,
-        "status": status_str,
-        "statusColor": status_color
+        "summary": summary,
+        "last_active": _last_active_text(summary),
+        "accuracy": f"{percent}%" if percent is not None else NOT_ENOUGH_DATA,
+        "status": summary["status"],
+        "statusColor": STATUS_COLORS[summary["status"]],
+        "struggling": summary["struggling"],
+        "weak_notes": weak,
+        "sort_key": (1.5 if summary["struggling"] and summary["status"] == "Active" else STATUS_ORDER[summary["status"]],
+                     -(summary["days_since_active"] or 0)),
     }
+
+
+def _student_item(student: User, row: dict) -> StudentSummary:
+    summary = row["summary"]
+    return StudentSummary(
+        id=str(student.id),
+        name=student.full_name or student.email.split("@")[0],
+        email=student.email,
+        avatar=(student.full_name or student.email)[0].upper(),
+        lastActive=row["last_active"],
+        lesson=f"{summary['completed_lessons']} lesson{'' if summary['completed_lessons'] == 1 else 's'} done",
+        time=f"{summary['practice_minutes_7d']} min",
+        accuracy=row["accuracy"],
+        status=row["status"],
+        statusColor=row["statusColor"],
+        struggling=row["struggling"],
+        weakNotes=row["weak_notes"],
+        accuracyAnswers=summary["accuracy"]["answered"],
+        daysSinceActive=summary["days_since_active"],
+    )
+
+
+def _next_course_lesson(db: Session, student_id) -> Optional[dict]:
+    """First course lesson the student has not completed, in course order; read-only."""
+    try:
+        _, lessons = _path_and_lessons(db)
+    except HTTPException:
+        return None
+    done = {lesson_id for (lesson_id,) in db.query(CourseLessonProgress.lesson_id).filter(
+        CourseLessonProgress.user_id == student_id, CourseLessonProgress.completed_at.isnot(None))}
+    lesson = next((item for item in lessons if item.id not in done), None)
+    return {"slug": lesson.slug, "title": lesson.title} if lesson else None
+
+
+def _active_member_ids(class_id):
+    """Subquery of students still active in a class; teacher endpoints show nothing about anyone else."""
+    return select(ClassMembership.user_id).where(ClassMembership.class_id == class_id,
+                                                 ClassMembership.status == "active")
 
 
 def _get_teacher_student_ids(db: Session, teacher_id: uuid.UUID) -> List[uuid.UUID]:
@@ -129,37 +152,16 @@ def get_teacher_dashboard(
     student_ids = _get_teacher_student_ids(db, current_user.id)
     students = db.query(User).filter(User.id.in_(student_ids)).all() if student_ids else []
 
-    student_summaries = []
-    accuracies = []
-    need_review = 0
-
-    for s in students:
-        stats = _get_student_stats(db, s.id)
-        accuracies.append(stats["accuracy_num"])
-        if stats["status"] == "Needs Review":
-            need_review += 1
-
-        student_summaries.append(StudentSummary(
-            id=str(s.id),
-            name=s.full_name or s.email.split("@")[0],
-            email=s.email,
-            avatar=(s.full_name or s.email)[0].upper(),
-            lastActive=stats["last_active"],
-            lesson=stats["lesson"],
-            time=stats["practice_time"],
-            accuracy=stats["accuracy"],
-            status=stats["status"],
-            statusColor=stats["statusColor"]
-        ))
-
-    avg_acc = int(sum(accuracies) / len(accuracies)) if accuracies else 0
+    rows = sorted(((s, _overview(db, s)) for s in students), key=lambda pair: pair[1]["sort_key"])
+    percents = [row["summary"]["accuracy"]["percent"] for _, row in rows if row["summary"]["accuracy"]["percent"] is not None]
 
     return TeacherDashboardResponse(
         teacher_name=current_user.full_name or "Instructor",
-        total_students=len(student_summaries),
-        need_review_count=need_review,
-        avg_accuracy=f"{avg_acc}%" if accuracies else "--",
-        students=student_summaries
+        total_students=len(rows),
+        need_review_count=sum(1 for _, row in rows if row["struggling"]),
+        # Mean of the students who have enough answers; "--" when none do.
+        avg_accuracy=f"{round(sum(percents) / len(percents))}%" if percents else "--",
+        students=[_student_item(s, row) for s, row in rows],
     )
 
 
@@ -176,24 +178,8 @@ def list_teacher_students(
     query = db.query(User).filter(User.id.in_(student_ids))
     if search:
         query = query.filter(or_(User.full_name.ilike(f"%{search}%"), User.email.ilike(f"%{search}%")))
-    students = query.all()
-
-    result = []
-    for s in students:
-        stats = _get_student_stats(db, s.id)
-        result.append(StudentSummary(
-            id=str(s.id),
-            name=s.full_name or s.email.split("@")[0],
-            email=s.email,
-            avatar=(s.full_name or s.email)[0].upper(),
-            lastActive=stats["last_active"],
-            lesson=stats["lesson"],
-            time=stats["practice_time"],
-            accuracy=stats["accuracy"],
-            status=stats["status"],
-            statusColor=stats["statusColor"]
-        ))
-    return result
+    rows = sorted(((s, _overview(db, s)) for s in query.all()), key=lambda pair: pair[1]["sort_key"])
+    return [_student_item(s, row) for s, row in rows]
 
 
 @router.get("/students/{student_id}", response_model=StudentDetailResponse)
@@ -208,9 +194,10 @@ def get_student_detail(
 
     student = db.query(User).filter(User.id == student_id).first()
     if not student:
-        raise HTTPException(status_code=404, detail="Student not found")
+        raise HTTPException(status_code=404, detail="Student not found in your classes")
 
-    stats = _get_student_stats(db, student.id)
+    row = _overview(db, student)
+    summary = row["summary"]
     join_str = student.created_at.strftime("%b %Y") if student.created_at else "Recently"
 
     # Count completed assignments
@@ -226,19 +213,60 @@ def get_student_detail(
         .scalar() or 0
     )
 
+    # This teacher's assignments in classes the student is still in, that the student has not handed in.
+    handed_in = db.query(AssignmentSubmission.assignment_id).filter(
+        AssignmentSubmission.student_id == student_id, AssignmentSubmission.status.in_(["submitted", "graded"]))
+    open_assignments = (
+        db.query(ClassSongAssignment, Classroom.name)
+        .join(Classroom, Classroom.id == ClassSongAssignment.class_id)
+        .join(ClassMembership, ClassMembership.class_id == Classroom.id)
+        .filter(Classroom.teacher_id == current_user.id, Classroom.is_archived.is_(False),
+                ClassMembership.user_id == student_id, ClassMembership.status == "active",
+                ClassSongAssignment.id.notin_(handed_in))
+        .order_by(ClassSongAssignment.due_date.is_(None), ClassSongAssignment.due_date, ClassSongAssignment.created_at)
+        .all()
+    )
+
+    answers = [(a.created_at, a.target_note, a.played_note, a.correct, a.response_time_ms)
+               for a in db.query(CourseLessonAttempt).filter(CourseLessonAttempt.user_id == student_id)
+               .order_by(CourseLessonAttempt.created_at.desc()).limit(10)]
+    answers += [(a.created_at, a.expected_answer, a.given_answer, a.is_correct, a.response_time_ms)
+                for a in db.query(CourseAttempt).filter(CourseAttempt.user_id == student_id)
+                .order_by(CourseAttempt.created_at.desc()).limit(10)]
+    answers = sorted(answers, key=lambda item: item[0] if item[0].tzinfo else item[0].replace(tzinfo=timezone.utc),
+                     reverse=True)[:10]
+
     return StudentDetailResponse(
         id=str(student.id),
         name=student.full_name or student.email.split("@")[0],
         email=student.email,
         avatar=(student.full_name or student.email)[0].upper(),
-        level="Intermediate",
+        level=f"Level {summary['level']} {summary['level_title']}",
         joinDate=join_str,
-        lastActive=stats["last_active"],
+        lastActive=row["last_active"],
         stats={
-            "practiceTime": stats["practice_time"],
-            "accuracy": stats["accuracy"],
+            "practiceTime": f"{summary['total_practice_minutes']} min",
+            "accuracy": row["accuracy"],
             "assignmentsCompleted": completed_assignments
-        }
+        },
+        status=row["status"],
+        statusColor=row["statusColor"],
+        totalXp=summary["total_xp"],
+        lessonsCompleted=summary["completed_lessons"],
+        streak=summary["streak"],
+        practiceMinutesToday=summary["practice_minutes_today"],
+        practiceMinutes7d=summary["practice_minutes_7d"],
+        accuracyPercent=summary["accuracy"]["percent"],
+        accuracyAnswers=summary["accuracy"]["answered"],
+        averageResponseMs=summary["average_response_ms"],
+        struggling=row["struggling"],
+        weakNotes=row["weak_notes"],
+        upcomingAssignments=[{"id": str(a.id), "title": a.title or (a.song.title if a.song else "Song assignment"),
+                              "class_name": class_name, "due_date": a.due_date.date().isoformat() if a.due_date else None}
+                             for a, class_name in open_assignments],
+        nextLesson=_next_course_lesson(db, student_id),
+        recentAnswers=[{"created_at": created, "target": target, "played": played, "correct": bool(correct),
+                        "response_time_ms": ms} for created, target, played, correct, ms in answers],
     )
 
 
@@ -342,15 +370,18 @@ def get_class_detail(
             continue
         u = m.user
         if u:
-            stats = _get_student_stats(db, u.id)
+            row = _overview(db, u)
             members.append({
                 "id": str(u.id),
                 "name": u.full_name or u.email.split("@")[0],
                 "email": u.email,
                 "avatar": (u.full_name or u.email)[0].upper(),
-                "accuracy": stats["accuracy"],
-                "lastActive": stats["last_active"],
-                "status": stats["status"]
+                "accuracy": row["accuracy"],
+                "lastActive": row["last_active"],
+                "status": row["status"],
+                "statusColor": row["statusColor"],
+                "struggling": row["struggling"],
+                "weakNotes": row["weak_notes"],
             })
 
     assignments = []
@@ -761,7 +792,8 @@ def list_submissions(
         raise HTTPException(status_code=404, detail="Assignment not found")
 
     subs = db.query(AssignmentSubmission).filter(
-        AssignmentSubmission.assignment_id == assignment_id
+        AssignmentSubmission.assignment_id == assignment_id,
+        AssignmentSubmission.student_id.in_(_active_member_ids(assignment.class_id)),
     ).all()
 
     return [
@@ -793,7 +825,8 @@ def get_submission_audio(
         db.query(AssignmentSubmission)
         .join(ClassSongAssignment, ClassSongAssignment.id == AssignmentSubmission.assignment_id)
         .join(Classroom, Classroom.id == ClassSongAssignment.class_id)
-        .filter(AssignmentSubmission.id == submission_id, Classroom.teacher_id == current_user.id)
+        .filter(AssignmentSubmission.id == submission_id, Classroom.teacher_id == current_user.id,
+                AssignmentSubmission.student_id.in_(_active_member_ids(Classroom.id)))
         .first()
     )
     if not sub or not sub.audio_object_name:
@@ -821,7 +854,8 @@ def grade_submission(
         db.query(AssignmentSubmission)
         .join(ClassSongAssignment, ClassSongAssignment.id == AssignmentSubmission.assignment_id)
         .join(Classroom, Classroom.id == ClassSongAssignment.class_id)
-        .filter(AssignmentSubmission.id == submission_id, Classroom.teacher_id == current_user.id)
+        .filter(AssignmentSubmission.id == submission_id, Classroom.teacher_id == current_user.id,
+                AssignmentSubmission.student_id.in_(_active_member_ids(Classroom.id)))
         .first()
     )
     if not sub:

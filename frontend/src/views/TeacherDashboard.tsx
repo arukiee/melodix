@@ -13,6 +13,11 @@ interface RosterStudent {
   name: string;
   email: string;
   avatar: string;
+  lastActive: string;
+  status: string;
+  statusColor: string;
+  struggling: boolean;
+  weakNotes: string[];
 }
 
 export function TeacherDashboard() {
@@ -80,13 +85,13 @@ export function TeacherDashboard() {
       <div className={styles.compactStats}>
         <div className={styles.statItem}>
           <span className={styles.statLabel}>Students</span>
-          <span className={styles.statValue}>{students.length}</span>
+          <span className={styles.statValue}>{loadError ? '--' : students.length}</span>
         </div>
         <div className={styles.statDivider} />
         <div className={styles.statItem}>
-          <span className={styles.statLabel}>Need Review</span>
+          <span className={styles.statLabel}>Struggling</span>
           <span className={styles.statValue} style={{ color: needReviewCount > 0 ? 'var(--status-warning)' : 'var(--text-primary)' }}>
-            {needReviewCount}
+            {loadError ? '--' : needReviewCount}
           </span>
         </div>
         <div className={styles.statDivider} />
@@ -145,6 +150,10 @@ export function TeacherDashboard() {
                 <div style={{ textAlign: 'center', padding: '24px' }}>
                   <Loader2 size={24} className="spin" color="var(--accent-primary)" />
                 </div>
+              ) : loadError ? (
+                <div style={{ textAlign: 'center', padding: '24px', color: 'var(--text-secondary)' }}>
+                  <p>The roster could not be loaded.</p>
+                </div>
               ) : students.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '24px', color: 'var(--text-secondary)' }}>
                   <p>No active students in roster. Use "Add Student" to connect with musicians.</p>
@@ -154,7 +163,7 @@ export function TeacherDashboard() {
                   <thead>
                     <tr>
                       <th>Student</th>
-                      <th>Email</th>
+                      <th>Last active</th>
                       <th>Status</th>
                     </tr>
                   </thead>
@@ -169,11 +178,12 @@ export function TeacherDashboard() {
                             </div>
                           </div>
                         </td>
-                        <td>{student.email}</td>
+                        <td>{student.lastActive}</td>
                         <td>
-                          <span className={styles.statusBadge} style={{ color: 'var(--status-success)', backgroundColor: 'rgba(52,211,153,0.1)' }}>
-                            Active Student
+                          <span className={styles.statusBadge} style={{ color: student.statusColor, backgroundColor: `color-mix(in srgb, ${student.statusColor} 10%, transparent)` }}>
+                            {student.status}
                           </span>
+                          {student.struggling && <div style={{ fontSize: '12px', color: 'var(--status-warning)' }}>Struggling{student.weakNotes.length ? `: ${student.weakNotes.join(', ')}` : ''}</div>}
                         </td>
                       </tr>
                     ))}

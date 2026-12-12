@@ -44,6 +44,9 @@ export interface ClassMember {
   accuracy?: string;
   lastActive?: string;
   status?: string;
+  statusColor?: string;
+  struggling?: boolean;
+  weakNotes?: string[];
 }
 
 export interface ClassDetailAssignment {

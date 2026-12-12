@@ -17,11 +17,22 @@ interface StudentItem {
   accuracy: string;
   status: string;
   statusColor: string;
+  struggling: boolean;
+  weakNotes: string[];
 }
+
+type StudentFilter = 'all' | 'stopped' | 'struggling' | 'not_started';
+const FILTERS: Record<StudentFilter, (s: StudentItem) => boolean> = {
+  all: () => true,
+  stopped: s => s.status === 'Slowing down' || s.status === 'Inactive',
+  struggling: s => s.struggling,
+  not_started: s => s.status === 'Not started',
+};
 
 export function Students() {
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<StudentFilter>('all');
   const [students, setStudents] = useState<StudentItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -42,7 +53,8 @@ export function Students() {
     fetchStudents();
   }, []);
 
-  const filteredStudents = students.filter(s => s.name.toLowerCase().includes(search.toLowerCase()));
+  // The server already sorts: stopped practising first, then struggling, then not started, then active.
+  const filteredStudents = students.filter(s => s.name.toLowerCase().includes(search.toLowerCase()) && FILTERS[filter](s));
 
   return (
     <div className={styles.container}>
@@ -65,10 +77,17 @@ export function Students() {
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
-        <Button variant="secondary">
-          <Filter size={16} style={{ marginRight: '8px' }} />
-          Filter
-        </Button>
+        <label style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-secondary)' }}>
+          <Filter size={16} aria-hidden="true" />
+          <span>Show</span>
+          <select value={filter} onChange={event => setFilter(event.target.value as StudentFilter)}
+            style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '8px 12px' }}>
+            <option value="all">All students</option>
+            <option value="stopped">Stopped practising</option>
+            <option value="struggling">Struggling</option>
+            <option value="not_started">Not started</option>
+          </select>
+        </label>
       </div>
 
       <div className={styles.tableContainer}>
@@ -80,17 +99,17 @@ export function Students() {
           <div className={styles.emptyState}><p style={{ color: '#ef4444' }}>{loadError}</p></div>
         ) : filteredStudents.length === 0 ? (
           <div className={styles.emptyState}>
-            <h3>No students found</h3>
-            <p>Try adjusting your search filters.</p>
+            <h3>{students.length === 0 ? 'No students in your classes yet' : 'No students found'}</h3>
+            <p>{students.length === 0 ? 'Students appear here once they join one of your classes.' : 'Try adjusting your search or filter.'}</p>
           </div>
         ) : (
           <table className={styles.premiumTable}>
             <thead>
               <tr>
                 <th>Student</th>
-                <th>Current Lesson</th>
-                <th>Practice Time (Week)</th>
-                <th>Avg Accuracy</th>
+                <th>Course</th>
+                <th>Practice (7 days)</th>
+                <th>Accuracy (30 days)</th>
                 <th>Status</th>
                 <th></th>
               </tr>
@@ -120,6 +139,7 @@ export function Students() {
                     <span className={styles.statusBadge} style={{ color: student.statusColor, backgroundColor: `color-mix(in srgb, ${student.statusColor} 10%, transparent)` }}>
                       {student.status}
                     </span>
+                    {student.struggling && <div style={{ fontSize: '12px', color: 'var(--status-warning)', marginTop: '4px' }}>Struggling{student.weakNotes.length ? `: ${student.weakNotes.join(', ')}` : ''}</div>}
                   </td>
                   <td>
                     <ChevronRight size={20} color="var(--text-muted)" />
