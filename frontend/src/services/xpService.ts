@@ -36,6 +36,7 @@ export function levelProgress(xp: number, level: number): { current: number; nee
   return { current: xp - start, needed: Number.isFinite(end) ? end - start : 0 };
 }
 
+// SQLite returns naive UTC timestamps; mark them UTC so local dates match the backend.
 const toUtcIso = (value: string) => (value && !/(Z|[+-]\d\d:?\d\d)$/.test(value) ? `${value}Z` : value);
 
 /** Minutes behind UTC, as the backend expects for the student's local day. */
@@ -85,12 +86,12 @@ class XPService {
           phase: p.phase,
           accuracy: p.accuracy,
           mastered: p.mastered,
-          masteredAt: p.mastered_at ?? p.masteredAt,
+          masteredAt: toUtcIso(p.mastered_at ?? p.masteredAt),
           sessionCount: p.session_count ?? p.sessionCount ?? 0,
         })),
         mastered: item.mastered,
-        masteredAt: item.mastered_at ?? item.masteredAt,
-        lastPlayedAt: item.last_played_at ?? item.lastPlayedAt,
+        masteredAt: toUtcIso(item.mastered_at ?? item.masteredAt),
+        lastPlayedAt: toUtcIso(item.last_played_at ?? item.lastPlayedAt),
       }));
     } catch (error) {
       throw error;
