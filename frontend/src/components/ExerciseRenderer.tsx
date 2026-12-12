@@ -1,0 +1,152 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import * as Tone from 'tone';
+import { FocusKeyboard } from './Studio/FocusKeyboard';
+import { StaffNote } from './StaffNote';
+import { noteFromMidi } from '../services/pianoNotes';
+
+export interface Exercise {
+  id: string;
+  type: string;
+  payload: Record<string, unknown>;
+}
+
+export interface ExerciseResult {
+  correct: boolean;
+  score_delta: number;
+  played_note?: string;
+  tap_errors_ms?: number[];
+  retryable?: boolean;
+}
+
+export function ExerciseRenderer({ exercise, onComplete }: { exercise: Exercise; onComplete: (result: ExerciseResult) => void }) {
+  const payload = exercise.payload;
+  const targetMidi = Number(payload.target_midi ?? 60);
+  const options = Array.isArray(payload.options) ? payload.options.map(Number) : [targetMidi, 62, 64, 65];
+  const [flash, setFlash] = useState<number | null>(null);
+  const [order, setOrder] = useState<number[]>([]);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [started, setStarted] = useState(false);
+  const [taps, setTaps] = useState<number[]>([]);
+  const startAt = useRef(0);
+  const tapsRef = useRef<number[]>([]);
+  const [completed, setCompleted] = useState(false);
+  const [wrong, setWrong] = useState(false);
+  const finishTimer = useRef<number | null>(null);
+  const pitchSynth = useRef<Tone.Synth | null>(null);
+  const notesToOrder = useMemo(() => Array.isArray(payload.notes) ? payload.notes.map(Number) : [], [payload.notes]);
+  const pattern = Array.isArray(payload.pattern_beats) ? payload.pattern_beats as Array<number | null> : [];
+  const bpm = Number(payload.bpm ?? 100);
+  const requiredTaps = pattern.filter(beat => beat !== null).length;
+
+  useEffect(() => () => {
+    if (finishTimer.current !== null) window.clearTimeout(finishTimer.current);
+    Tone.Transport.stop(); Tone.Transport.cancel();
+    pitchSynth.current?.dispose();
+  }, []);
+
+  useEffect(() => {
+    if (exercise.type === 'pitch_order') setOrder([...notesToOrder].reverse());
+  }, [exercise.id, exercise.type, notesToOrder]);
+
+  const finish = (result: ExerciseResult) => {
+    if (completed) return;
+    setCompleted(true);
+    onComplete(result);
+  };
+  const earNote = String(payload.correct_note ?? 'C4');
+  const earOptions = Array.isArray(payload.options) ? payload.options.map(String) : [];
+  const playEarNote = async () => {
+    await Tone.start();
+    pitchSynth.current ??= new Tone.Synth().toDestination();
+    pitchSynth.current.triggerAttackRelease(earNote, '4n');
+  };
+  useEffect(() => {
+    if (exercise.type === 'ear_identify') void playEarNote();
+  // Play once when this exercise mounts; the button remains available for replay.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [exercise.id]);
+  const noteAnswer = (midi: number) => {
+    const correct = midi === targetMidi;
+    setFlash(midi);
+    setWrong(!correct);
+    finish({ correct, score_delta: correct ? 1000 : 0, played_note: noteFromMidi(midi).name });
+  };
+
+  if (exercise.type === 'ear_identify') return <div>
+    <p>Listen to the note, then choose its name.</p>
+    <button type="button" onClick={() => void playEarNote()}>Play Note</button>
+    <div style={{ display: 'flex', gap: 12, marginTop: 16 }}>
+      {earOptions.map(note => <button key={note} type="button" disabled={completed}
+        onClick={() => {
+          const correct = note.toUpperCase() === earNote.toUpperCase();
+          onComplete({ correct, score_delta: correct ? 1000 : 0, played_note: note, retryable: !correct });
+          if (correct) setCompleted(true);
+          else setWrong(true);
+        }}>{note.replace(/\d+$/, '')}</button>)}
+    </div>
+    {wrong && <div role="status" aria-live="polite"><p>That was {earOptions.find(note => note.toUpperCase() !== earNote.toUpperCase())}. The note was {earNote}. Try again.</p><StaffNote midi={noteFromMidi(Number(payload.target_midi ?? 60)).midi} /></div>}
+    {completed && <p role="status">That's {earNote.replace(/\d+$/, '')}.</p>}
+  </div>;
+
+  const moveCard = (from: number, to: number) => setOrder(previous => {
+    const next = [...previous]; const [card] = next.splice(from, 1); next.splice(to, 0, card); return next;
+  });
+
+  const startRhythm = async () => {
+    await Tone.start();
+    Tone.Transport.stop(); Tone.Transport.cancel(); Tone.Transport.position = 0; Tone.Transport.bpm.value = bpm;
+    const click = new Tone.MembraneSynth().toDestination();
+    const id = Tone.Transport.scheduleRepeat(time => click.triggerAttackRelease('C6', '32n', time), '4n');
+    Tone.Transport.start('+0.2');
+    startAt.current = performance.now() + 200;
+    tapsRef.current = [];
+    setStarted(true); setTaps([]);
+    const span = pattern.reduce<number>((sum, beat) => sum + (beat ?? 1), 0) * 60000 / bpm;
+    finishTimer.current = window.setTimeout(() => {
+      Tone.Transport.clear(id); Tone.Transport.stop(); click.dispose();
+      setStarted(false);
+      const times: number[] = [];
+      let elapsed = 0;
+      for (const beat of pattern) { if (beat !== null) times.push(elapsed); elapsed += beat ?? 1; }
+      const errors = times.map((time, index) => tapsRef.current[index] === undefined ? 999 : tapsRef.current[index] - (startAt.current + time * 60000 / bpm));
+      const score = errors.length ? Math.round(1000 * errors.filter(error => Math.abs(error) <= 100).length / errors.length) : 0;
+      finish({ correct: score === 1000, score_delta: score, played_note: score === 1000 ? 'in time' : 'out of time', tap_errors_ms: errors });
+    }, span + 700);
+  };
+
+  const tap = () => setTaps(previous => {
+    if (previous.length >= requiredTaps) return previous;
+    const next = [...previous, performance.now()];
+    tapsRef.current = next;
+    return next;
+  });
+
+  const playOrderNotes = async () => {
+    await Tone.start();
+    pitchSynth.current ??= new Tone.Synth().toDestination();
+    const start = Tone.now() + 0.1;
+    [...notesToOrder].reverse().forEach((midi, index) => pitchSynth.current?.triggerAttackRelease(noteFromMidi(midi).name, '8n', start + index * 0.55));
+  };
+
+  if (exercise.type === 'locate_note') return <div><StaffNote midi={targetMidi} /><p>Tap the note shown on the staff.</p>
+    <FocusKeyboard notes={[]} midiRange={{ start: 60, end: 84 }} activeNote={flash && !wrong ? noteFromMidi(flash) : undefined} wrongNote={wrong && flash ? noteFromMidi(flash) : null} onNotePlay={() => undefined} onPianoNote={note => noteAnswer(note.midi)} /></div>;
+
+  if (exercise.type === 'note_match') return <div><StaffNote midi={targetMidi} /><p>Which note is shown?</p>
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 16 }}>{options.map((midi, index) => <button key={`${midi}-${index}`} onClick={() => noteAnswer(midi)} style={{ minWidth: 88, padding: '12px 20px', border: '1px solid var(--border-hover)', borderRadius: 12, background: 'var(--bg-elevated)', color: 'var(--text-primary)', fontSize: 16, fontWeight: 600 }}>{noteFromMidi(midi).name}</button>)}</div></div>;
+
+  if (exercise.type === 'rhythm_tap') return <div><h3>Tap this rhythm</h3><p style={{ fontSize: 30 }}>{pattern.map((beat, index) => <span key={index} style={{ marginRight: 14 }}>{beat === null ? '𝄽' : beat === 2 ? '𝅗𝅥' : beat === .5 ? '♪' : '♩'}</span>)}</p>
+    {!started ? <button onClick={() => void startRhythm()}>Start metronome · {bpm} BPM</button> : <button onClick={tap}>Tap · {taps.length + 1}/{requiredTaps}</button>}</div>;
+
+  if (exercise.type === 'pitch_order') return <div><h3>Order from lowest to highest</h3><button onClick={() => void playOrderNotes()}>Play notes</button><ol>{order.map((midi, index) => <li key={`${midi}-${index}`} draggable onDragStart={event => event.dataTransfer.setData('text/plain', String(index))}
+      onDragOver={event => event.preventDefault()} onDrop={event => moveCard(Number(event.dataTransfer.getData('text/plain')), index)}>
+      <button aria-label={`Move ${noteFromMidi(midi).name} up`} onClick={() => index > 0 && moveCard(index, index - 1)}>↑</button> {noteFromMidi(midi).name}
+      <button aria-label={`Move ${noteFromMidi(midi).name} down`} onClick={() => index < order.length - 1 && moveCard(index, index + 1)}>↓</button></li>)}</ol>
+    <button onClick={() => { const correct = order.join(',') === [...notesToOrder].sort((a, b) => a - b).join(','); finish({ correct, score_delta: correct ? 1000 : 0, played_note: order.join(',') }); }}>Check order</button></div>;
+
+  if (exercise.type === 'create_note') return <div><h3>Place a quarter note on {noteFromMidi(targetMidi).name}</h3>
+    <button draggable onDragStart={event => event.dataTransfer.setData('text/plain', 'quarter')}>♩ Quarter note</button>
+    <StaffNote midi={selected ?? undefined} onPlace={midi => { setSelected(midi); const correct = midi === targetMidi; finish({ correct, score_delta: correct ? 1000 : 0, played_note: noteFromMidi(midi).name }); }} />
+    <p>Drag the note onto the correct line or space.</p></div>;
+
+  return <p role="alert">Unsupported exercise type: {exercise.type}</p>;
+}

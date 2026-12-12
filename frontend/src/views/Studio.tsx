@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type {
   PracticeMission, PracticePhase,
@@ -40,12 +40,14 @@ export function Studio() {
   const [isJobMode,      setIsJobMode]      = useState(false);
   const [isLoading,      setIsLoading]      = useState(true);
   const [error,          setError]          = useState<string | null>(null);
+  const [progressError,  setProgressError]  = useState<string | null>(null);
 
   // UI state
   const [globalMode,     setGlobalMode]     = useState<GlobalMode>('learn');
   const [activeMission,  setActiveMission]  = useState<PracticeMission | null>(null);
   const [activeLevel,    setActiveLevel]    = useState<LearningLevel | null>(null);
   const [sidebarOpen,    setSidebarOpen]    = useState(true);
+  const completingMissionRef = useRef(false);
 
   // Derived
   const levels:         LearningLevel[]  = curriculum?.levels  ?? [];
@@ -136,15 +138,85 @@ export function Studio() {
   };
 
   const handleMissionSelect = (mission: PracticeMission, level: LearningLevel) => {
-    if (mission.status === 'locked' || mission.status === 'completed') return;
     setActiveMission(mission);
     setActiveLevel(level);
   };
 
-  const handleMissionComplete = async (score?: number) => {
-    if (!activeMission || !routeId) return;
+  const selectCurrentMission = (response: PracticeSessionResponse) => {
+    setCurriculum(response);
+    const allMissions = (response.levels ?? []).flatMap(level =>
+      level.missions.map(mission => ({ level, mission }))
+    );
+    const current = allMissions.find(({ mission }) =>
+      mission.id === response.current_mission_id && mission.status !== 'completed'
+    ) ?? allMissions.find(({ mission }) =>
+      mission.status === 'available' || mission.status === 'in_progress'
+    );
+
+    if (current) {
+      setActiveMission(current.mission);
+      setActiveLevel(current.level);
+      setGlobalMode(levelToMode(current.level.levelNumber));
+      return true;
+    }
+
+    const legacyMission = (response.phases ?? []).flatMap(phase => phase.missions)
+      .find(mission => mission.id === response.current_mission_id && mission.status !== 'completed');
+    if (legacyMission) {
+      setActiveMission(legacyMission);
+      setActiveLevel(null);
+      return true;
+    }
+
+    setActiveMission(null);
+    setActiveLevel(null);
+    return false;
+  };
+
+  const handleMissionComplete = async (score?: number, recording?: Blob) => {
+    if (!activeMission || !routeId || completingMissionRef.current) return;
+    completingMissionRef.current = true;
+    setProgressError(null);
+
+    const assignmentId = searchParams.get('assignmentId');
+    if (assignmentId) {
+      try {
+        const session = await recordPracticeSession({
+          song_id: routeId,
+          phase: Number(searchParams.get('phase') || 1),
+          accuracy: Math.max(0, Math.min(100, score ?? 0)),
+        });
+        if (activeLevel?.learningMode === 'perform') {
+          if (!recording) throw new Error('The performance recording is missing. Retry the performance to submit it.');
+          await studentClassroomApi.submitAssignmentWithAudio(assignmentId, {
+            practice_session_id: session.id,
+            audio: recording,
+          });
+        } else {
+          await studentClassroomApi.submitAssignment(assignmentId, {
+            practice_session_id: session.id,
+          });
+        }
+      } catch (err: any) {
+        setProgressError(err.response?.data?.detail ?? err.message ?? 'Could not submit this assignment. Please try again.');
+        completingMissionRef.current = false;
+        return;
+      }
+    }
+
+    const isReplay = activeMission.status === 'completed' || activeMission.status === 'locked' ||
+      Boolean(curriculum?.current_mission_id && activeMission.id !== curriculum.current_mission_id);
+    if (isReplay) {
+      if (curriculum && !selectCurrentMission(curriculum)) {
+        alert('🎉 Congratulations! You have completed all levels!');
+      }
+      completingMissionRef.current = false;
+      return;
+    }
+
+    let updated: PracticeSessionResponse;
     try {
-      const updated = isJobMode
+      updated = isJobMode
         ? await practiceApi.submitJobMissionProgress(
             routeId,
             activeMission.id,
@@ -157,41 +229,37 @@ export function Studio() {
             'completed',
             score
           );
-      setCurriculum(updated);
     } catch (err: any) {
-      setError('Could not save mission progress. ' + err.message);
+      if (err.response?.status === 409) {
+        try {
+          const refreshed = isJobMode
+            ? await practiceApi.getJobPractice(routeId)
+            : await practiceApi.getSongPractice(routeId);
+          const alreadyCompleted = refreshed.completed_mission_ids?.includes(activeMission.id) ||
+            (refreshed.levels ?? []).some(level => level.missions.some(mission =>
+              mission.id === activeMission.id && mission.status === 'completed'
+            )) || (refreshed.phases ?? []).some(phase => phase.missions.some(mission =>
+              mission.id === activeMission.id && mission.status === 'completed'
+            ));
+          const hasNextMission = selectCurrentMission(refreshed);
+          if (alreadyCompleted && !hasNextMission) alert('🎉 Congratulations! You have completed all levels!');
+          if (!alreadyCompleted) {
+            setProgressError(err.response?.data?.detail ?? 'Mission order changed. Your course position was refreshed.');
+          }
+        } catch {
+          setProgressError(err.response?.data?.detail ?? 'Could not refresh your course progress. Please try again.');
+        }
+      } else {
+        setProgressError(err.response?.data?.detail ?? err.message ?? 'Could not save mission progress.');
+      }
+      completingMissionRef.current = false;
       return;
     }
-
-    const assignmentId = searchParams.get('assignmentId');
-    if (assignmentId) {
-      const session = await recordPracticeSession({
-        song_id: routeId,
-        phase: Number(searchParams.get('phase') || 1),
-        accuracy: Math.max(0, Math.min(100, score ?? 0)),
-      });
-      await studentClassroomApi.submitAssignment(assignmentId, {
-        practice_session_id: session.id,
-      });
+    const hasNextMission = selectCurrentMission(updated);
+    if (!hasNextMission) {
+      alert('🎉 Congratulations! You have completed all levels!');
     }
-
-    // Advance to next mission in same level, or next level
-    if (!activeLevel) return;
-    const missionIdx = activeLevel.missions.findIndex(m => m.id === activeMission.id);
-    if (missionIdx < activeLevel.missions.length - 1) {
-      setActiveMission(activeLevel.missions[missionIdx + 1]);
-    } else {
-      // Try next level
-      const levelIdx = levels.findIndex(lv => lv.id === activeLevel.id);
-      const nextLevel = levels[levelIdx + 1];
-      if (nextLevel?.missions?.[0]) {
-        setActiveLevel(nextLevel);
-        setActiveMission(nextLevel.missions[0]);
-        setGlobalMode(levelToMode(nextLevel.levelNumber));
-      } else {
-        alert('🎉 Congratulations! You have completed all levels!');
-      }
-    }
+    completingMissionRef.current = false;
   };
 
   // ── Loading / Error states ─────────────────────────────────────────────
@@ -235,6 +303,8 @@ export function Studio() {
           mission={activeMission}
           lyricAlignment={lyricAlignment}
           onComplete={handleMissionComplete}
+          scoreTarget={isJobMode ? { jobId: routeId } : { songId: routeId }}
+          requiresAudio={Boolean(searchParams.get('assignmentId'))}
         />
       );
     }
@@ -255,21 +325,21 @@ export function Studio() {
   const hasNewCurriculum = levels.length > 0;
 
   return (
-    <div style={{ display: 'flex', height: '100vh', background: 'var(--bg-primary)', overflow: 'hidden' }}>
+    <div style={{ display: 'flex', height: '100vh', background: 'var(--bg-primary, #090b12)', overflow: 'hidden' }}>
 
       {/* ── Left Sidebar ──────────────────────────────────────────────── */}
       {sidebarOpen && (
         <div style={{
           width: '300px',
           borderRight: '1px solid var(--border-color)',
-          background: 'var(--bg-elevated)',
+          background: 'var(--bg-elevated, #111827)',
           overflowY: 'auto',
           display: 'flex',
           flexDirection: 'column',
           flexShrink: 0,
         }}>
           {/* Song title */}
-          <div style={{ padding: '20px', borderBottom: '1px solid var(--border-color)' }}>
+          <div style={{ padding: '20px', borderBottom: '1px solid var(--border-color, rgba(148,163,184,0.16))', background: '#111827' }}>
             <h2 style={{ fontSize: '1rem', fontWeight: 700, margin: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {songTitle}
             </h2>
@@ -336,16 +406,19 @@ export function Studio() {
                       {level.missions.map(mission => {
                         const isActive = activeMission?.id === mission.id;
                         return (
-                          <div
+                          <button
+                            type="button"
                             key={mission.id}
                             onClick={() => handleMissionSelect(mission, level)}
                             style={{
+                              width: '100%',
+                              textAlign: 'left',
                               padding: '10px 12px',
                               borderRadius: '8px',
                               cursor: 'pointer',
-                              background: isActive ? 'var(--accent-primary)' : 'var(--bg-card)',
+                              background: isActive ? MODE_META[globalMode].color : '#171d2b',
                               color: isActive ? 'white' : 'var(--text-primary)',
-                              border: isActive ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)',
+                              border: isActive ? `1px solid ${MODE_META[globalMode].color}` : '1px solid rgba(148,163,184,0.16)',
                               transition: 'all 0.15s ease',
                             }}
                           >
@@ -360,7 +433,7 @@ export function Studio() {
                               {mission.bpm && <span>♩ {mission.bpm.toFixed(0)} BPM</span>}
                               {mission.xpReward && <span>⭐ {mission.xpReward} XP</span>}
                             </div>
-                          </div>
+                          </button>
                         );
                       })}
                     </div>
@@ -377,22 +450,25 @@ export function Studio() {
                   {phase.missions.map(mission => {
                     const isActive = activeMission?.id === mission.id;
                     return (
-                      <div
+                      <button
+                        type="button"
                         key={mission.id}
                         onClick={() => setActiveMission(mission)}
                         style={{
+                          width: '100%',
+                          textAlign: 'left',
                           padding: '10px 12px',
                           borderRadius: '8px',
                           cursor: 'pointer',
-                          background: isActive ? 'var(--accent-primary)' : 'var(--bg-card)',
+                          background: isActive ? '#2563eb' : '#171d2b',
                           color: isActive ? 'white' : 'var(--text-primary)',
-                          border: isActive ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)',
+                          border: isActive ? '1px solid #60a5fa' : '1px solid rgba(148,163,184,0.16)',
                           marginBottom: '6px',
                         }}
                       >
                         <div style={{ fontWeight: 600, fontSize: '0.85rem' }}>{mission.title}</div>
                         <div style={{ fontSize: '0.73rem', opacity: 0.6, marginTop: '3px' }}>{mission.learningGoal}</div>
-                      </div>
+                      </button>
                     );
                   })}
                 </div>
@@ -407,8 +483,8 @@ export function Studio() {
               style={{
                 width: '100%',
                 padding: '10px',
-                background: 'var(--bg-card)',
-                border: '1px solid var(--border-color)',
+                background: '#171d2b',
+                border: '1px solid rgba(148,163,184,0.16)',
                 borderRadius: '8px',
                 color: 'var(--text-secondary)',
                 fontSize: '0.85rem',
@@ -447,6 +523,13 @@ export function Studio() {
         >
           {sidebarOpen ? '◀' : '▶'}
         </button>
+
+        {progressError && (
+          <div role="alert" style={{ margin: '56px 20px 0', padding: '12px 16px', borderRadius: '8px', background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.35)', color: '#fecaca', display: 'flex', justifyContent: 'space-between', gap: '16px', alignItems: 'center' }}>
+            <span>{progressError}</span>
+            <button type="button" onClick={() => setProgressError(null)} aria-label="Dismiss message" style={{ border: 0, background: 'transparent', color: 'inherit', fontSize: '1.1rem', cursor: 'pointer' }}>×</button>
+          </div>
+        )}
 
         {activeMission ? renderWorkspace() : (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-secondary)' }}>

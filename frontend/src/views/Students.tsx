@@ -49,7 +49,6 @@ export function Students() {
       <header className={styles.header}>
         <div>
           <h1 className={styles.title}>All Students</h1>
-          <p className={styles.subtitle}>Manage your roster and track progress.</p>
         </div>
         <Button variant="primary" onClick={() => navigate('/friends')}>
           <Plus size={16} style={{ marginRight: '8px' }} />

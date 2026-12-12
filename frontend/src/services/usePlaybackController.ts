@@ -91,7 +91,11 @@ export function usePlaybackController(
       const elapsedSeconds = virtualTimeRef.current;
 
       if (elapsedSeconds >= duration) {
-        stopPlayback();
+        setIsPlaying(false);
+        requestRef.current = null;
+        virtualTimeRef.current = duration;
+        setCurrentTime(duration);
+        setActiveNotes([]);
         return;
       }
 

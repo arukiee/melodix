@@ -8,6 +8,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: var(--space-16);
   margin-bottom: var(--space-32);
 }
 
@@ -16,6 +17,12 @@
   font-weight: 700;
   color: var(--text-primary);
   margin-bottom: 4px;
+  white-space: nowrap;
+}
+
+.header .createButton {
+  width: auto;
+  flex: 0 0 auto;
 }
 
 .subtitle {
@@ -35,8 +42,17 @@
   position: relative;
 }
 
-.searchWrap :global(.input-component) {
+.searchWrap :global(input) {
   padding-left: 40px;
+}
+
+.searchInput {
+  min-width: 0;
+}
+
+.toolbar .filterButton {
+  width: auto;
+  flex: 0 0 auto;
 }
 
 .searchIcon {

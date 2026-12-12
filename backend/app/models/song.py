@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import Boolean, Column, String, Integer, Float, Text, DateTime
+from sqlalchemy import Boolean, Column, String, Integer, Float, Text, DateTime, ForeignKey
 from app.models.json_type import ConditionalJSON, ConditionalUUID, ConditionalVector
 from sqlalchemy.orm import relationship
 from app.core.database import Base
@@ -33,6 +33,10 @@ class Song(Base):
     skills = Column(ConditionalJSON, default=list)
     available_arrangements = Column(ConditionalJSON, default=list)
     is_learnable = Column(Boolean, default=True, index=True)
+    is_public = Column(Boolean, default=True, nullable=False, index=True)
+    created_by = Column(ConditionalUUID, ForeignKey("users.id"), nullable=True, index=True)
+    published_at = Column(DateTime(timezone=True), nullable=True)
+    deleted_at = Column(DateTime(timezone=True), nullable=True)
     embedding = Column(ConditionalVector(768), nullable=True)
 
     educational_category = Column(String(100), default="Beginner Foundation", index=True)
@@ -60,3 +64,10 @@ class Song(Base):
 
     # Relationships
     lessons = relationship("Lesson", secondary=lesson_song, back_populates="songs")
+    files = relationship("SongFile", back_populates="song", cascade="all, delete-orphan", lazy="selectin")
+    difficulty_info = relationship("SongDifficulty", back_populates="song", uselist=False, cascade="all, delete-orphan", lazy="joined")
+    techniques = relationship("SongTechnique", back_populates="song", cascade="all, delete-orphan", lazy="selectin")
+    skill_records = relationship("Skill", secondary="song_skill", back_populates="songs", lazy="selectin")
+    events = relationship("SongEvent", back_populates="song", cascade="all, delete-orphan", lazy="selectin")
+    ground_truth_meta = relationship("SongGroundTruthMeta", back_populates="song", uselist=False, cascade="all, delete-orphan", lazy="joined")
+    analytics = relationship("SongAnalytics", back_populates="song", uselist=False, lazy="joined")

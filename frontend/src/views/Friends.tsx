@@ -161,7 +161,6 @@ export function Friends() {
       <header className={styles.header}>
         <div>
           <h1 className={styles.title}>Friends</h1>
-          <p className={styles.subtitle}>Connect and practice with active musicians.</p>
         </div>
         <Button variant="primary" onClick={() => setIsAddModalOpen(true)}>
           <UserPlus size={16} style={{ marginRight: '8px' }} />

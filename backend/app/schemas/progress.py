@@ -1,7 +1,7 @@
 """Pydantic schemas for PracticeSession and SongProgress APIs."""
 
 from datetime import datetime
-from typing import Optional
+from typing import List, Optional
 from pydantic import BaseModel, Field
 
 
@@ -32,6 +32,7 @@ class PracticeSessionOut(BaseModel):
     xp_earned: int
     lesson_id: Optional[str] = None
     created_at: datetime
+    song_title: Optional[str] = None
 
     model_config = {"from_attributes": True}
 
@@ -66,6 +67,15 @@ class StudentStatsOut(BaseModel):
     songs_in_progress: int
     level: int
     level_title: str
+    practice_minutes_today: int = 0
+    daily_goal_minutes: int = 30
+    achievements: List[str] = []
+
+
+class PracticeTimeIn(BaseModel):
+    # The clock flushes every 10 s; the cap keeps one request from inflating the total.
+    seconds: int = Field(ge=1, le=60)
+    tz_offset_minutes: int = Field(0, ge=-840, le=840)
 
 
 # --- Assignment / Submission schemas ---
@@ -107,6 +117,7 @@ class SubmissionOut(BaseModel):
     best_phase: Optional[int] = None
     teacher_grade: Optional[str] = None
     teacher_feedback: Optional[str] = None
+    has_audio: bool = False
     submitted_at: Optional[datetime] = None
     graded_at: Optional[datetime] = None
 

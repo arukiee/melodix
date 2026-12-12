@@ -51,22 +51,23 @@ export function StudentClassDetail() {
     2: 'Phase 2: Chords',
     3: 'Phase 3: Two Hands + Chords',
   };
+  const initials = (name?: string, fallback = 'S') =>
+    name?.trim().split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase() || fallback;
+  const avatar = (url: string | undefined, name: string | undefined, fallback: string) =>
+    url ? <img src={url} alt="" className={styles.avatarImage} /> : initials(name, fallback);
 
   return (
     <div className={styles.container}>
       <div className={styles.header}>
         <button onClick={() => navigate('/classes')} className={styles.backBtn}>
-          <ArrowLeft size={16} /> Back to Classrooms
+          <ArrowLeft size={16} /> <span>Back to Classrooms</span>
         </button>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginTop: '16px' }}>
+        <div className={styles.headingRow}>
           <div>
             <h1 className={styles.title}>{classroom.name}</h1>
             <p className={styles.description}>{classroom.description || 'Welcome to this class!'}</p>
           </div>
-          <span style={{
-            padding: '6px 12px', borderRadius: '16px', background: 'rgba(99, 102, 241, 0.1)',
-            color: '#818cf8', fontSize: '13px', fontWeight: 600, border: '1px solid rgba(99, 102, 241, 0.3)'
-          }}>
+          <span className={styles.levelBadge}>
             {classroom.level || 'All Levels'}
           </span>
         </div>
@@ -205,12 +206,8 @@ export function StudentClassDetail() {
               Instructor
             </h3>
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <div style={{
-                width: '44px', height: '44px', borderRadius: '50%', background: '#6366f1',
-                color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                fontWeight: 'bold', fontSize: '18px'
-              }}>
-                {classroom.teacher.avatar || 'T'}
+              <div className={`${styles.avatar} ${styles.teacherAvatar}`}>
+                {avatar(classroom.teacher.avatar, classroom.teacher.name, 'T')}
               </div>
               <div>
                 <div style={{ fontWeight: 600, color: '#fff', fontSize: '15px' }}>
@@ -241,12 +238,8 @@ export function StudentClassDetail() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 {classroom.classmates.map((mate) => (
                   <div key={mate.id} style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <div style={{
-                      width: '32px', height: '32px', borderRadius: '50%', background: '#3f3f46',
-                      color: '#ddd', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                      fontSize: '13px', fontWeight: 600
-                    }}>
-                      {mate.avatar_url || mate.name[0]?.toUpperCase() || 'S'}
+                    <div className={`${styles.avatar} ${styles.classmateAvatar}`}>
+                      {avatar(mate.avatar_url, mate.name, 'S')}
                     </div>
                     <span style={{ fontSize: '14px', color: '#ddd' }}>{mate.name}</span>
                   </div>

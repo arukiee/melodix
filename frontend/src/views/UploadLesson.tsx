@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Upload as UploadIcon, FileAudio, Video, CheckCircle, ArrowRight, Loader2, ArrowLeft } from 'lucide-react';
+import { Upload as UploadIcon, FileAudio, Library, CheckCircle, ArrowRight, Loader2, ArrowLeft } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
 import { lessonsApi } from '../api/lessons';
+import type { Lesson } from '../api/lessons';
 import styles from './UploadLesson.module.css';
 
 type Step = 'source' | 'details' | 'processing' | 'success';
@@ -12,7 +13,16 @@ type Step = 'source' | 'details' | 'processing' | 'success';
 export function UploadLesson() {
   const navigate = useNavigate();
   const [step, setStep] = useState<Step>('source');
-  const [sourceType, setSourceType] = useState<'file' | 'youtube' | null>(null);
+  const [sourceType, setSourceType] = useState<'file' | 'library' | null>(null);
+  const [libraryLessons, setLibraryLessons] = useState<Lesson[]>([]);
+  const [selectedLessonId, setSelectedLessonId] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+
+  useEffect(() => {
+    lessonsApi.getTeacherLessons().then(data => setLibraryLessons(data.items)).catch(err => {
+      console.error('Failed to load lesson library', err);
+    });
+  }, []);
   
   // Form State
   const [title, setTitle] = useState('');
@@ -31,6 +41,13 @@ export function UploadLesson() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (sourceType === 'library') {
+      const lesson = libraryLessons.find(item => item.id === selectedLessonId);
+      if (!lesson) return;
+      setTitle(lesson.title);
+      setStep('success');
+      return;
+    }
     if (!title || !composer) {
       setError('Please fill out all required fields.');
       return;
@@ -73,7 +90,6 @@ export function UploadLesson() {
           </button>
           <div>
             <h1 className={styles.title}>Upload Lesson</h1>
-            <p className={styles.subtitle}>Add new repertoire to your library.</p>
           </div>
         </div>
       </header>
@@ -101,17 +117,17 @@ export function UploadLesson() {
                 <h3>Upload File</h3>
                 <p>PDF, MIDI, or MusicXML</p>
               </div>
-              <div 
-                className={`${styles.sourceBox} ${sourceType === 'youtube' ? styles.selectedBox : ''}`}
-                onClick={() => setSourceType('youtube')}
+              <div
+                className={`${styles.sourceBox} ${sourceType === 'library' ? styles.selectedBox : ''}`}
+                onClick={() => setSourceType('library')}
               >
-                <Video size={32} />
-                <h3>YouTube Link</h3>
-                <p>AI will extract the notes</p>
+                <Library size={32} />
+                <h3>Choose from Library</h3>
+                <p>Use a lesson already in your library</p>
               </div>
             </div>
             <div className={styles.footer}>
-              <Button variant="primary" disabled={!sourceType} onClick={handleNext}>
+              <Button variant="primary" disabled={!sourceType || (sourceType === 'library' && !libraryLessons.length)} onClick={handleNext}>
                 Continue <ArrowRight size={16} style={{ marginLeft: '8px' }} />
               </Button>
             </div>
@@ -124,22 +140,26 @@ export function UploadLesson() {
             <h2 className={styles.stepTitle}>Lesson Details</h2>
             {error && <div className={styles.errorBanner}>{error}</div>}
             
-            {sourceType === 'youtube' && (
-              <Input 
-                label="YouTube URL" 
-                placeholder="https://youtube.com/watch?v=..." 
-                required 
-              />
+            {sourceType === 'library' && (
+              <div className={styles.inputGroup}>
+                <label className={styles.label} htmlFor="library-lesson">Lesson from your library</label>
+                <select id="library-lesson" className={styles.select} value={selectedLessonId} onChange={e => setSelectedLessonId(e.target.value)} required>
+                  <option value="">Select a lesson</option>
+                  {libraryLessons.map(lesson => <option key={lesson.id} value={lesson.id}>{lesson.title}</option>)}
+                </select>
+                {!libraryLessons.length && <p className={styles.mutedText}>Your lesson library is empty.</p>}
+              </div>
             )}
             
             {sourceType === 'file' && (
-              <div className={styles.fileDrop}>
+              <label className={styles.fileDrop}>
                 <UploadIcon size={24} color="var(--text-muted)" />
-                <p>Drag and drop your file here, or click to browse</p>
-              </div>
+                <p>{file?.name || 'Choose a PDF, MIDI, or MusicXML file'}</p>
+                <input type="file" accept=".pdf,.mid,.midi,.musicxml,.xml" onChange={e => setFile(e.target.files?.[0] || null)} required />
+              </label>
             )}
 
-            <div className={styles.formGrid}>
+            {sourceType === 'file' && <div className={styles.formGrid}>
               <Input 
                 label="Lesson Title" 
                 value={title} 
@@ -152,9 +172,9 @@ export function UploadLesson() {
                 onChange={(e) => setComposer(e.target.value)} 
                 required 
               />
-            </div>
+            </div>}
             
-            <div className={styles.formGrid}>
+            {sourceType === 'file' && <div className={styles.formGrid}>
               <Input 
                 label="Category" 
                 placeholder="e.g. Classical, Theory, Exercises"
@@ -167,20 +187,20 @@ export function UploadLesson() {
                 value={duration} 
                 onChange={(e) => setDuration(e.target.value)} 
               />
-            </div>
+            </div>}
 
-            <div className={styles.inputGroup}>
+            {sourceType === 'file' && <div className={styles.inputGroup}>
               <label className={styles.label}>Difficulty Level</label>
               <select className={styles.select} value={level} onChange={(e) => setLevel(e.target.value as any)}>
                 <option value="BEGINNER">Beginner</option>
                 <option value="INTERMEDIATE">Intermediate</option>
                 <option value="ADVANCED">Advanced</option>
               </select>
-            </div>
+            </div>}
 
             <div className={styles.footer}>
               <Button variant="ghost" type="button" onClick={() => setStep('source')} disabled={isSubmitting}>Back</Button>
-              <Button variant="primary" type="submit" disabled={isSubmitting}>Upload & Process</Button>
+              <Button variant="primary" type="submit" disabled={isSubmitting || (sourceType === 'library' && !selectedLessonId)}>{sourceType === 'library' ? 'Use Lesson' : 'Upload & Process'}</Button>
             </div>
           </motion.form>
         )}
@@ -198,8 +218,8 @@ export function UploadLesson() {
         {step === 'success' && (
           <motion.div className={styles.successState} initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}>
             <CheckCircle size={64} color="var(--status-success)" style={{ marginBottom: '16px' }} />
-            <h2 className={styles.stepTitle}>Lesson Ready!</h2>
-            <p className={styles.mutedText}>"{title}" has been successfully added to your library.</p>
+            <h2 className={styles.stepTitle}>{sourceType === 'library' ? 'Lesson Selected' : 'Lesson Ready!'}</h2>
+            <p className={styles.mutedText}>{sourceType === 'library' ? `“${title}” is ready to assign.` : `“${title}” has been added to your library.`}</p>
             <div className={styles.successActions}>
               <Button variant="secondary" onClick={() => navigate('/teacher/assignments/create')}>Assign to Class</Button>
               <Button variant="primary" onClick={() => navigate('/teacher/lessons')}>Back to Library</Button>

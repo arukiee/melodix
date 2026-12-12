@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Plus, CheckCircle2, Clock, Loader2, Music, Users, MessageSquare, Trash2, X } from 'lucide-react';
 import { motion } from 'framer-motion';
@@ -22,6 +22,14 @@ export function Assignments() {
   const [gradingSubId, setGradingSubId] = useState<string | null>(null);
   const [gradeInput, setGradeInput] = useState('');
   const [feedbackInput, setFeedbackInput] = useState('');
+  const [audioUrls, setAudioUrls] = useState<Record<string, string>>({});
+  const [loadingAudioId, setLoadingAudioId] = useState<string | null>(null);
+  const [audioError, setAudioError] = useState<string | null>(null);
+  const audioUrlsRef = useRef<Record<string, string>>({});
+
+  useEffect(() => () => {
+    Object.values(audioUrlsRef.current).forEach(URL.revokeObjectURL);
+  }, []);
 
   const fetchAssignments = async () => {
     setIsLoading(true);
@@ -50,6 +58,30 @@ export function Assignments() {
       console.error('Failed to load submissions:', err);
     } finally {
       setLoadingSubs(false);
+    }
+  };
+
+  const closeSubmissions = () => {
+    Object.values(audioUrlsRef.current).forEach(URL.revokeObjectURL);
+    audioUrlsRef.current = {};
+    setAudioUrls({});
+    setAudioError(null);
+    setActiveAssignment(null);
+  };
+
+  const loadSubmissionAudio = async (submissionId: string) => {
+    if (audioUrlsRef.current[submissionId]) return;
+    setLoadingAudioId(submissionId);
+    setAudioError(null);
+    try {
+      const blob = await teacherApi.getSubmissionAudio(submissionId);
+      const url = URL.createObjectURL(blob);
+      audioUrlsRef.current[submissionId] = url;
+      setAudioUrls({ ...audioUrlsRef.current });
+    } catch {
+      setAudioError('The performance recording could not be loaded.');
+    } finally {
+      setLoadingAudioId(null);
     }
   };
 
@@ -84,19 +116,21 @@ export function Assignments() {
   };
 
   const filteredAssignments = assignments.filter(a =>
-    a.title.toLowerCase().includes(search.toLowerCase()) ||
-    (a.description || '').toLowerCase().includes(search.toLowerCase()) ||
-    (a.class_name || '').toLowerCase().includes(search.toLowerCase())
+    (a.title.toLowerCase().includes(search.toLowerCase()) ||
+      (a.description || '').toLowerCase().includes(search.toLowerCase()) ||
+      (a.class_name || '').toLowerCase().includes(search.toLowerCase())) &&
+    (filter === 'all' || (filter === 'completed'
+      ? a.submissions_count > 0 && a.graded_count >= a.submissions_count
+      : a.submissions_count === 0 || a.graded_count < a.submissions_count))
   );
 
   return (
     <div className={styles.container}>
       <header className={styles.header}>
-        <div>
+        <div className={styles.headerText}>
           <h1 className={styles.title}>Assignments</h1>
-          <p className={styles.subtitle}>Track practice tasks, review student attempts, and assign grades.</p>
         </div>
-        <Button variant="primary" onClick={() => navigate('/teacher/assignments/create')} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <Button className={styles.createButton} variant="primary" onClick={() => navigate('/teacher/assignments/create')} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <Plus size={16} /> Create Assignment
         </Button>
       </header>
@@ -113,6 +147,7 @@ export function Assignments() {
         <div className={styles.filters}>
           <button className={`${styles.filterBtn} ${filter === 'all' ? styles.active : ''}`} onClick={() => setFilter('all')}>All</button>
           <button className={`${styles.filterBtn} ${filter === 'active' ? styles.active : ''}`} onClick={() => setFilter('active')}>Active</button>
+          <button className={`${styles.filterBtn} ${filter === 'completed' ? styles.active : ''}`} onClick={() => setFilter('completed')}>Completed</button>
         </div>
       </div>
 
@@ -154,7 +189,7 @@ export function Assignments() {
                 </button>
               </div>
 
-              <div style={{ display: 'flex', gap: '12px', margin: '12px 0', fontSize: '12px', color: '#888' }}>
+              <div className={styles.assignmentMeta}>
                 <span style={{ padding: '2px 8px', borderRadius: '4px', background: 'rgba(255,255,255,0.06)', color: '#ccc' }}>
                   Phase {a.target_phase || 1}
                 </span>
@@ -198,7 +233,7 @@ export function Assignments() {
                   Class: {activeAssignment.class_name} • Submissions ({submissions.length})
                 </div>
               </div>
-              <button onClick={() => setActiveAssignment(null)} style={{ background: 'none', border: 'none', color: '#888', cursor: 'pointer' }}>
+              <button onClick={closeSubmissions} style={{ background: 'none', border: 'none', color: '#888', cursor: 'pointer' }}>
                 <X size={20} />
               </button>
             </div>
@@ -257,6 +292,19 @@ export function Assignments() {
                         )}
                       </div>
                     </div>
+
+                    {sub.has_audio && (
+                      <div style={{ marginTop: '12px' }}>
+                        {audioUrls[sub.id] ? (
+                          <audio controls preload="none" src={audioUrls[sub.id]} style={{ width: '100%' }} aria-label={`${sub.student_name}'s performance`} />
+                        ) : (
+                          <button type="button" onClick={() => void loadSubmissionAudio(sub.id)} disabled={loadingAudioId === sub.id} style={{ padding: '7px 12px', borderRadius: '6px', border: '1px solid #555', background: '#27272a', color: '#fff', cursor: 'pointer' }}>
+                            {loadingAudioId === sub.id ? 'Loading recording…' : 'Listen to performance'}
+                          </button>
+                        )}
+                        {audioError && <div role="alert" style={{ marginTop: '6px', color: '#fca5a5', fontSize: '12px' }}>{audioError}</div>}
+                      </div>
+                    )}
 
                     {sub.teacher_feedback && (
                       <div style={{ marginTop: '8px', fontSize: '12px', color: '#bbb', background: 'rgba(0,0,0,0.2)', padding: '6px 10px', borderRadius: '6px' }}>

@@ -3,20 +3,12 @@ import { useNavigate } from 'react-router-dom';
 import type { PracticeMission, LyricAlignment } from '../../api/practice';
 import { FocusKeyboard } from './FocusKeyboard';
 import { NoteRunway } from './NoteRunway';
-
-const PITCH_CLASS: Record<string, number> = {
-  C: 0, 'C#': 1, Db: 1, D: 2, 'D#': 3, Eb: 3, E: 4, F: 5,
-  'F#': 6, Gb: 6, G: 7, 'G#': 8, Ab: 8, A: 9, 'A#': 10, Bb: 10, B: 11,
-};
-
-function noteToMidi(note: string) {
-  const match = note.trim().match(/^([A-G][#b]?)(\d+)$/);
-  return match ? (Number(match[2]) + 1) * 12 + (PITCH_CLASS[match[1]] ?? 0) : null;
-}
+import { noteFromName } from '../../services/pianoNotes';
+import { usePracticeClock } from '../../hooks/usePracticeClock';
 
 function notesMatch(expected: string, played: string) {
-  const expectedMidi = noteToMidi(expected);
-  const playedMidi = noteToMidi(played);
+  const expectedMidi = noteFromName(expected)?.midi ?? null;
+  const playedMidi = noteFromName(played)?.midi ?? null;
   return expectedMidi !== null && playedMidi !== null
     ? expectedMidi === playedMidi
     : expected.replace(/\d+$/, '').toUpperCase() === played.replace(/\d+$/, '').toUpperCase();
@@ -29,6 +21,7 @@ interface LearnModeWorkspaceProps {
 }
 
 export const LearnModeWorkspace: React.FC<LearnModeWorkspaceProps> = ({ mission, onComplete }) => {
+  usePracticeClock(true);
   const navigate = useNavigate();
   const events = mission.expectedEvents ?? [];
   const [noteIndex, setNoteIndex] = useState(0);

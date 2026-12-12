@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Flame, Sparkles, BookOpen, Clock, Target, PlayCircle, Loader2, Layers, CheckCircle } from 'lucide-react';
+import { Flame, BookOpen, Clock, Target, PlayCircle, Loader2, Layers } from 'lucide-react';
 import { Button } from '../components/Button';
 import { motion } from 'framer-motion';
 import { useUser } from '../context/UserContext';
@@ -29,6 +29,7 @@ export function Dashboard() {
   const userName = profile.firstName || profile.full_name?.split(' ')[0] || profile.email?.split('@')[0] || 'Musician';
   const [curriculum, setCurriculum] = useState<CurriculumLesson[]>([]);
   const [stats, setStats] = useState<StudentStats | null>(null);
+  const [statsError, setStatsError] = useState(false);
   const [assignments, setAssignments] = useState<StudentAssignment[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -47,7 +48,7 @@ export function Dashboard() {
       }
     };
     fetchCurriculum();
-    xpService.fetchStats().then(setStats).catch(() => {});
+    xpService.fetchStats().then(setStats).catch(() => setStatsError(true));
     studentClassroomApi.getAssignments().then(setAssignments).catch(() => {});
   }, []);
 
@@ -62,7 +63,6 @@ export function Dashboard() {
     >
       <header className={styles.header}>
         <h1 className={styles.greeting}>{new Date().getHours() < 12 ? 'Good Morning' : new Date().getHours() < 17 ? 'Good Afternoon' : 'Good Evening'}, {userName}</h1>
-        <div className={styles.date}>Personalized AI Piano Curriculum</div>
       </header>
 
       {/* Main Learning Hero */}
@@ -75,7 +75,6 @@ export function Dashboard() {
             ) : isLoading ? (
               <div style={{ textAlign: 'center', padding: '48px 0' }}>
                 <Loader2 size={36} className="spin" color="var(--accent-primary)" />
-                <p style={{ marginTop: '12px', color: 'var(--text-secondary)' }}>Loading your curriculum path...</p>
               </div>
             ) : activeLesson ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', flex: 1, padding: '16px 0' }}>
@@ -91,10 +90,6 @@ export function Dashboard() {
                   </span>
                 </div>
 
-                <p style={{ color: 'var(--text-secondary)', fontSize: '14px', lineHeight: 1.5 }}>
-                  {activeLesson.description}
-                </p>
-
                 <div style={{ display: 'flex', gap: '16px', fontSize: '13px', color: 'var(--text-muted)' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                     <Clock size={16} />
@@ -102,7 +97,7 @@ export function Dashboard() {
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                     <Target size={16} />
-                    <span>{activeLesson.objectives?.length || 2} Objectives</span>
+                    <span>{activeLesson.objectives?.length ?? 0} Objectives</span>
                   </div>
                 </div>
 
@@ -119,7 +114,6 @@ export function Dashboard() {
             ) : (
               <div style={{ textAlign: 'center', padding: '32px 0', color: 'var(--text-secondary)' }}>
                 <BookOpen size={48} color="var(--text-muted)" style={{ margin: '0 auto 16px' }} />
-                <p>No lesson selected.<br/>Choose a song to start practicing.</p>
               </div>
             )}
           </div>
@@ -129,15 +123,18 @@ export function Dashboard() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
           <div className={styles.card}>
             <h2 className={styles.cardTitle}><Target size={20} /> My Mistakes</h2>
-            <p style={{ color: 'var(--text-secondary)', lineHeight: 1.5 }}>Review weak notes and confusion pairs with a focused practice set.</p>
             <Button variant="secondary" onClick={() => navigate('/mistakes')} style={{ marginTop: 'auto' }}>Practice these</Button>
           </div>
           <div className={`${styles.card} ${styles.goalCard}`}>
             <h2 className={styles.cardTitle} style={{ justifyContent: 'center' }}>Daily Goal</h2>
             <div className={styles.goalCircle}>
-              {(() => {
-                const mins = stats?.totalPracticeMinutes ?? 0;
-                const target = 30;
+              {!stats ? (
+                <div className={styles.goalText} style={{ fontSize: '14px', color: 'var(--text-secondary)' }} role={statsError ? 'alert' : 'status'}>
+                  {statsError ? "Couldn't load today's minutes" : 'Loading…'}
+                </div>
+              ) : (() => {
+                const mins = stats.practiceMinutesToday;
+                const target = Math.max(1, stats.dailyGoalMinutes);
                 const pct = Math.min(100, Math.round((mins / target) * 100));
                 const offset = Math.round(339 - (339 * pct) / 100);
                 return (
@@ -151,19 +148,8 @@ export function Dashboard() {
                 );
               })()}
             </div>
-            <div className={styles.goalLabel}>minutes practice completed</div>
           </div>
 
-          <div className={`${styles.card} ${styles.aiPanel}`}>
-            <h2 className={styles.cardTitle} style={{ color: 'var(--semantic-ai)' }}>
-              <Sparkles size={20} /> AI Curriculum Coach
-            </h2>
-            <p className={styles.aiText}>
-              {stats && stats.totalSessions > 0
-                ? `You've completed ${stats.totalSessions} practice sessions (${stats.songsMastered} songs mastered). Keep your ${stats.streak}-day streak going!`
-                : 'Start your first practice session on the Piano Journey to let AI coach evaluate your playing.'}
-            </p>
-          </div>
         </div>
       </div>
 
@@ -220,16 +206,18 @@ export function Dashboard() {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
           <h2 className={styles.cardTitle} style={{ marginBottom: 0 }}>
             <BookOpen size={20} color="var(--accent-primary)" style={{ marginRight: '8px' }} />
-            Structured Curriculum Progression ({curriculum.length} Lessons)
+            Structured Curriculum Progression{loadError ? '' : ` (${curriculum.length} Lessons)`}
           </h2>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--status-warning)', fontWeight: 600 }}>
-            <Flame size={20} /> {stats?.streak ?? 0} Day Streak • Level {stats?.level ?? 1} {stats?.levelTitle ?? 'Beginner'}
-          </div>
+          {stats && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--status-warning)', fontWeight: 600 }}>
+              <Flame size={20} /> {stats.streak} Day Streak • Level {stats.level} {stats.levelTitle}
+            </div>
+          )}
         </div>
 
         {curriculum.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '48px 0', background: 'var(--surface-color)', borderRadius: 'var(--radius-card)' }}>
-            <p style={{ color: 'var(--text-secondary)' }}>No lessons available. Please import a song first.</p>
+            <p style={{ color: 'var(--text-secondary)' }}>{loadError ? 'Lessons could not be loaded.' : 'No lessons available. Please import a song first.'}</p>
           </div>
         ) : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '20px' }}>
@@ -251,9 +239,6 @@ export function Dashboard() {
                   </div>
 
                   <h3 style={{ fontSize: '16px', fontWeight: 600, marginBottom: '8px' }}>{lesson.title}</h3>
-                  <p style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.4, marginBottom: '16px' }}>
-                    {lesson.description}
-                  </p>
                 </div>
 
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '12px', borderTop: '1px solid var(--border-color)', fontSize: '12px', color: 'var(--text-muted)' }}>

@@ -1,8 +1,9 @@
 import uuid
 import secrets
+import logging
 from datetime import datetime, timezone, timedelta
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, Response, status, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import or_, func
 
@@ -16,6 +17,7 @@ from app.models.discovery import (
 )
 from app.models.song import Song
 from app.models.practice_session import PracticeSession
+from app.storage.minio_service import minio_service
 from app.schemas.teacher import (
     TeacherDashboardResponse,
     StudentSummary,
@@ -35,6 +37,7 @@ from app.schemas.progress import (
 )
 
 router = APIRouter(prefix="/teacher", tags=["teacher"])
+logger = logging.getLogger(__name__)
 
 
 def _generate_join_code(db: Session, length: int = 6) -> str:
@@ -730,8 +733,15 @@ def delete_assignment(
     if not ca:
         raise HTTPException(status_code=404, detail="Assignment not found")
 
+    audio_objects = [submission.audio_object_name for submission in ca.submissions if submission.audio_object_name]
     db.delete(ca)
     db.commit()
+    if minio_service:
+        for object_name in audio_objects:
+            try:
+                minio_service.delete(object_name)
+            except Exception as exc:
+                logger.warning("Could not remove assignment recording %s: %s", object_name, exc)
     return None
 
 
@@ -765,11 +775,39 @@ def list_submissions(
             best_phase=s.best_phase,
             teacher_grade=s.teacher_grade,
             teacher_feedback=s.teacher_feedback,
+            has_audio=bool(s.audio_object_name),
             submitted_at=s.submitted_at,
             graded_at=s.graded_at,
         )
         for s in subs
     ]
+
+
+@router.get("/submissions/{submission_id}/audio")
+def get_submission_audio(
+    submission_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_teacher),
+):
+    sub = (
+        db.query(AssignmentSubmission)
+        .join(ClassSongAssignment, ClassSongAssignment.id == AssignmentSubmission.assignment_id)
+        .join(Classroom, Classroom.id == ClassSongAssignment.class_id)
+        .filter(AssignmentSubmission.id == submission_id, Classroom.teacher_id == current_user.id)
+        .first()
+    )
+    if not sub or not sub.audio_object_name:
+        raise HTTPException(status_code=404, detail="Recording not found")
+    if minio_service is None:
+        raise HTTPException(status_code=503, detail="Audio storage is unavailable")
+    audio_bytes = minio_service.download_bytes(sub.audio_object_name)
+    if audio_bytes is None:
+        raise HTTPException(status_code=404, detail="Recording not found")
+    return Response(
+        content=audio_bytes,
+        media_type=sub.audio_content_type or "audio/webm",
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 @router.patch("/submissions/{submission_id}", response_model=SubmissionOut)
@@ -808,6 +846,7 @@ def grade_submission(
         best_phase=sub.best_phase,
         teacher_grade=sub.teacher_grade,
         teacher_feedback=sub.teacher_feedback,
+        has_audio=bool(sub.audio_object_name),
         submitted_at=sub.submitted_at,
         graded_at=sub.graded_at,
     )

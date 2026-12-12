@@ -9,8 +9,6 @@ from app.core.database import get_db
 from app.models.song import Song
 from app.models.user import User
 from app.schemas.song import SongSchema, SongCreate, SongUpdate
-from app.services.provider_ultimate_guitar import ultimate_guitar_provider
-from app.services.provider_youtube import youtube_provider
 
 router = APIRouter(prefix="/songs", tags=["songs"])
 

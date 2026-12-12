@@ -116,10 +116,6 @@ export function Onboarding() {
     >
       <Music size={48} color="var(--accent-primary)" style={{ marginBottom: '24px' }} />
       <h1 className={styles.title}>Welcome to Melodix</h1>
-      <p className={styles.subtitle} style={{ marginBottom: '48px' }}>
-        Let’s personalize your piano experience.<br/>
-        This takes under 2 minutes.
-      </p>
       <Button variant="primary" onClick={nextStep} style={{ padding: '16px 32px', fontSize: '16px' }}>
         Get Started <ArrowRight size={20} style={{ marginLeft: '8px' }} />
       </Button>
@@ -135,7 +131,6 @@ export function Onboarding() {
     >
       <div className={styles.header}>
         <h1 className={styles.title}>Choose Account Type</h1>
-        <p className={styles.subtitle}>First, tell us how you’ll be using Melodix.</p>
       </div>
       <div className={styles.optionsGrid}>
         <div 
@@ -177,9 +172,6 @@ export function Onboarding() {
       >
         <div className={styles.header}>
           <h1 className={styles.title}>{isTeacher ? 'Target Student Level' : 'Your Experience'}</h1>
-          <p className={styles.subtitle}>
-            {isTeacher ? 'What is your primary teaching level?' : 'How much piano experience do you have?'}
-          </p>
         </div>
         <div className={styles.optionsGrid}>
           {options.map(exp => (
@@ -210,7 +202,6 @@ export function Onboarding() {
       >
         <div className={styles.header}>
           <h1 className={styles.title}>{isTeacher ? 'Teaching Focus' : 'What would you like to learn?'}</h1>
-          <p className={styles.subtitle}>Select all that apply.</p>
         </div>
         <div className={styles.optionsGridMulti}>
           {genreList.map(genre => (
@@ -242,9 +233,6 @@ export function Onboarding() {
       >
         <div className={styles.header}>
           <h1 className={styles.title}>{isTeacher ? 'Studio Roster Size' : 'Daily Goal'}</h1>
-          <p className={styles.subtitle}>
-            {isTeacher ? 'How many active students do you manage?' : 'How much would you like to practice each day?'}
-          </p>
         </div>
         <div className={styles.optionsGrid}>
           {options.map(time => (
@@ -275,9 +263,6 @@ export function Onboarding() {
       >
         <div className={styles.header}>
           <h1 className={styles.title}>{isTeacher ? 'Studio Equipment' : 'Your Instrument'}</h1>
-          <p className={styles.subtitle}>
-            {isTeacher ? 'What setup do you use in your studio?' : 'What instrument will you use?'}
-          </p>
         </div>
         <div className={styles.optionsGrid}>
           {options.map(inst => (
@@ -304,9 +289,6 @@ export function Onboarding() {
       <div className={styles.header}>
         <Sparkles size={48} color="var(--accent-primary)" style={{ marginBottom: '24px' }} />
         <h1 className={styles.title}>{isTeacher ? 'AI Teaching Diagnostics' : 'AI Skill Assessment'}</h1>
-        <p className={styles.subtitle}>
-          {isTeacher ? 'Enable AI feedback & automated student progress reports?' : 'Would you like Melodix to assess your current skill level?'}
-        </p>
       </div>
       <div className={styles.optionsGrid}>
         <div 
@@ -341,7 +323,6 @@ export function Onboarding() {
       <Loader2 size={48} className="spin" color="var(--accent-primary)" />
       <div>
         <h1 className={styles.title} style={{ marginBottom: '8px' }}>Building your experience...</h1>
-        <p className={styles.subtitle}>Setting up your customized Melodix workspace.</p>
       </div>
       
       <div className={styles.loadingList}>

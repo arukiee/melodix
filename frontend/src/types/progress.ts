@@ -45,6 +45,7 @@ export interface PracticeSession {
   xpEarned: number;
   lessonId?: string;
   createdAt: string; // ISO datetime
+  songTitle?: string;
 }
 
 // --- Song Progress (per-phase mastery) ---
@@ -77,6 +78,9 @@ export interface StudentStats {
   songsInProgress: number;
   level: number;
   levelTitle: string;
+  practiceMinutesToday: number;
+  dailyGoalMinutes: number;
+  achievements: string[]; // achievement ids earned, derived on the backend
 }
 
 // --- Assignment ---

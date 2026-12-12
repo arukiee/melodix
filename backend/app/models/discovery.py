@@ -133,6 +133,8 @@ class AssignmentSubmission(Base):
     )
     teacher_grade = Column(String(10), nullable=True)  # e.g. A, B, C or numeric
     teacher_feedback = Column(Text, nullable=True)
+    audio_object_name = Column(String(512), nullable=True)
+    audio_content_type = Column(String(100), nullable=True)
 
     submitted_at = Column(DateTime(timezone=True), nullable=True)
     graded_at = Column(DateTime(timezone=True), nullable=True)

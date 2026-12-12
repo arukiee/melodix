@@ -97,11 +97,8 @@ class BitMidiProvider(BaseSearchProvider):
                     file_res.raise_for_status()
                     return file_res.content
 
-            # Return empty or dummy MIDI header if failed
-            return b"MThd\x00\x00\x00\x06\x00\x00\x00\x01\x00\x60"
+            raise ValueError("BitMidi page did not contain a MIDI download")
         except Exception as e:
-            print(f"BitMidi download error: {e}")
-            # Return a valid standard MIDI header so the parser doesn't crash on import
-            return b"MThd\x00\x00\x00\x06\x00\x00\x00\x01\x00\x60"
+            raise RuntimeError(f"BitMidi download failed: {e}") from e
 
 bitmidi_provider = BitMidiProvider()

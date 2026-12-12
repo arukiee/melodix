@@ -6,16 +6,12 @@ import { useNavigate } from 'react-router-dom';
 import { LearnModeWorkspace } from '../components/Studio/LearnModeWorkspace';
 import { PracticeAnalytics } from '../components/Learn/PracticeAnalytics';
 import ImportSong from '../components/Learn/ImportSong';
-import { PianoJourney } from '../components/Learn/PianoJourney';
-import type { JourneyLevel, JourneyStep } from '../components/Learn/PianoJourney';
 import type { PracticeMission } from '../api/practice';
-import { useUser } from '../context/UserContext';
 import { getPipelineStatus, getSongById, getUserPipelineJobs, type ProcessingJobStatus } from '../api/audio';
 import styles from './Learn.module.css';
 
 export function Learn() {
   const navigate = useNavigate();
-  const { profile } = useUser();
   const [activeTab, setActiveTab] = useState<'journey' | 'analytics' | 'import'>('journey');
   const [currentMission, setCurrentMission] = useState<PracticeMission | null>(null);
   const [latestJob, setLatestJob] = useState<ProcessingJobStatus | null>(null);
@@ -43,35 +39,6 @@ export function Learn() {
     if (!latestJob) return;
     const status = latestJob.status.toLowerCase();
     navigate(status === 'completed' ? `/studio/${latestJob.id}` : `/processing/${latestJob.id}`);
-  };
-
-  const handleStartStep = (level: JourneyLevel, step: JourneyStep) => {
-    if (latestJob) {
-      const status = latestJob.status.toLowerCase();
-      navigate(status === 'completed' ? `/studio/${latestJob.id}` : `/processing/${latestJob.id}`);
-      return;
-    }
-
-    // Keep generic journey steps in the modern keyboard workspace.
-    const missionType = step.type === 'watch' ? 'listen'
-      : step.type === 'right_hand' ? 'right_hand'
-      : step.type === 'left_hand' ? 'left_hand'
-      : step.type === 'both_hands' ? 'both_hands'
-      : step.type === 'performance' ? 'performance'
-      : 'listen';
-
-    const mission: PracticeMission = {
-      id: step.id,
-      title: step.title,
-      type: missionType,
-      status: 'available',
-      progress: 0,
-      bpm: level.id <= 2 ? 60 : level.id <= 4 ? 72 : level.id <= 5 ? 80 : 90,
-      xpReward: step.xpReward,
-      learningGoal: step.description,
-    };
-
-    setCurrentMission(mission);
   };
 
   const handleCompleteMission = () => {
@@ -116,13 +83,6 @@ export function Learn() {
                   : activeTab === 'analytics' ? '📊 Progress Analytics'
                   : '📥 Import Song'}
               </h1>
-              <p className={styles.subtitle}>
-                {activeTab === 'journey'
-                  ? `Welcome back, ${profile?.full_name?.split(' ')[0] || 'Musician'}. Continue your journey.`
-                  : activeTab === 'analytics'
-                  ? 'Your practice history and performance trends.'
-                  : 'Add songs to your library from a file or online.'}
-              </p>
             </div>
 
             <div style={{ display: 'flex', gap: '8px', backgroundColor: 'var(--bg-card)', padding: '4px', borderRadius: '10px', border: '1px solid var(--border-color)' }}>
@@ -158,7 +118,10 @@ export function Learn() {
               </div>
             )}
             {activeTab === 'journey' && (
-              <PianoJourney onStartStep={handleStartStep} />
+              <section style={{ padding: 24, borderRadius: 12, background: 'var(--bg-card)', border: '1px solid var(--border-color)' }}>
+                <h2>Course</h2>
+                <button type="button" onClick={() => navigate('/course')}>Open course</button>
+              </section>
             )}
             {activeTab === 'analytics' && (
               <PracticeAnalytics />

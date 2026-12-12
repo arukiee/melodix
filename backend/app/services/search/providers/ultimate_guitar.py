@@ -74,7 +74,7 @@ class UltimateGuitarProvider(BaseSearchProvider):
         try:
             # item_id is the full tab_url we stored during search
             if not item_id.startswith("http"):
-                return b"MOCK_CHORD_DATA"
+                raise ValueError("Ultimate Guitar result URL is invalid")
 
             headers = {
                 "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
@@ -85,7 +85,7 @@ class UltimateGuitarProvider(BaseSearchProvider):
 
             match = re.search(r'window\.UGAPP\.store\.page\s*=\s*(\{.*?\});', res.text)
             if not match:
-                return b"MOCK_CHORD_DATA"
+                raise ValueError("Ultimate Guitar page did not contain tab data")
                 
             data = json.loads(match.group(1))
             wiki_tab = data.get('data', {}).get('tab_view', {}).get('wiki_tab', {})
@@ -98,9 +98,8 @@ class UltimateGuitarProvider(BaseSearchProvider):
             if content:
                 return content.encode('utf-8')
 
-            return b"MOCK_CHORD_DATA"
+            raise ValueError("Ultimate Guitar page did not contain chord content")
         except Exception as e:
-            print(f"Ultimate Guitar content scrape error: {e}")
-            return b"MOCK_CHORD_DATA"
+            raise RuntimeError(f"Ultimate Guitar content fetch failed: {e}") from e
 
 ultimate_guitar_provider = UltimateGuitarProvider()

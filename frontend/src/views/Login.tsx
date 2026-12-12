@@ -136,7 +136,6 @@ export function Login() {
         >
           <div className={styles.header}>
             <h1 className={styles.title}>Welcome back</h1>
-            <p className={styles.subtitle}>Log in to continue your piano journey.</p>
           </div>
 
           <form className={styles.form} onSubmit={handleLogin}>

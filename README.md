@@ -1,110 +1,93 @@
-# Melodix Virtual Classroom System
+# Melodix
 
-## Quick Start & Demo Setup
+Melodix is a local piano learning app with an Ear-First course, virtual-piano practice, progress tracking, and classroom tools. The backend uses FastAPI, SQLAlchemy, Alembic, and SQLite by default; the frontend uses React, TypeScript, and Vite.
 
-### 1. Database & Migrations
+## Local setup
+
+Use Python 3.12 and Node.js 20 or newer. The backend dependency list includes audio and transcription packages, which may take time and disk space to install.
+
 ```bash
 cd backend
-PYTHONPATH=. alembic -c alembic.ini upgrade head
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp ../.env.example .env
+alembic upgrade head
+uvicorn main:app --reload
 ```
 
-### 2. Seed Demo Data
-Populates 1 teacher, 2 classrooms (`BEG101`, `INT202`), 6 students (`student1..6@melodix.app`), 3 song assignments, and demo submissions:
-```bash
-cd backend
-PYTHONPATH=. python3 scripts/seed_classroom_demo.py
-```
-- **Teacher Account:** `teacher@melodix.app` / `teacher123`
-- **Student Accounts:** `student1@melodix.app` .. `student6@melodix.app` / `student123`
+The API runs at `http://localhost:8000`; interactive API docs are at `/docs`. The liveness check is `/health/live`.
 
-### 3. Run Backend & Frontend
-```bash
-# Terminal 1: Backend
-cd backend
-uvicorn main:app --reload --port 8000
+In another terminal:
 
-# Terminal 2: Frontend
+```bash
 cd frontend
+npm install
 npm run dev
 ```
 
----
+Vite prints the local app URL. By default the frontend connects to the API on port 8000. Set `VITE_API_URL` in `frontend/.env.local` only when the API runs elsewhere.
 
-## Role & Permissions Matrix
+## Environment
 
-| Resource / Action | Teacher | Student | Public / Unauth |
-|---|:---:|:---:|:---:|
-| **Teacher Dashboard & Analytics** (`GET /teacher/dashboard`) | Owner Only | 403 Forbidden | 401 Unauthorized |
-| **List Students in Classes** (`GET /teacher/students`) | Enrolled students only | 403 Forbidden | 401 Unauthorized |
-| **Create / Update / Delete Classrooms** (`/teacher/classes*`) | Teacher Owner | 403 Forbidden | 401 Unauthorized |
-| **Regenerate / Toggle Join Codes** (`/teacher/classes/:id/*code`) | Teacher Owner | 403 Forbidden | 401 Unauthorized |
-| **Create / Delete Class Assignments** (`/teacher/assignments*`) | Teacher Owner | 403 Forbidden | 401 Unauthorized |
-| **Review & Grade Submissions** (`/teacher/submissions/:id`) | Teacher Owner | 403 Forbidden | 401 Unauthorized |
-| **Join Classroom by Code** (`POST /students/me/classes/join`) | N/A | Active Student | 401 Unauthorized |
-| **List Enrolled Classrooms** (`GET /students/me/classes`) | N/A | Enrolled Only | 401 Unauthorized |
-| **Classroom Hub (Teacher info + Classmates)** (`GET /students/me/classes/:id`) | N/A | Enrolled Only (Minimal profile) | 401 Unauthorized |
-| **Submit Assignment** (`POST /students/me/assignments/:id/submit`) | N/A | Enrolled Owner | 401 Unauthorized |
+For the default local setup, copy `.env.example` to `backend/.env`. `DATABASE_URL` and `SECRET_KEY` are the core settings. Keep `SECRET_KEY` private and replace the example value for any shared environment.
 
-*Note: Classmate lists never leak emails, grades, submission timestamps, or performance metrics.*
+SQLite is the default database. Redis, MinIO, and Ollama are optional for the basic course and local practice flow; configure `REDIS_URL`, `MINIO_ENDPOINT`, `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`, `MINIO_SECURE`, `MINIO_BUCKET`, and `OLLAMA_HOST` when using those services. Google sign-in and Spotify search use the optional `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`, `SPOTIFY_CLIENT_ID`, and `SPOTIFY_CLIENT_SECRET` settings. Celery uses `CELERY_BROKER_URL` and `CELERY_RESULT_BACKEND`.
 
----
+Never commit real credentials or private keys.
 
-## Endpoints Summary
+## Reset and seed the course
 
-### Teacher Endpoints (`/teacher/*`)
-- `GET /teacher/dashboard`: Real aggregated metrics (total enrolled students, needs review count, average accuracy across all active students)
-- `GET /teacher/students`: Enrolled students across teacher's classrooms
-- `GET /teacher/students/:id`: Detailed student profile with practice time and completed assignments
-- `GET /teacher/classes`: List teacher's classes with join codes and student counts
-- `POST /teacher/classes`: Create classroom with custom name, description, level, and unique join code
-- `GET /teacher/classes/:id`: Classroom details with student roster and assignments
-- `PATCH /teacher/classes/:id`: Rename or update class metadata
-- `DELETE /teacher/classes/:id`: Remove classroom and associated assignments/roster
-- `POST /teacher/classes/:id/regenerate-code`: Issue a new unique join code
-- `PATCH /teacher/classes/:id/join-code`: Enable or disable code enrollment
-- `POST /teacher/classes/:id/students`: Add student directly by email or username
-- `DELETE /teacher/classes/:id/students/:student_id`: Remove student from classroom
-- `GET /teacher/assignments`: View active assignments with submission/graded counters
-- `POST /teacher/assignments`: Create class assignment linked to a song and target phase
-- `DELETE /teacher/assignments/:id`: Delete assignment and student submissions
-- `GET /teacher/assignments/:id/submissions`: View roster submissions for an assignment
-- `PATCH /teacher/submissions/:id`: Grade submission with grade and feedback text
+This removes the configured local SQLite database, applies the migrations, and seeds Ear-First Piano Foundations Units 1 and 2:
 
-### Student Classroom Endpoints (`/students/me/*`)
-- `POST /students/me/classes/join`: Join a classroom via join code
-- `GET /students/me/classes`: List all joined classrooms with teacher name and pending assignments count
-- `GET /students/me/classes/:id`: Classroom hub showing instructor contact, minimal classmate profiles, and class assignments
-- `GET /students/me/assignments`: All pending and graded assignments across enrolled classes
-- `POST /students/me/assignments/:id/submit`: Submit assignment attempt with accuracy & phase
-
-
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
-
-Currently, two official plugins are available:
-
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+cd backend
+source .venv/bin/activate
+python scripts/reset_dev_db.py --confirm
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+The reset script refuses non-development environments, non-SQLite databases, and database files outside `backend/`.
+
+## Section 1 prototype
+
+The Section 1 prototype reuses the existing React/FastAPI app and its SQLAlchemy curriculum. Apply the new migration, then seed the 10-unit course and its 10 song lessons:
+
+```bash
+cd backend
+source .venv/bin/activate
+alembic upgrade head
+python3 -m app.db.seed_section_one
+```
+
+Start the frontend with `cd frontend && npm run dev`. Course lesson progress, stars, XP, streaks, and daily quests are stored by the backend. Incorrect answers never block completion. Each exercise answer is recorded in `user_exercise_attempts` through `POST /api/v1/course/attempts`; `GET /api/v1/course/recommended-review` returns skills below 70% accuracy over their most recent 20 attempts. The Course page links those advisory recommendations to the relevant unit drills. Curriculum exercises and golden MIDI sequences use the existing conditional JSON type (JSONB on PostgreSQL, JSON in the default SQLite setup).
+
+The seed input is [section_one_seed.json](backend/app/db/section_one_seed.json); its contract is [section_one_seed.schema.json](backend/app/db/section_one_seed.schema.json). Each unit adds one note or rhythm concept before its drills and song.
+
+## Checks
+
+```bash
+cd backend
+source .venv/bin/activate
+pytest -q
+```
+
+The MinIO storage test skips when MinIO is not available. To build the frontend and run its note-service check:
+
+```bash
+cd frontend
+npm run build
+npm run test:notes
+```
+
+The Section 1 scoring and gamification checks are:
+
+```bash
+cd backend
+source .venv/bin/activate
+pytest -q app/tests/unit/test_section_one_seed.py app/tests/unit/test_gamification.py
+
+cd ../frontend
+npm run test:learning
+```
+
+Run migrations from the backend directory with `alembic upgrade head`; the root `alembic.ini` points to this same migration history. Migration `i0b1c2d3e4f5` removes the life-counter columns from `user_stats` and creates `user_exercise_attempts`.

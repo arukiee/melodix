@@ -11,7 +11,7 @@ from typing import Any, Dict, Sequence
 from sqlalchemy.orm import Session, selectinload
 
 from .base import BaseRepository
-from ..models.songs import Song
+from ..models.song import Song
 
 
 class SongRepository(BaseRepository[Song]):
@@ -48,9 +48,9 @@ class SongRepository(BaseRepository[Song]):
         # eager‑load collections that are frequently accessed
         query = query.options(
             selectinload(self.model.files),
-            selectinload(self.model.difficulty),
+            selectinload(self.model.difficulty_info),
             selectinload(self.model.techniques),
-            selectinload(self.model.skills),
+            selectinload(self.model.skill_records),
             selectinload(self.model.events),
             selectinload(self.model.ground_truth_meta),
             selectinload(self.model.analytics),

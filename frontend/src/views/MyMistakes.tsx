@@ -20,9 +20,7 @@ export function MyMistakes() {
     <div style={{ maxWidth: 1000, margin: '0 auto' }}>
       <header style={{ display: 'flex', justifyContent: 'space-between', gap: 20, alignItems: 'flex-end', marginBottom: 28 }}>
         <div>
-          <p style={{ color: 'var(--accent-primary)', fontWeight: 700, textTransform: 'uppercase', fontSize: 12 }}>Targeted practice</p>
           <h1>My Mistakes</h1>
-          <p style={{ color: 'var(--text-secondary)' }}>Turn the things you miss into the things you know.</p>
         </div>
         <Button onClick={() => navigate('/practice-session')}>
           <Play size={16} /> Practice these

@@ -11,6 +11,8 @@ from app.api.deps import get_current_user
 from app.models.user import User
 from app.models.practice_session import PracticeSession
 from app.models.practice_note_result import PracticeNoteResult
+from app.models.course_lesson import CourseLessonAttempt
+from app.models.curriculum import LearningPath
 from app.services.music_engine.practice_scorer import (
     score_segment,
     build_session_summary,
@@ -54,6 +56,54 @@ class NoteResultIn(BaseModel):
     played_pitch: Optional[int] = None
     result_type: str = Field(pattern="^(correct|wrong_pitch|early|late|missed)$")
     timing_offset_ms: Optional[int] = None
+
+
+@router.post("/adaptive")
+def create_adaptive_practice(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Build ten note rounds from this student's logged course mistakes."""
+    path = db.query(LearningPath).filter_by(slug="ear-first-piano-foundations", is_published=True).first()
+    if path is None:
+        raise HTTPException(status_code=404, detail="Course not found")
+    lesson_for_note = {}
+    for module in path.modules:
+        for unit in module.units:
+            for lesson in unit.lessons:
+                for exercise in lesson.exercises:
+                    note = ((exercise.content or {}).get("concept") or {}).get("note")
+                    if note:
+                        lesson_for_note[note.upper()] = lesson.slug
+    totals: Dict[str, List[int]] = {}
+    for attempt in db.query(CourseLessonAttempt).filter_by(user_id=current_user.id).all():
+        note = attempt.target_note.upper()
+        if note not in lesson_for_note:
+            continue
+        values = totals.setdefault(note, [0, 0])
+        values[0] += 1
+        values[1] += int(attempt.correct)
+    pitch_names = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+    for result in db.query(PracticeNoteResult).filter_by(user_id=current_user.id).all():
+        if not 0 <= result.expected_pitch <= 127:
+            continue
+        target = f"{pitch_names[result.expected_pitch % 12]}{result.expected_pitch // 12 - 1}"
+        if target not in lesson_for_note:
+            continue
+        values = totals.setdefault(target, [0, 0])
+        values[0] += 1
+        values[1] += int(result.result_type == "correct")
+    weak = sorted((note for note, (count, correct) in totals.items() if count >= 3 and correct / count < 0.8),
+                  key=lambda note: totals[note][1] / totals[note][0])
+    mastered = sorted((note for note, (count, correct) in totals.items() if count >= 3 and correct / count >= 0.8),
+                      key=lambda note: -totals[note][1] / totals[note][0])
+    if not weak or not mastered:
+        raise HTTPException(status_code=422, detail="Finish more lessons so we can find notes to practice.")
+    rounds = []
+    for index in range(10):
+        note = weak[index % len(weak)] if index < 7 else mastered[(index - 7) % len(mastered)]
+        target_name = note.rstrip("0123456789")
+        options = [target_name] + [name for name in ("C", "D", "E", "F", "G") if name != target_name]
+        rounds.append({"step": "find" if index % 2 == 0 else "name", "target_note": note,
+                       "lesson_slug": lesson_for_note[note], "options": options[:5]})
+    return {"title": "Practice your weak notes", "rounds": rounds}
 
 
 @router.post("/sessions/{session_id}/note-results", status_code=201)
@@ -126,21 +176,24 @@ class ScoreRequest(BaseModel):
 
 class NoteErrorTag(BaseModel):
     position: int
+    reference_index: Optional[int] = None
+    student_index: Optional[int] = None
     ref_note: Optional[str]
     stu_note: Optional[str]
+    classification: str = "correct"
     tags: List[str]
 
 
 class SegmentScoreResponse(BaseModel):
     segment_id: str
     accuracy_score: float           # 0.0 – 1.0
-    expressiveness_score: float     # 0.0 – 5.0
+    expressiveness_score: Optional[float]     # 0.0 – 5.0, unavailable without sufficient timing data
     error_tags: List[NoteErrorTag]
 
 
 class SessionSummary(BaseModel):
     overall_accuracy: float
-    overall_expressiveness: float
+    overall_expressiveness: Optional[float]
     segments_scored: int
 
 

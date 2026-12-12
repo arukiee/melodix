@@ -119,6 +119,9 @@ export function UserProvider({ children }: { children: ReactNode }) {
         avatarUrl: data.avatar_url,
         role: data.role,
         authProvider: data.auth_provider || 'EMAIL',
+        accountType: ['student', 'teacher', 'both'].includes(profileData?.learning_preferences?.account_type)
+          ? profileData?.learning_preferences?.account_type
+          : null,
         activeRole: normalizeRole(data.role),
         isOnboardingComplete: data.onboarding_completed,
         bio: profileData?.bio || '',
@@ -216,6 +219,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
         preferred_instrument: preferences.defaultInstrument,
         daily_practice_goal: parseInt(String(preferences.dailyPracticeGoal || '').replace(/\D/g, '')) || 30,
         preferred_genres: preferences.favoriteGenres,
+        learning_preferences: { account_type: type },
       });
       updateProfile({
         accountType: type,

@@ -8,7 +8,14 @@
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
+  gap: var(--space-16);
   margin-bottom: var(--space-32);
+}
+
+.createButton {
+  width: auto;
+  flex: 0 0 auto;
+  gap: 8px;
 }
 
 .title {

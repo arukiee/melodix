@@ -70,7 +70,6 @@ export function OnboardingModal() {
               exit={{ opacity: 0, x: -20 }}
             >
               <h2 className={styles.title}>Welcome to Melodix</h2>
-              <p className={styles.subtitle}>How will you be playing today?</p>
               
               <div className={styles.options}>
                 <button 
@@ -126,7 +125,6 @@ export function OnboardingModal() {
               animate={{ opacity: 1, x: 0 }}
             >
               <h2 className={styles.title}>What's your experience?</h2>
-              <p className={styles.subtitle}>We'll personalize your learning journey.</p>
               
               <div className={styles.options}>
                 <button 

@@ -57,3 +57,34 @@ def test_classroom_schema_migrates_from_previous_revision(tmp_path, monkeypatch)
         membership_columns = {row[1] for row in connection.execute("PRAGMA table_info(class_memberships)")}
         assert {"status", "joined_at"} <= membership_columns
         assert len({row[0] for row in classrooms}) == len(classrooms)
+
+
+def test_course_learning_tables_migrate_from_d4(tmp_path):
+    database = tmp_path / "course-migration.db"
+    env = __import__("os").environ.copy()
+    env["DATABASE_URL"] = f"sqlite:///{database}"
+    backend = Path(__file__).resolve().parents[1]
+    subprocess.run(
+        [sys.executable, "-m", "alembic", "upgrade", "d4e5f6a7b8c9"],
+        cwd=backend,
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    subprocess.run(
+        [sys.executable, "-m", "alembic", "upgrade", "head"],
+        cwd=backend,
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    with sqlite3.connect(database) as connection:
+        tables = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            )
+        }
+    assert {"course_attempts", "course_learner_items", "course_confusion_pairs"} <= tables

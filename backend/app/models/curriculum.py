@@ -71,6 +71,7 @@ class CurriculumLesson(Base):
     prerequisites = Column(ConditionalJSON, default=list)   # e.g. ["keyboard-foundations"]
     
     xp_reward = Column(Integer, default=100)
+    lesson_type = Column(String(20), nullable=False, default="drill")
     ai_coaching_enabled = Column(Boolean, default=True)
     teacher_assignable = Column(Boolean, default=True)
     display_order = Column(Integer, default=0)
@@ -79,6 +80,7 @@ class CurriculumLesson(Base):
 
     unit = relationship("CurriculumUnit", back_populates="lessons")
     exercises = relationship("CurriculumExercise", back_populates="lesson", cascade="all, delete-orphan", order_by="CurriculumExercise.display_order")
+    song = relationship("CurriculumSong", back_populates="lesson", uselist=False, cascade="all, delete-orphan")
 
 class CurriculumExercise(Base):
     __tablename__ = "curriculum_exercises"
@@ -95,6 +97,19 @@ class CurriculumExercise(Base):
     display_order = Column(Integer, default=0)
 
     lesson = relationship("CurriculumLesson", back_populates="exercises")
+
+
+class CurriculumSong(Base):
+    __tablename__ = "curriculum_songs"
+
+    id = Column(ConditionalUUID, primary_key=True, default=uuid.uuid4)
+    lesson_id = Column(ConditionalUUID, ForeignKey("curriculum_lessons.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
+    title = Column(String(255), nullable=False)
+    bpm = Column(Integer, nullable=False)
+    time_signature = Column(ConditionalJSON, nullable=False, default=lambda: {"numerator": 4, "denominator": 4})
+    golden_midi = Column(ConditionalJSON, nullable=False, default=list)
+
+    lesson = relationship("CurriculumLesson", back_populates="song")
 
 class CurriculumCheckpoint(Base):
     __tablename__ = "curriculum_checkpoints"

@@ -1,7 +1,7 @@
 .container {
   height: 20%;
   min-height: 140px;
-  background-color: #0A0A0A;
+  background-color: #111827;
   border-top: 1px solid var(--border-color);
   z-index: 10;
   display: flex;
@@ -22,15 +22,15 @@
   display: flex;
   height: 100%;
   position: relative;
-  /* Add subtle shadow inside the piano body */
-  box-shadow: inset 0 10px 20px rgba(0,0,0,0.5);
+  padding: 0 12px;
+  box-shadow: inset 0 10px 20px rgba(0, 0, 0, 0.35);
 }
 
 .whiteKey {
   width: 48px;
   height: 100%;
-  background-color: #FFFFFF;
-  border: 1px solid #CCC;
+  background: linear-gradient(180deg, #f8fafc 0%, #cbd5e1 100%);
+  border: 1px solid #94a3b8;
   border-radius: 0 0 6px 6px;
   position: relative;
   box-shadow: inset 0 -4px 8px rgba(0,0,0,0.1), 0 2px 4px rgba(0,0,0,0.2);
@@ -41,7 +41,8 @@
 .blackKey {
   width: 32px;
   height: 65%;
-  background-color: #111;
+  background: linear-gradient(180deg, #334155 0%, #020617 100%);
+  border: 1px solid #020617;
   border-radius: 0 0 4px 4px;
   position: relative;
   margin-left: -16px;
@@ -53,22 +54,22 @@
 
 /* Feedback states */
 .whiteKey.correct, .blackKey.correct {
-  background-color: rgba(34, 197, 94, 0.4);
+  background: linear-gradient(180deg, #86efac 0%, #16a34a 100%);
   box-shadow: 0 0 12px rgba(34, 197, 94, 0.4) inset;
 }
 
 .whiteKey.wrong, .blackKey.wrong {
-  background-color: rgba(239, 68, 68, 0.4);
+  background: linear-gradient(180deg, #fca5a5 0%, #dc2626 100%);
   box-shadow: 0 0 12px rgba(239, 68, 68, 0.4) inset;
 }
 
 .whiteKey.active, .blackKey.active {
-  background-color: rgba(59, 130, 246, 0.2);
+  background: linear-gradient(180deg, #93c5fd 0%, #2563eb 100%);
   box-shadow: 0 0 12px rgba(59, 130, 246, 0.4) inset;
 }
 
 .whiteKey.nextNote, .blackKey.nextNote {
-  background-color: rgba(16, 185, 129, 0.3); /* green */
+  background: linear-gradient(180deg, #bbf7d0 0%, #22c55e 100%);
   box-shadow: 0 0 15px rgba(16, 185, 129, 0.8) inset;
   animation: pulseNextNote 1.5s infinite;
 }
@@ -80,13 +81,13 @@
 }
 
 .whiteKey.activeUser {
-  background-color: rgba(245, 158, 11, 0.4);
+  background: linear-gradient(180deg, #fde68a 0%, #d97706 100%);
   box-shadow: 0 0 12px rgba(245, 158, 11, 0.6) inset, 0 1px 2px rgba(0,0,0,0.3);
   transform: translateY(2px);
 }
 
 .blackKey.activeUser {
-  background-color: rgba(245, 158, 11, 0.5);
+  background: linear-gradient(180deg, #fbbf24 0%, #b45309 100%);
   box-shadow: 0 0 12px rgba(245, 158, 11, 0.6) inset, 0 2px 4px rgba(0,0,0,0.5);
   transform: translateY(2px);
 }
@@ -105,13 +106,13 @@
 .laptopKey {
   font-size: 10px;
   font-weight: bold;
-  color: #666;
+  color: #0f172a;
   margin-bottom: 2px;
 }
 
 .noteName {
   font-size: 9px;
-  color: #999;
+  color: #475569;
 }
 
 .blackKey .laptopKey, .blackKey .noteName {
@@ -124,10 +125,9 @@
   color: var(--accent-primary);
   margin-top: -24px;
   margin-bottom: 4px;
-  background-color: rgba(255,255,255,0.8);
+  background-color: rgba(15, 23, 42, 0.9);
   padding: 2px 4px;
   border-radius: 4px;
-  box-shadow: 0 1px 2px rgba(0,0,0,0.2);
 }
 
 .blackKey .fingerLabel {

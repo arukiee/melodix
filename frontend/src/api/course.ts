@@ -1,4 +1,5 @@
 import { apiClient } from './client';
+import type { PianoNote } from '../services/pianoNotes';
 
 export interface CourseExercise {
   id: string;
@@ -8,6 +9,7 @@ export interface CourseExercise {
   key_signature: string;
   content: {
     concept?: { kind?: string; note?: string; pitch_class?: string };
+    [key: string]: unknown;
     stages?: Array<{
       type: 'listen_and_play' | 'listen_and_identify' | 'find_and_play';
       note?: string;
@@ -28,6 +30,8 @@ export interface CourseLesson {
   xp_reward: number;
   exercises: CourseExercise[];
   display_order: number;
+  status?: 'locked' | 'available' | 'completed';
+  stars?: number;
 }
 
 export interface CourseUnit {
@@ -56,6 +60,29 @@ export interface CoursePath {
   modules: CourseModule[];
 }
 
+export interface InteractiveCourseLesson {
+  id: string;
+  title: string;
+  slug: string;
+  learning_goal?: string;
+  status: 'locked' | 'available' | 'completed';
+  lesson_type?: 'drill' | 'song';
+  target_note: string;
+  teaching_text: string;
+  rounds: { hear: number; find: number; name: number };
+  options: string[];
+  exercises?: Array<{ id: string; order_index: number; type: string; payload: Record<string, unknown> }>;
+  song?: { id: string; title: string; bpm: number; time_signature: { numerator: number; denominator: number }; golden_midi: Array<{ midi: number; start_ms: number; duration_ms: number }> } | null;
+  stars?: number;
+}
+
+export interface GamificationState {
+  xp: number;
+  streak_days: number;
+  last_practice_date: string | null;
+  quests: Array<{ id: string; title: string; kind: string; target: number; progress: number; completed: boolean }>;
+}
+
 export interface CourseMistakes {
   weak_items: Array<{ item_key: string; category: string; mastery: number; due_at: string }>;
   confusion_pairs: Array<{ expected: string; answered: string; count: number }>;
@@ -63,9 +90,40 @@ export interface CourseMistakes {
   progress: { before: number; after: number };
 }
 
+export interface ProgressMistakes {
+  weakest_notes: Array<{ note: string; attempts: number; correct: number; accuracy: number }>;
+  notes: Array<{ note: string; attempts: number; correct: number; accuracy: number }>;
+  confusions: Array<{ target: string; played: string; count: number }>;
+  recent_sessions: Array<{ session_id: string; attempts: number; accuracy: number }>;
+  minimum_attempts: number;
+}
+
+export interface AdaptivePractice {
+  title: string;
+  rounds: Array<{ step: 'find' | 'name'; target_note: string; lesson_slug: string; options: string[] }>;
+}
+
 export const courseApi = {
+  getProgressMistakes: async (): Promise<ProgressMistakes> => (await apiClient.get<ProgressMistakes>('/api/v1/progress/mistakes')).data,
+  startAdaptivePractice: async (): Promise<AdaptivePractice> => (await apiClient.post<AdaptivePractice>('/api/v1/practice/adaptive')).data,
+  getGamification: async (): Promise<GamificationState> => (await apiClient.get<GamificationState>('/api/v1/course/gamification')).data,
   getPath: async (): Promise<CoursePath> => {
-    const response = await apiClient.get<CoursePath>('/api/v1/curriculum/paths/ear-first-piano-foundations');
+    const response = await apiClient.get<CoursePath>('/api/v1/course');
+    return response.data;
+  },
+  getLesson: async (lessonId: string): Promise<InteractiveCourseLesson> => {
+    const response = await apiClient.get<InteractiveCourseLesson>(`/api/v1/course/lessons/${lessonId}`);
+    return response.data;
+  },
+  logLessonAttempt: async (lessonId: string, step: 'find' | 'name' | 'locate_note' | 'note_match' | 'rhythm_tap' | 'pitch_order' | 'create_note', playedNote: PianoNote | string, exerciseId?: string, tapErrorsMs: number[] = []): Promise<{ correct: boolean; target_note: string }> => {
+    const response = await apiClient.post(`/api/v1/course/lessons/${lessonId}/attempts`, {
+      step, played_note: typeof playedNote === 'string' ? playedNote : playedNote.name,
+      exercise_id: exerciseId, tap_errors_ms: tapErrorsMs,
+    });
+    return response.data;
+  },
+  completeLesson: async (lessonId: string, score?: number): Promise<{ score: number; stars: number; xp_awarded: number; next_lesson_slug: string | null }> => {
+    const response = await apiClient.post(`/api/v1/course/lessons/${lessonId}/complete`, { score });
     return response.data;
   },
   submitAttempt: async (payload: {
@@ -80,6 +138,13 @@ export const courseApi = {
     const response = await apiClient.post('/api/v1/course/attempts', payload);
     return response.data;
   },
+  submitExerciseAttempt: async (exerciseId: string, answer: string, tapErrorsMs: number[] = []): Promise<{ is_correct: boolean; skill_key: string }> =>
+    (await apiClient.post('/api/v1/course/attempts', {
+      exercise_id: exerciseId, answer_given: answer, input_source: 'on_screen', notes_played: [],
+      response_time_ms: 0, hints_used: 0, replays_used: 0, tap_errors_ms: tapErrorsMs,
+    })).data,
+  getRecommendedReview: async (): Promise<Array<{ skill_key: string; accuracy: number; attempt_count: number; unit_slug: string; unit_title: string }>> =>
+    (await apiClient.get('/api/v1/course/recommended-review')).data,
   saveAttemptNoteResults: async (attemptId: string, results: Array<{
     expected_pitch: number;
     played_pitch: number | null;

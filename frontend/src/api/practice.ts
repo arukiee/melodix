@@ -222,17 +222,20 @@ export interface ScoreResponse {
   segment: {
     segment_id: string;
     accuracy_score: number;
-    expressiveness_score: number;
+    expressiveness_score: number | null;
     error_tags: Array<{
       position: number;
+      reference_index?: number | null;
+      student_index?: number | null;
       ref_note: string | null;
       stu_note: string | null;
+      classification: 'correct' | 'wrong_pitch' | 'early' | 'late' | 'missed' | 'extra';
       tags: string[];
     }>;
   };
   session_summary?: {
     overall_accuracy: number;
-    overall_expressiveness: number;
+    overall_expressiveness: number | null;
     segments_scored: number;
   } | null;
 }

@@ -13,6 +13,7 @@ The models closely follow the Alembic migration created in Step 1 and use type
 from __future__ import annotations
 
 import enum
+import uuid
 from datetime import datetime, timezone
 from typing import List, Optional
 
@@ -33,23 +34,19 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import ENUM as PG_ENUM
 from sqlalchemy.orm import (
-    DeclarativeBase,
     Mapped,
     mapped_column,
     relationship,
     selectinload,
 )
+from app.core.database import Base
+from app.models.json_type import ConditionalUUID
+from app.models.song import Song
 
 # ---------------------------------------------------------------------------
 # Base & Mixins
 # ---------------------------------------------------------------------------
-
-class Base(DeclarativeBase):
-    """Base declarative class used throughout the project."""
-    pass
-
 
 class TimestampMixin:
     """Add created_at and updated_at columns with server defaults.
@@ -195,7 +192,7 @@ class Skill(Base, TimestampMixin):
 
     # Back‑reference to songs – many‑to‑many via song_skill association
     songs: Mapped[List["Song"]] = relationship(
-        "Song", secondary="song_skill", back_populates="skills", lazy="selectin"
+        "Song", secondary="song_skill", back_populates="skill_records", lazy="selectin"
     )
 
     __table_args__ = (Index("ix_skill_name", "name"),)
@@ -211,103 +208,10 @@ class Skill(Base, TimestampMixin):
 song_skill = Table(
     "song_skill",
     Base.metadata,
-    Column("song_id", Integer, ForeignKey("song.id", ondelete="CASCADE"), primary_key=True),
+    Column("song_id", ConditionalUUID, ForeignKey("songs.id", ondelete="CASCADE"), primary_key=True),
     Column("skill_id", Integer, ForeignKey("skill.id"), primary_key=True),
     Column("importance_level", Integer, nullable=False),
 )
-
-# ---------------------------------------------------------------------------
-# Core Song domain models
-# ---------------------------------------------------------------------------
-
-class Song(Base, TimestampMixin, SoftDeleteMixin):
-    """Canonical representation of a musical piece.
-    Includes metadata required for search, recommendations and the Adaptive
-    Music Performance Assessment Engine.
-    """
-
-    __tablename__ = "song"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    title: Mapped[str] = mapped_column(String, nullable=False)
-    subtitle: Mapped[Optional[str]] = mapped_column(String, nullable=True)
-    composer: Mapped[str] = mapped_column(String, nullable=False)
-    arranger: Mapped[Optional[str]] = mapped_column(String, nullable=True)
-    copyright: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    genre_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("genre.id"), nullable=True)
-    language_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("language.id"), nullable=True)
-    instrument_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("instrument.id"), nullable=True)
-    key_signature: Mapped[Optional[str]] = mapped_column(String, nullable=True)
-    time_signature: Mapped[Optional[str]] = mapped_column(String, nullable=True)
-    default_tempo_bpm: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    duration_seconds: Mapped[Optional[float]] = mapped_column(Numeric(10, 3), nullable=True)
-    difficulty_override: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    thumbnail_uri: Mapped[Optional[str]] = mapped_column(String, nullable=True)
-    preview_audio_uri: Mapped[Optional[str]] = mapped_column(String, nullable=True)
-    lyrics_available: Mapped[bool] = mapped_column(BOOLEAN, server_default=text("FALSE"))
-    is_public: Mapped[bool] = mapped_column(BOOLEAN, server_default=text("TRUE"))
-    created_by: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("user.id"), nullable=True)
-    published_at: Mapped[Optional[DateTime]] = mapped_column(DateTime(timezone=True), nullable=True)
-
-    # ---------------- Relationships ----------------
-    files: Mapped[List["SongFile"]] = relationship(
-        "SongFile",
-        back_populates="song",
-        cascade="all, delete-orphan",
-        lazy="selectin",
-    )
-
-    difficulty: Mapped["SongDifficulty"] = relationship(
-        "SongDifficulty",
-        uselist=False,
-        back_populates="song",
-        cascade="all, delete-orphan",
-        lazy="joined",
-    )
-
-    techniques: Mapped[List["SongTechnique"]] = relationship(
-        "SongTechnique",
-        back_populates="song",
-        cascade="all, delete-orphan",
-        lazy="selectin",
-    )
-
-    skills: Mapped[List[Skill]] = relationship(
-        "Skill", secondary=song_skill, back_populates="songs", lazy="selectin"
-    )
-
-    events: Mapped[List["SongEvent"]] = relationship(
-        "SongEvent",
-        back_populates="song",
-        cascade="all, delete-orphan",
-        lazy="selectin",
-    )
-
-    ground_truth_meta: Mapped["SongGroundTruthMeta"] = relationship(
-        "SongGroundTruthMeta",
-        uselist=False,
-        back_populates="song",
-        cascade="all, delete-orphan",
-        lazy="joined",
-    )
-
-    analytics: Mapped["SongAnalytics"] = relationship(
-        "SongAnalytics",
-        uselist=False,
-        back_populates="song",
-        lazy="joined",
-    )
-
-    __table_args__ = (
-        Index("ix_song_genre", "genre_id"),
-        Index("ix_song_instrument", "instrument_id"),
-        Index("ix_song_key_sig", "key_signature"),
-        Index("ix_song_public", "is_public"),
-    )
-
-    def __repr__(self) -> str:
-        return f"<Song id={self.id} title={self.title}>"
-
 
 class SongFile(Base, TimestampMixin):
     """Versioned asset for a Song (MusicXML, MIDI, PDF, audio)."""
@@ -315,9 +219,9 @@ class SongFile(Base, TimestampMixin):
     __tablename__ = "song_file"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    song_id: Mapped[int] = mapped_column(Integer, ForeignKey("song.id", ondelete="CASCADE"), nullable=False)
+    song_id: Mapped[uuid.UUID] = mapped_column(ConditionalUUID, ForeignKey("songs.id", ondelete="CASCADE"), nullable=False)
     file_type: Mapped[FileTypeEnum] = mapped_column(
-        PG_ENUM(*[e.value for e in FileTypeEnum], name="file_type"),
+        Enum(*[e.value for e in FileTypeEnum], name="file_type", native_enum=False),
         nullable=False,
     )
     uri: Mapped[str] = mapped_column(String, nullable=False)
@@ -325,11 +229,11 @@ class SongFile(Base, TimestampMixin):
     size_bytes: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("1"))
     status: Mapped[StatusEnum] = mapped_column(
-        PG_ENUM(*[e.value for e in StatusEnum], name="status"), nullable=False, server_default=text("'ACTIVE'")
+        Enum(*[e.value for e in StatusEnum], name="status", native_enum=False), nullable=False, server_default=text("'ACTIVE'")
     )
-    uploaded_by: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("user.id"), nullable=True)
+    uploaded_by: Mapped[Optional[uuid.UUID]] = mapped_column(ConditionalUUID, ForeignKey("users.id"), nullable=True)
     processing_state: Mapped[ProcessingStateEnum] = mapped_column(
-        PG_ENUM(*[e.value for e in ProcessingStateEnum], name="processing_state"),
+        Enum(*[e.value for e in ProcessingStateEnum], name="processing_state", native_enum=False),
         nullable=False,
         server_default=text("'PENDING'")
     )
@@ -353,9 +257,9 @@ class SongDifficulty(Base, TimestampMixin):
 
     __tablename__ = "song_difficulty"
 
-    song_id: Mapped[int] = mapped_column(Integer, ForeignKey("song.id", ondelete="CASCADE"), primary_key=True)
+    song_id: Mapped[uuid.UUID] = mapped_column(ConditionalUUID, ForeignKey("songs.id", ondelete="CASCADE"), primary_key=True)
     difficulty_level: Mapped[DifficultyLevelEnum] = mapped_column(
-        PG_ENUM(*[e.value for e in DifficultyLevelEnum], name="difficulty_level"), nullable=False
+        Enum(*[e.value for e in DifficultyLevelEnum], name="difficulty_level", native_enum=False), nullable=False
     )
     estimated_tempo_bpm: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     polyphony_level: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
@@ -369,7 +273,7 @@ class SongDifficulty(Base, TimestampMixin):
     technique_density: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     expression_complexity: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
 
-    song: Mapped[Song] = relationship("Song", back_populates="difficulty", uselist=False)
+    song: Mapped[Song] = relationship("Song", back_populates="difficulty_info", uselist=False)
 
     def __repr__(self) -> str:
         return f"<SongDifficulty song_id={self.song_id} level={self.difficulty_level}>"
@@ -382,7 +286,7 @@ class SongTechnique(Base, TimestampMixin):
     __table_args__ = (UniqueConstraint("song_id", "technique_id", name="uq_song_technique"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    song_id: Mapped[int] = mapped_column(Integer, ForeignKey("song.id", ondelete="CASCADE"), nullable=False)
+    song_id: Mapped[uuid.UUID] = mapped_column(ConditionalUUID, ForeignKey("songs.id", ondelete="CASCADE"), nullable=False)
     technique_id: Mapped[int] = mapped_column(Integer, ForeignKey("technique.id"), nullable=False)
     rating: Mapped[int] = mapped_column(Integer, nullable=False)
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
@@ -402,7 +306,7 @@ class SongEvent(Base, TimestampMixin):
     __tablename__ = "song_event"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    song_id: Mapped[int] = mapped_column(Integer, ForeignKey("song.id", ondelete="CASCADE"), nullable=False)
+    song_id: Mapped[uuid.UUID] = mapped_column(ConditionalUUID, ForeignKey("songs.id", ondelete="CASCADE"), nullable=False)
     measure: Mapped[int] = mapped_column(Integer, nullable=False)
     beat: Mapped[float] = mapped_column(Numeric(5, 3), nullable=False)
     tick: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
@@ -443,14 +347,14 @@ class SongGroundTruthMeta(Base, TimestampMixin):
 
     __tablename__ = "song_ground_truth_meta"
 
-    song_id: Mapped[int] = mapped_column(Integer, ForeignKey("song.id", ondelete="CASCADE"), primary_key=True)
+    song_id: Mapped[uuid.UUID] = mapped_column(ConditionalUUID, ForeignKey("songs.id", ondelete="CASCADE"), primary_key=True)
     generated_at: Mapped[DateTime] = mapped_column(DateTime(timezone=True), nullable=False)
     generator_version: Mapped[str] = mapped_column(String, nullable=False)
     parser_version: Mapped[str] = mapped_column(String, nullable=False)
     source_file_id: Mapped[int] = mapped_column(Integer, ForeignKey("song_file.id"), nullable=False)
     confidence_score: Mapped[Optional[float]] = mapped_column(Numeric(5, 2), nullable=True)
     validation_status: Mapped[Optional[str]] = mapped_column(String, nullable=True)
-    generated_by: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("user.id"), nullable=True)
+    generated_by: Mapped[Optional[uuid.UUID]] = mapped_column(ConditionalUUID, ForeignKey("users.id"), nullable=True)
     processing_duration_ms: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
@@ -468,7 +372,7 @@ class SongAnalytics(Base, TimestampMixin):
 
     __tablename__ = "song_analytics"
 
-    song_id: Mapped[int] = mapped_column(Integer, ForeignKey("song.id", ondelete="CASCADE"), primary_key=True)
+    song_id: Mapped[uuid.UUID] = mapped_column(ConditionalUUID, ForeignKey("songs.id", ondelete="CASCADE"), primary_key=True)
     avg_pitch_accuracy: Mapped[Optional[float]] = mapped_column(Numeric(5, 2), nullable=True)
     avg_timing_accuracy: Mapped[Optional[float]] = mapped_column(Numeric(5, 2), nullable=True)
     avg_rhythm_accuracy: Mapped[Optional[float]] = mapped_column(Numeric(5, 2), nullable=True)

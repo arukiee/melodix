@@ -34,11 +34,11 @@ COURSE = {
             "description": "Learn C through G one sound at a time.",
             "unlocked": True,
             "lessons": [
-                ("hear-c", "Hear and Find C", "C4", "C"),
-                ("hear-d", "Hear and Find D", "D4", "D"),
-                ("hear-e", "Hear and Find E", "E4", "E"),
-                ("hear-f", "Hear and Find F", "F4", "F"),
-                ("hear-g", "Hear and Find G", "G4", "G"),
+                ("hear-c", "Hear and Find C", "C4", "C", "C is the white key just left of the group of two black keys.", ["C", "D", "E", "F", "G"]),
+                ("hear-d", "Hear and Find D", "D4", "D", "D is the white key between the two black keys.", ["C", "D", "E", "F", "G"]),
+                ("hear-e", "Hear and Find E", "E4", "E", "E is the white key just right of the group of two black keys.", ["C", "D", "E", "F", "G"]),
+                ("hear-f", "Hear and Find F", "F4", "F", "F is the white key just left of the group of three black keys.", ["C", "D", "E", "F", "G"]),
+                ("hear-g", "Hear and Find G", "G4", "G", "G is the white key between the first two black keys in the group of three.", ["C", "D", "E", "F", "G"]),
             ],
         },
         {
@@ -47,9 +47,9 @@ COURSE = {
             "description": "Extend the same ear-first method through A and B and across registers.",
             "unlocked": False,
             "lessons": [
-                ("hear-a", "Hear and Find A", "A4", "A"),
-                ("hear-b", "Hear and Find B", "B4", "B"),
-                ("octave-c", "Same Note, New Register", "C5", "C"),
+                ("hear-a", "Hear and Find A", "A4", "A", "A is the white key between the second and third black keys in the group of three.", ["A", "B", "C", "D", "E"]),
+                ("hear-b", "Hear and Find B", "B4", "B", "B is the white key just right of the group of three black keys.", ["A", "B", "C", "D", "E"]),
+                ("octave-c", "Same Note, New Register", "C5", "C", "C is the white key just left of the group of two black keys.", ["C", "D", "E", "F", "G"]),
             ],
         },
     ],
@@ -96,7 +96,7 @@ def seed_ear_course(db: Session) -> None:
             db.add(unit)
             db.flush()
 
-        for lesson_order, (slug, title, note, pitch_class) in enumerate(module_data["lessons"], 1):
+        for lesson_order, (slug, title, note, pitch_class, teaching_text, options) in enumerate(module_data["lessons"], 1):
             lesson = db.query(CurriculumLesson).filter_by(slug=f"ear-{slug}").first()
             if lesson is None:
                 lesson = CurriculumLesson(
@@ -123,6 +123,9 @@ def seed_ear_course(db: Session) -> None:
             content = {
                 "version": 1,
                 "concept": {"kind": "note", "note": note, "pitch_class": pitch_class},
+                "teaching_text": teaching_text,
+                "rounds": {"hear": 1, "find": 5, "name": 3},
+                "name_options": options,
                 "stages": [
                     {"type": "listen_and_play", "replays_allowed": 3},
                     {"type": "listen_and_identify", "options": [pitch_class, "D" if pitch_class != "D" else "E", "G"]},

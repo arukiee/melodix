@@ -14,6 +14,8 @@ import { scoreNotes } from '../../services/noteScoring';
 import { liveNoteDetector, MicrophonePermissionError } from '../../services/liveNoteDetector';
 import { apiClient } from '../../api/client';
 import { audioEngine } from '../../services/audioEngine';
+import { noteFromName } from '../../services/pianoNotes';
+import { usePracticeClock } from '../../hooks/usePracticeClock';
 
 type TempoChoice = 'slower' | 'normal';
 type AttemptState = 'ready' | 'counting' | 'playing' | 'review';
@@ -27,17 +29,6 @@ interface PracticeModeWorkspaceProps {
   onComplete: (score?: number) => void;
 }
 
-const PITCH_CLASS: Record<string, number> = {
-  C: 0, 'C#': 1, Db: 1, D: 2, 'D#': 3, Eb: 3, E: 4, F: 5,
-  'F#': 6, Gb: 6, G: 7, 'G#': 8, Ab: 8, A: 9, 'A#': 10, Bb: 10, B: 11,
-};
-
-function noteToMidi(note: string): number | null {
-  const match = note.trim().match(/^([A-G][#b]?)(\d+)$/);
-  if (!match) return null;
-  return (Number(match[2]) + 1) * 12 + (PITCH_CLASS[match[1]] ?? 0);
-}
-
 export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
   mission,
   scoreTarget,
@@ -47,6 +38,7 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
   const events = mission.expectedEvents ?? [];
   const [tempo, setTempo] = useState<TempoChoice>('normal');
   const [state, setState] = useState<AttemptState>('ready');
+  usePracticeClock(state === 'playing');
   const [countIn, setCountIn] = useState(0);
   const [playheadPosition, setPlayheadPosition] = useState(0);
   const [scoreResult, setScoreResult] = useState<ScoreResponse | null>(null);
@@ -160,12 +152,12 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
   const finishAttempt = async (studentNotes: ScoreSegmentPayload['student_notes']) => {
     const liveScore = scoreNotes(
       events.map(event => ({
-        pitch: noteToMidi(event.note) ?? -1,
+        pitch: noteFromName(event.note)?.midi ?? -1,
         startTime: event.relative_time / tempoScale,
         duration: event.duration / tempoScale,
       })),
       studentNotes.map(note => ({
-        pitch: noteToMidi(note.note) ?? -1,
+        pitch: noteFromName(note.note)?.midi ?? -1,
         time: note.onset,
       })),
     );
@@ -201,12 +193,20 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
           accuracy: result.segment.accuracy_score * 100,
           duration_seconds: Math.round(totalDuration),
         });
-        await practiceApi.saveNoteResults(session.data.id, liveScore.notes.map(note => ({
-          expected_pitch: note.expectedPitch,
-          played_pitch: note.playedPitch,
-          result_type: note.result,
-          timing_offset_ms: note.timingOffsetMs === null ? null : Math.round(note.timingOffsetMs),
-        })));
+        const alignedResults = result.segment.error_tags.flatMap(error => {
+          if (error.classification === 'extra' || error.reference_index == null) return [];
+          const reference = events[error.reference_index];
+          const played = error.student_index == null ? null : studentNotes[error.student_index];
+          const expectedPitch = reference ? noteFromName(reference.note)?.midi : null;
+          if (expectedPitch == null) return [];
+          return [{
+            expected_pitch: expectedPitch,
+            played_pitch: played ? noteFromName(played.note)?.midi ?? null : null,
+            result_type: error.classification as 'correct' | 'wrong_pitch' | 'early' | 'late' | 'missed',
+            timing_offset_ms: played ? Math.round((played.onset - reference.relative_time) * 1000) : null,
+          }];
+        });
+        await practiceApi.saveNoteResults(session.data.id, alignedResults);
       }
       setScoreResult(result);
     } catch (error) {

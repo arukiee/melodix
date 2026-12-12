@@ -4,7 +4,7 @@ from main import app
 client = TestClient(app)
 
 def test_health_check():
-    response = client.get("/health")
+    response = client.get("/health/live")
     assert response.status_code == 200
     data = response.json()
     assert "status" in data

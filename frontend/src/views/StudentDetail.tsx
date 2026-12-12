@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Plus, MessageSquare, Play, Calendar, Star, TrendingUp, TrendingDown, Check, Loader2 } from 'lucide-react';
+import { ArrowLeft, Plus, Calendar, Loader2 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { Button } from '../components/Button';
 import { apiClient } from '../api/client';
@@ -26,15 +26,18 @@ export function StudentDetail() {
   const navigate = useNavigate();
   const [student, setStudent] = useState<StudentData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const fetchStudent = async () => {
       setIsLoading(true);
+      setError(null);
       try {
         const { data } = await apiClient.get(`/teacher/students/${id}`);
         setStudent(data);
       } catch (err) {
         console.error('Failed to fetch student details:', err);
+        setError('Could not load this student. They may no longer be in one of your classes.');
       } finally {
         setIsLoading(false);
       }
@@ -50,10 +53,11 @@ export function StudentDetail() {
     );
   }
 
-  if (!student) {
+  if (!student || error) {
     return (
       <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-secondary)' }}>
-        <h2>Student not found</h2>
+        <h2>{error ? 'Unable to load student' : 'Student not found'}</h2>
+        {error && <p>{error}</p>}
         <Button variant="secondary" onClick={() => navigate('/teacher/students')} style={{ marginTop: '16px' }}>
           Back to Students
         </Button>
@@ -81,10 +85,6 @@ export function StudentDetail() {
           </div>
         </div>
         <div className={styles.headerActions}>
-          <Button variant="secondary" onClick={() => alert('Opening message thread...')}>
-            <MessageSquare size={16} style={{ marginRight: '8px' }} />
-            Message
-          </Button>
           <Button variant="primary" onClick={() => navigate(`/teacher/assignments/create?student=${encodeURIComponent(student.name)}&studentId=${student.id}`)}>
             <Plus size={16} style={{ marginRight: '8px' }} />
             Assign Lesson
@@ -96,23 +96,17 @@ export function StudentDetail() {
         <div className={styles.statCard}>
           <div className={styles.statHeader}>Total Practice Time</div>
           <div className={styles.statValue}>{student.stats.practiceTime}</div>
-          <div className={styles.statTrend} style={{ color: 'var(--status-success)' }}>
-            <TrendingUp size={14} /> +2.4 hrs this week
-          </div>
+          <div className={styles.statTrend}>From recorded practice sessions</div>
         </div>
         <div className={styles.statCard}>
           <div className={styles.statHeader}>Average Accuracy</div>
           <div className={styles.statValue}>{student.stats.accuracy}</div>
-          <div className={styles.statTrend} style={{ color: 'var(--status-warning)' }}>
-            <TrendingDown size={14} /> -1% this week
-          </div>
+          <div className={styles.statTrend}>Average of recorded sessions</div>
         </div>
         <div className={styles.statCard}>
           <div className={styles.statHeader}>Assignments</div>
           <div className={styles.statValue}>{student.stats.assignmentsCompleted}</div>
-          <div className={styles.statTrend} style={{ color: 'var(--status-success)' }}>
-            <Star size={14} /> All caught up
-          </div>
+          <div className={styles.statTrend}>Submitted or graded assignments</div>
         </div>
       </div>
 
@@ -120,33 +114,16 @@ export function StudentDetail() {
         <div className={styles.mainCol}>
           <section className={styles.section}>
             <h2 className={styles.sectionTitle}>Recent Activity</h2>
-            <div className={styles.activityList}>
-              <div className={styles.activityItem}>
-                <div className={styles.activityIcon}><Play size={16} /></div>
-                <div className={styles.activityContent}>
-                  <div className={styles.activityTitle}>Practiced Clair de Lune</div>
-                  <div className={styles.activityMeta}>Today • 45 mins • 96% Accuracy</div>
-                </div>
-                <Button variant="ghost" style={{ padding: '4px 12px', fontSize: '12px' }}>Review</Button>
-              </div>
-              <div className={styles.activityItem}>
-                <div className={styles.activityIcon} style={{ background: 'var(--status-success)', color: '#000' }}><Check size={16} /></div>
-                <div className={styles.activityContent}>
-                  <div className={styles.activityTitle}>Completed Assignment: Scales</div>
-                  <div className={styles.activityMeta}>Yesterday • 100% Accuracy</div>
-                </div>
-              </div>
+            <div className={styles.emptyState}>
+              <p>Recent session details are not available from this endpoint yet.</p>
             </div>
           </section>
 
           <section className={styles.section}>
             <h2 className={styles.sectionTitle}>AI Analytics Breakdown</h2>
             <div className={styles.card}>
-              <div className={styles.aiInsight}>
-                <strong>Rhythm Analysis:</strong> Sarah consistently rushes measures 14-20. Recommend assigning a metronome-enforced drill at 80bpm.
-              </div>
-              <div className={styles.aiInsight}>
-                <strong>Expression:</strong> Dynamic range is improving, but pedaling remains muddy in the transition sections.
+              <div className={styles.emptyState}>
+                <p>No analytics have been recorded for this student yet.</p>
               </div>
             </div>
           </section>
@@ -156,12 +133,9 @@ export function StudentDetail() {
           <section className={styles.section}>
             <h2 className={styles.sectionTitle}>Teacher Notes</h2>
             <div className={styles.card}>
-              <textarea 
-                className={styles.notesArea} 
-                placeholder="Add private notes about Sarah's progress..."
-                defaultValue="Working on hand independence. Very motivated, practicing consistently."
-              />
-              <Button variant="secondary" style={{ width: '100%', marginTop: '12px' }}>Save Notes</Button>
+              <div className={styles.emptyState}>
+                <p>Teacher notes are not available yet.</p>
+              </div>
             </div>
           </section>
           

@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { ArrowLeft, Clock, Music, Loader2 } from 'lucide-react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { Button } from '../components/Button';
 import { apiClient } from '../api/client';
 import { deleteAudioAsset, getAudioAssetStream, getAudioAssets, type AudioAsset } from '../api/audio';
@@ -20,16 +20,8 @@ interface SongItem {
   thumbnail_url?: string;
 }
 
-interface LibraryProps {
-  title?: string;
-  isPracticeView?: boolean;
-}
-
-export function Library({ title = 'Library', isPracticeView }: LibraryProps = {}) {
+export function Library() {
   const navigate = useNavigate();
-  const location = useLocation();
-  const isPractice = isPracticeView ?? location.pathname.startsWith('/practice');
-  const pageTitle = isPractice ? (title === 'Library' ? 'Practice' : title) : title;
   const [filter, setFilter] = useState('All');
   const [searchQuery] = useState('');
   const [songs, setSongs] = useState<SongItem[]>([]);
@@ -126,7 +118,7 @@ export function Library({ title = 'Library', isPracticeView }: LibraryProps = {}
           <button onClick={() => navigate('/dashboard')} style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', display: 'flex' }}>
             <ArrowLeft size={24} />
           </button>
-          <h1 className={styles.title} style={{ marginBottom: 0 }}>{pageTitle}</h1>
+          <h1 className={styles.title} style={{ marginBottom: 0 }}>Library</h1>
         </div>
         <div className={styles.actionBar}>
           <div className={styles.searchWrapper} style={{ width: '100%', maxWidth: '600px', margin: '0 auto' }}>
@@ -192,13 +184,13 @@ export function Library({ title = 'Library', isPracticeView }: LibraryProps = {}
         </div>
       ) : (
         <div className={styles.categorySection}>
-          <h2 className={styles.categoryTitle}>{isPractice ? 'Songs to Practice' : 'Catalog Pieces'} ({songs.length})</h2>
+          <h2 className={styles.categoryTitle}>Catalog Pieces ({songs.length})</h2>
           <div className={styles.grid}>
             {songs.map((song) => (
               <div 
                 key={song.id} 
                 className={styles.songCard} 
-                onClick={() => navigate(isPractice ? `/studio/${song.id}` : `/song/${song.id}`)}
+                onClick={() => navigate(`/song/${song.id}`)}
               >
                 <div className={styles.cardHeader}>
                   <div>

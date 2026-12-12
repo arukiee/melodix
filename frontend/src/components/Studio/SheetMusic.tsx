@@ -1,18 +1,16 @@
-import { motion } from 'framer-motion';
 import styles from './SheetMusic.module.css';
-import { Settings, ZoomIn, ZoomOut, Search } from 'lucide-react';
 import type { TimelineNote } from '../../services/timeline';
 
 export type NotationMode = 'sheet' | 'notes' | 'both' | 'chords' | 'pianoRoll';
 
 interface SheetMusicProps {
+  songTitle?: string;
   timelineNotes?: TimelineNote[];
   currentMeasureIndex?: number;
   notationMode?: NotationMode;
 }
 
-export function SheetMusic({ timelineNotes = [], currentMeasureIndex = 0, notationMode = 'sheet' }: SheetMusicProps) {
-  // If no timeline notes provided, fallback to default labels
+export function SheetMusic({ songTitle, timelineNotes = [], currentMeasureIndex = 0, notationMode = 'sheet' }: SheetMusicProps) {
   const getNoteColor = (noteStatus: string) => {
     switch (noteStatus) {
       case 'correct': return '#10b981'; // Green
@@ -26,27 +24,11 @@ export function SheetMusic({ timelineNotes = [], currentMeasureIndex = 0, notati
 
   return (
     <div className={styles.container}>
-      {/* Floating contextual toolbar (AI Practice Tools) */}
-      <div className={styles.contextToolbar}>
-        <button className={styles.toolBtn}>Slow Section</button>
-        <button className={styles.toolBtn}>Explain Fingering</button>
-        <button className={styles.toolBtn}>Generate Warm-up</button>
-        <div className={styles.divider} />
-        <button className={styles.iconBtn}><ZoomOut size={16} /></button>
-        <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>100%</span>
-        <button className={styles.iconBtn}><ZoomIn size={16} /></button>
-      </div>
-
       <div className={styles.scrollArea}>
         <div className={styles.page}>
           
           <div className={styles.pageHeader}>
-            <h1 className={styles.title}>Practice Song</h1>
-            <h2 className={styles.composer}>Adaptive Melody</h2>
-          </div>
-
-          <div className={styles.tempoMarking}>
-            <span style={{ fontFamily: 'serif', fontWeight: 'bold' }}>Andante très expressif</span>
+            {songTitle && <h1 className={styles.title}>{songTitle}</h1>}
           </div>
 
           {/* System 1 */}
@@ -68,7 +50,6 @@ export function SheetMusic({ timelineNotes = [], currentMeasureIndex = 0, notati
                 <span>4</span>
               </div>
               <div className={styles.notesContainer}>
-                {/* Mock Notes */}
                 <div className={styles.staffLine} style={{ top: '20%' }} />
                 <div className={styles.staffLine} style={{ top: '40%' }} />
                 <div className={styles.staffLine} style={{ top: '60%' }} />
@@ -122,13 +103,7 @@ export function SheetMusic({ timelineNotes = [], currentMeasureIndex = 0, notati
                       </span>
                     );
                   })
-                ) : (
-                  <>
-                    <span className={styles.note} style={{ left: '20%', top: '30%' }}>{notationMode === 'pianoRoll' ? <div style={{width: '40px', height: '16px', backgroundColor: 'var(--text-primary)', borderRadius: '8px'}} /> : '♩'}</span>
-                    <span className={styles.note} style={{ left: '50%', top: '50%' }}>{notationMode === 'pianoRoll' ? <div style={{width: '40px', height: '16px', backgroundColor: 'var(--text-primary)', borderRadius: '8px'}} /> : '♩'}</span>
-                    <span className={styles.note} style={{ left: '80%', top: '20%' }}>{notationMode === 'pianoRoll' ? <div style={{width: '40px', height: '16px', backgroundColor: 'var(--text-primary)', borderRadius: '8px'}} /> : '♩'}</span>
-                  </>
-                )}
+                ) : null}
               </div>
             </div>
             
@@ -193,13 +168,7 @@ export function SheetMusic({ timelineNotes = [], currentMeasureIndex = 0, notati
                       </span>
                     );
                   })
-                ) : (
-                  <>
-                    <span className={styles.note} style={{ left: '20%', top: '40%' }}>{notationMode === 'pianoRoll' ? <div style={{width: '40px', height: '16px', backgroundColor: 'var(--text-primary)', borderRadius: '8px'}} /> : '♩'}</span>
-                    <span className={styles.note} style={{ left: '50%', top: '60%' }}>{notationMode === 'pianoRoll' ? <div style={{width: '40px', height: '16px', backgroundColor: 'var(--text-primary)', borderRadius: '8px'}} /> : '♩'}</span>
-                    <span className={styles.note} style={{ left: '80%', top: '30%' }}>{notationMode === 'pianoRoll' ? <div style={{width: '40px', height: '16px', backgroundColor: 'var(--text-primary)', borderRadius: '8px'}} /> : '♩'}</span>
-                  </>
-                )}
+                ) : null}
               </div>
             </div>
           </div>

@@ -141,7 +141,6 @@ export function Signup() {
         >
           <div className={styles.header}>
             <h1 className={styles.title}>Create an account</h1>
-            <p className={styles.subtitle}>Start your piano journey with Melodix.</p>
           </div>
 
           {error && (

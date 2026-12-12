@@ -1,9 +1,11 @@
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { useEffect } from 'react';
 import { Layout } from './components/Layout';
 import { Login } from './views/Login';
 import { Dashboard } from './views/Dashboard';
 import { Studio } from './views/Studio';
 import { Library } from './views/Library';
+import { Practice } from './views/Practice';
 import { SongDetails } from './views/SongDetails';
 import { PracticeSummary } from './views/PracticeSummary';
 import { TeacherDashboard } from './views/TeacherDashboard';
@@ -34,10 +36,16 @@ import { StudentClassDetail } from './views/StudentClassDetail';
 import { Course } from './views/Course';
 import { CourseLesson } from './views/CourseLesson';
 import { MyMistakes } from './views/MyMistakes';
+import { AdaptivePractice } from './views/AdaptivePractice';
+import { courseApi } from './api/course';
 
 function AppRoutes() {
   const { profile, isAuthenticated, isLoading } = useUser();
   const activeRole = normalizeRole(profile.activeRole);
+
+  useEffect(() => {
+    if (isAuthenticated && activeRole === 'student') void courseApi.getGamification().catch(() => undefined);
+  }, [activeRole, isAuthenticated]);
 
   // Show nothing while restoring session
   if (isLoading) {
@@ -88,10 +96,11 @@ function AppRoutes() {
         <Route path="/classes" element={<ProtectedRoute requiredRole="student"><Layout role="student"><StudentClassrooms /></Layout></ProtectedRoute>} />
         <Route path="/classes/:id" element={<ProtectedRoute requiredRole="student"><Layout role="student"><StudentClassDetail /></Layout></ProtectedRoute>} />
         <Route path="/library" element={<ProtectedRoute requiredRole="student"><Layout role="student"><Library /></Layout></ProtectedRoute>} />
-        <Route path="/practice" element={<ProtectedRoute requiredRole="student"><Layout role="student"><Library title="Practice" isPracticeView={true} /></Layout></ProtectedRoute>} />
+        <Route path="/practice" element={<ProtectedRoute requiredRole="student"><Layout role="student"><Practice /></Layout></ProtectedRoute>} />
         <Route path="/learn" element={<ProtectedRoute requiredRole="student"><Layout role="student"><Learn /></Layout></ProtectedRoute>} />
         <Route path="/course" element={<ProtectedRoute requiredRole="student"><Layout role="student"><Course /></Layout></ProtectedRoute>} />
         <Route path="/mistakes" element={<ProtectedRoute requiredRole="student"><Layout role="student"><MyMistakes /></Layout></ProtectedRoute>} />
+        <Route path="/adaptive-practice" element={<ProtectedRoute requiredRole="student"><Layout role="student"><AdaptivePractice /></Layout></ProtectedRoute>} />
         <Route path="/course/lessons/:lessonSlug" element={<ProtectedRoute requiredRole="student"><Layout role="student"><CourseLesson /></Layout></ProtectedRoute>} />
         <Route path="/practice-session" element={<ProtectedRoute requiredRole="student"><Layout role="student"><CourseLesson practiceSession /></Layout></ProtectedRoute>} />
         <Route path="/progress" element={<ProtectedRoute requiredRole="student"><Layout role="student"><Progress /></Layout></ProtectedRoute>} />

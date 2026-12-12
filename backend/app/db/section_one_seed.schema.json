@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://melodix.local/schemas/section-one-seed.schema.json",
+  "title": "Melodix Section 1 curriculum seed",
+  "type": "object",
+  "required": ["course", "section", "units"],
+  "properties": {
+    "course": {
+      "type": "object", "required": ["title", "slug", "description"],
+      "properties": {"title": {"type": "string"}, "slug": {"type": "string"}, "description": {"type": "string"}},
+      "additionalProperties": false
+    },
+    "section": {
+      "type": "object", "required": ["title", "slug"],
+      "properties": {"title": {"type": "string"}, "slug": {"type": "string"}},
+      "additionalProperties": false
+    },
+    "units": {
+      "type": "array", "minItems": 10, "maxItems": 10,
+      "items": {
+        "type": "object", "required": ["title", "concept", "song"],
+        "properties": {
+          "title": {"type": "string"},
+          "concept": {
+            "type": "object", "required": ["kind", "value"],
+            "properties": {
+              "kind": {"enum": ["note", "quarter", "half", "eighth", "rest"]},
+              "value": {"type": "number"}
+            }, "additionalProperties": false
+          },
+          "song": {
+            "type": "array", "minItems": 4,
+            "items": {
+              "type": "array", "prefixItems": [
+                {"oneOf": [{"type": "integer", "minimum": 0, "maximum": 127}, {"type": "null"}]},
+                {"enum": [0.5, 1, 2]}
+              ], "minItems": 2, "maxItems": 2
+            }
+          },
+          "ear_identify": {
+            "type": "object", "required": ["correct_note", "options"],
+            "properties": {
+              "correct_note": {"type": "string"},
+              "options": {"type": "array", "minItems": 2, "items": {"type": "string"}}
+            }, "additionalProperties": false
+          }
+        }, "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

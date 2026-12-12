@@ -7,12 +7,13 @@ import { PracticeAnalytics } from '../components/Learn/PracticeAnalytics';
 import { xpService } from '../services/xpService';
 import type { StudentStats, SongProgress } from '../types/progress';
 import { MASTERY_CONFIG } from '../types/progress';
+import { courseApi, type ProgressMistakes } from '../api/course';
 import styles from './Progress.module.css';
 
-const PHASE_LABELS: Record<number, { title: string; subtitle: string; color: string }> = {
-  1: { title: 'Phase 1', subtitle: 'One Hand Melody', color: '#22c55e' },
-  2: { title: 'Phase 2', subtitle: 'Chords', color: '#3b82f6' },
-  3: { title: 'Phase 3', subtitle: 'Two Hands with Chords', color: '#a855f7' },
+const PHASE_LABELS: Record<number, { title: string; color: string }> = {
+  1: { title: 'Phase 1', color: '#22c55e' },
+  2: { title: 'Phase 2', color: '#3b82f6' },
+  3: { title: 'Phase 3', color: '#a855f7' },
 };
 
 export function Progress() {
@@ -22,6 +23,10 @@ export function Progress() {
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [playingSongId, setPlayingSongId] = useState<string | null>(null);
+  const [mistakes, setMistakes] = useState<ProgressMistakes | null>(null);
+  const [adaptiveError, setAdaptiveError] = useState('');
+  const [startingAdaptive, setStartingAdaptive] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const previewTimersRef = useRef<number[]>([]);
 
   const stopPreview = () => {
@@ -70,6 +75,22 @@ export function Progress() {
 
   useEffect(() => () => stopPreview(), []);
 
+  useEffect(() => { courseApi.getProgressMistakes().then(setMistakes).catch(() => undefined); }, []);
+
+  const startAdaptive = async () => {
+    setStartingAdaptive(true); setAdaptiveError('');
+    try {
+      const plan = await courseApi.startAdaptivePractice();
+      navigate('/adaptive-practice', { state: { plan } });
+    } catch (error) {
+      const detail = (error as { response?: { data?: { detail?: string } } }).response?.data?.detail;
+      const status = (error as { response?: { status?: number } }).response?.status;
+      setAdaptiveError(status === 422
+        ? 'Complete a few more lessons so we can choose notes to review and notes you already know.'
+        : detail || 'Adaptive practice could not be started.');
+    } finally { setStartingAdaptive(false); }
+  };
+
   useEffect(() => {
     let isMounted = true;
     async function loadData() {
@@ -93,9 +114,12 @@ export function Progress() {
     }
     loadData();
     return () => { isMounted = false; };
-  }, []);
+  }, [loadAttempt]);
 
-  if (loadError) return <p style={{ color: '#ef4444' }}>{loadError}</p>;
+  if (loadError) return <div role="alert" style={{ color: '#ef4444' }}>
+    <p>{loadError}</p>
+    <Button variant="secondary" onClick={() => setLoadAttempt(attempt => attempt + 1)}>Try again</Button>
+  </div>;
   if (!stats) return <p style={{ color: 'var(--text-secondary)' }}>Loading progress...</p>;
 
   const level = stats.level;
@@ -116,7 +140,6 @@ export function Progress() {
       <header className={styles.header} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '16px', marginBottom: '32px' }}>
         <div>
           <h1 className={styles.title}>Student Progress & Mastery</h1>
-          <p className={styles.subtitle}>Long-term skill tracking and 3-phase curriculum mastery</p>
         </div>
 
         {/* Hero Level & Stats Pill */}
@@ -151,6 +174,19 @@ export function Progress() {
           </div>
         </div>
       </header>
+
+      <section style={{ padding: 20, marginBottom: 28, borderRadius: 14, background: 'var(--bg-card)', border: '1px solid var(--border-color)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+          <h2 style={{ margin: '0 0 8px' }}>Your mistakes</h2>
+          <Button variant="primary" disabled={startingAdaptive} onClick={() => void startAdaptive()}>{startingAdaptive ? 'Building practice...' : 'Practice your weak notes'}</Button>
+        </div>
+        {adaptiveError && <p role="status" style={{ color: 'var(--text-secondary)' }}>{adaptiveError}</p>}
+        {!mistakes || (!mistakes.notes.length && !mistakes.recent_sessions.length) ? <p style={{ color: 'var(--text-secondary)' }}>Finish a few lessons to see note patterns and targeted practice here.</p> : <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 18, marginTop: 18 }}>
+          <div><strong>Weakest notes</strong>{mistakes.weakest_notes.length ? mistakes.weakest_notes.slice(0, 5).map(item => <p key={item.note} style={{ margin: '8px 0', color: 'var(--text-secondary)' }}>{item.note} · {Math.round(item.accuracy * 100)}% accuracy ({item.attempts} attempts)</p>) : <p style={{ color: 'var(--text-secondary)' }}>No note has enough attempts to rank yet.</p>}</div>
+          <div><strong>Common confusions</strong>{mistakes.confusions.length ? mistakes.confusions.slice(0, 5).map(item => <p key={`${item.target}-${item.played}`} style={{ margin: '8px 0', color: 'var(--text-secondary)' }}>Target {item.target}, played {item.played} · {item.count}×</p>) : <p style={{ color: 'var(--text-secondary)' }}>Confusions appear as you practice.</p>}</div>
+          <div><strong>Recent session trend</strong>{mistakes.recent_sessions.length ? mistakes.recent_sessions.map((item, index) => <p key={item.session_id} style={{ margin: '8px 0', color: 'var(--text-secondary)' }}>Session {index + 1} · {Math.round(item.accuracy * 100)}% ({item.attempts} notes)</p>) : <p style={{ color: 'var(--text-secondary)' }}>Session trends appear after note practice.</p>}</div>
+        </div>}
+      </section>
 
       {/* Level progress bar */}
       <div style={{ marginBottom: '32px', padding: '16px 20px', background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '16px' }}>
@@ -317,7 +353,6 @@ export function Progress() {
                             <span style={{ fontSize: '0.72rem', fontWeight: 800, color: meta.color, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                               {meta.title}
                             </span>
-                            <div style={{ fontSize: '0.92rem', fontWeight: 600, marginTop: '2px' }}>{meta.subtitle}</div>
                           </div>
                           {phaseData.mastered && (
                             <span title="Phase Mastered" style={{ color: '#10b981', display: 'flex', alignItems: 'center' }}>

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
-import { Music, Home, Play, Compass, BarChart2, User, Users, FileText, ChevronDown, BookOpen, Layers, Search, Bell, Settings } from 'lucide-react';
+import { Music, Home, Play, Compass, BarChart2, User, Users, FileText, ChevronDown, BookOpen, Layers, Search, Settings } from 'lucide-react';
 import { useUser } from '../context/UserContext';
 import { AccessibilityPanel } from './AccessibilityPanel';
 import { MicMidiHUD } from './MicMidiHUD';
@@ -18,7 +18,6 @@ export function Layout({ children, role = 'student' }: LayoutProps) {
   const { profile, switchRole } = useUser();
   const { accountType, activeRole } = profile;
   const [showRoleMenu, setShowRoleMenu] = useState(false);
-  const [showNotifications, setShowNotifications] = useState(false);
   const [showAccessibility, setShowAccessibility] = useState(false);
 
   const currentRole = location.pathname === '/profile' ? (activeRole || role) : role;
@@ -72,6 +71,7 @@ export function Layout({ children, role = 'student' }: LayoutProps) {
             <NavLink
               key={link.name}
               to={link.path}
+              end={link.path === '/dashboard' || link.path === '/teacher'}
               className={({ isActive }) => 
                 isActive ? `${styles.navItem} ${styles.active}` : styles.navItem
               }
@@ -145,23 +145,6 @@ export function Layout({ children, role = 'student' }: LayoutProps) {
             <button className={styles.notificationBtn} onClick={() => setShowAccessibility(true)}>
               <Settings size={20} />
             </button>
-            <button className={styles.notificationBtn} onClick={() => setShowNotifications(!showNotifications)}>
-              <Bell size={20} />
-              <span className={styles.notificationBadge}></span>
-            </button>
-            {showNotifications && (
-              <div className={styles.notificationPopover}>
-                <h4 className={styles.notificationTitle}>Notifications</h4>
-                <div className={styles.notificationItem}>
-                  <p><strong>Assignment due tomorrow</strong></p>
-                  <span>Clair de Lune - Measure 15</span>
-                </div>
-                <div className={styles.notificationItem}>
-                  <p><strong>New message from Instructor</strong></p>
-                  <span>Great progress on your timing!</span>
-                </div>
-              </div>
-            )}
           </div>
         </header>
         

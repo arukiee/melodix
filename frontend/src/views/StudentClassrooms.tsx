@@ -60,7 +60,6 @@ export function StudentClassrooms() {
       <div className={styles.header}>
         <div>
           <h1 className={styles.title}>My Classrooms</h1>
-          <p className={styles.subtitle}>Join classes to receive assignments and learn with peers.</p>
         </div>
         <button
           className={styles.createBtn}

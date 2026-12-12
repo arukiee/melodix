@@ -87,9 +87,8 @@ export function Classes() {
       <header className={styles.header}>
         <div>
           <h1 className={styles.title}>Classrooms</h1>
-          <p className={styles.subtitle}>Manage student groups, view join codes, and assign repertoire.</p>
         </div>
-        <Button variant="primary" style={{ display: 'flex', alignItems: 'center', gap: '8px' }} onClick={() => setShowModal(true)}>
+        <Button variant="primary" className={styles.createButton} onClick={() => setShowModal(true)}>
           <Plus size={16} /> Create Classroom
         </Button>
       </header>

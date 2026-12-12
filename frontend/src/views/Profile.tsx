@@ -155,7 +155,6 @@ export function Profile() {
             <User size={20} color="var(--accent-primary)" />
             Personal Information
           </h2>
-          <p className={styles.sectionDesc}>Update your personal details and identity.</p>
         </div>
         
         {isEditing ? (
@@ -189,7 +188,6 @@ export function Profile() {
             <Settings size={20} color="var(--accent-primary)" />
             Account Settings
           </h2>
-          <p className={styles.sectionDesc}>Manage your account type and status.</p>
         </div>
         <div className={styles.infoGrid}>
           <div className={styles.infoBlock}>
@@ -214,7 +212,6 @@ export function Profile() {
             <LinkIcon size={20} color="var(--accent-primary)" />
             Connected Accounts
           </h2>
-          <p className={styles.sectionDesc}>Manage third-party authentication providers.</p>
         </div>
         <div className={styles.accountBox} style={{ marginBottom: '16px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
@@ -270,7 +267,6 @@ export function Profile() {
             <Music size={20} color="var(--accent-primary)" />
             Learning Preferences
           </h2>
-          <p className={styles.sectionDesc}>Customize your practice experience and playback settings.</p>
         </div>
         
         <div style={{ marginBottom: '32px' }}>
@@ -329,7 +325,6 @@ export function Profile() {
             <Shield size={20} color="var(--accent-primary)" />
             Privacy
           </h2>
-          <p className={styles.sectionDesc}>Control your visibility and social features.</p>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           <Toggle 
@@ -366,7 +361,6 @@ export function Profile() {
             <Bell size={20} color="var(--accent-primary)" />
             Notifications
           </h2>
-          <p className={styles.sectionDesc}>Manage how and when we contact you.</p>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           <Toggle 
@@ -396,7 +390,6 @@ export function Profile() {
           <h2 className={styles.sectionTitle} style={{ color: 'var(--status-error)' }}>
             Danger Zone
           </h2>
-          <p className={styles.sectionDesc}>Destructive actions for your account.</p>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div className={styles.dangerBox}>

@@ -99,6 +99,7 @@ export interface SubmissionItem {
   best_phase?: number;
   teacher_grade?: string;
   teacher_feedback?: string;
+  has_audio?: boolean;
   submitted_at?: string;
   graded_at?: string;
 }
@@ -253,6 +254,11 @@ export const teacherApi = {
     return res.data;
   },
 
+  getSubmissionAudio: async (submissionId: string): Promise<Blob> => {
+    const res = await apiClient.get<Blob>(`/teacher/submissions/${submissionId}/audio`, { responseType: 'blob' });
+    return res.data;
+  },
+
   gradeSubmission: async (submissionId: string, data: { teacher_grade?: string; teacher_feedback?: string }): Promise<SubmissionItem> => {
     const res = await apiClient.patch<SubmissionItem>(`/teacher/submissions/${submissionId}`, data);
     return res.data;
@@ -283,6 +289,15 @@ export const studentClassroomApi = {
 
   submitAssignment: async (assignmentId: string, data: { practice_session_id: string }): Promise<StudentAssignment> => {
     const res = await apiClient.post<StudentAssignment>(`/students/me/assignments/${assignmentId}/submit`, data);
+    return res.data;
+  },
+
+  submitAssignmentWithAudio: async (assignmentId: string, data: { practice_session_id: string; audio: Blob }): Promise<StudentAssignment> => {
+    const form = new FormData();
+    form.append('practice_session_id', data.practice_session_id);
+    const extension = data.audio.type.split(';', 1)[0].split('/')[1] || 'webm';
+    form.append('audio', data.audio, `performance.${extension}`);
+    const res = await apiClient.post<StudentAssignment>(`/students/me/assignments/${assignmentId}/submit-audio`, form);
     return res.data;
   },
 };

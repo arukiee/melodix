@@ -57,9 +57,8 @@ export function Lessons() {
       <header className={styles.header}>
         <div>
           <h1 className={styles.title}>Lesson Library</h1>
-          <p className={styles.subtitle}>Manage your sheet music, exercises, and MIDI files.</p>
         </div>
-        <Button variant="primary" onClick={() => navigate('/teacher/lessons/upload')}>
+        <Button variant="primary" className={styles.createButton} onClick={() => navigate('/teacher/lessons/upload')}>
           <Plus size={16} style={{ marginRight: '8px' }} />
           Create Lesson
         </Button>
@@ -70,12 +69,13 @@ export function Lessons() {
           <Search size={18} className={styles.searchIcon} />
           <Input 
             label=""
+            className={styles.searchInput}
             placeholder="Search lessons or categories..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
-        <Button variant="secondary">
+        <Button variant="secondary" className={styles.filterButton}>
           <Filter size={16} style={{ marginRight: '8px' }} />
           Filter
         </Button>

@@ -65,7 +65,6 @@ export function Upload() {
     >
       <header className={styles.header}>
         <h1 className={styles.title}>Learn Any Song</h1>
-        <p className={styles.subtitle}>Upload sheet music, a MIDI file, or paste a YouTube link. Our AI will generate a personalized lesson.</p>
       </header>
 
       <div 

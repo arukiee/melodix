@@ -1,5 +1,5 @@
 import { useNavigate, useParams, Link } from 'react-router-dom';
-import { ArrowLeft, Sparkles, Heart } from 'lucide-react';
+import { ArrowLeft, Sparkles, Bookmark } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Button } from '../components/Button';
@@ -112,7 +112,7 @@ export function SongDetails() {
               Start Practice
             </Button>
             <button className={styles.favoriteBtn} aria-label="Add to favorites">
-              <Heart size={20} />
+              <Bookmark size={20} />
             </button>
           </div>
 

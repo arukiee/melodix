@@ -1,7 +1,7 @@
 """Student-facing API: sessions, stats, progress."""
 
 import math
-from datetime import datetime, timezone, timedelta
+from datetime import date, datetime, timezone, timedelta
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, Query
@@ -19,12 +19,70 @@ from app.models.user import User
 from app.models.song import Song
 from app.models.practice_session import PracticeSession
 from app.models.discovery import SongLearningProgress
+from app.models.user_gamification import UserGamification
 from app.schemas.progress import (
     PracticeSessionCreate, PracticeSessionOut,
-    SongProgressOut, PhaseProgress, StudentStatsOut,
+    SongProgressOut, PhaseProgress, StudentStatsOut, PracticeTimeIn,
 )
 
 router = APIRouter(prefix="/students/me", tags=["student-progress"])
+
+
+def local_today(tz_offset_minutes: int) -> date:
+    """Student's local date; tz_offset_minutes is JS getTimezoneOffset() (UTC minus local)."""
+    return (datetime.now(timezone.utc) - timedelta(minutes=tz_offset_minutes)).date()
+
+
+def _local_date(value: datetime, tz_offset_minutes: int) -> date:
+    # shortcut: applies today's offset to past rows, so a DST change can shift an old session by a day; store the IANA zone if that matters.
+    value = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    return (value - timedelta(minutes=tz_offset_minutes)).date()
+
+
+def streak_from_dates(days: set, today: date) -> int:
+    """Consecutive local days with practice, ending today or yesterday."""
+    day = today if today in days else today - timedelta(days=1)
+    streak = 0
+    while day in days:
+        streak += 1
+        day -= timedelta(days=1)
+    return streak
+
+
+def _seconds_today(db: Session, user_id, today: date) -> int:
+    row = db.query(UserGamification).filter_by(user_id=user_id).first()
+    return row.practice_seconds_today if row and row.practice_date == today else 0
+
+
+def _achievements(db: Session, user_id, total_sessions: int, streak: int) -> List[str]:
+    best = db.query(
+        func.max(PracticeSession.accuracy), func.max(PracticeSession.rhythm_score), func.max(PracticeSession.pitch_score)
+    ).filter(PracticeSession.user_id == user_id).one()
+    best_accuracy, best_rhythm, best_pitch = (value or 0 for value in best)
+    earned = {
+        "first_note": total_sessions >= 1, "session_5": total_sessions >= 5, "session_20": total_sessions >= 20,
+        "score_90": best_accuracy >= 90, "perfect_rhythm": best_rhythm >= 99, "no_mistakes": best_pitch >= 99,
+        "streak_3": streak >= 3, "streak_7": streak >= 7,
+    }
+    return [key for key, ok in earned.items() if ok]
+
+
+@router.post("/practice-time")
+def add_practice_time(
+    payload: PracticeTimeIn,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    today = local_today(payload.tz_offset_minutes)
+    row = db.query(UserGamification).filter_by(user_id=current_user.id).first()
+    if row is None:
+        row = UserGamification(user_id=current_user.id)
+        db.add(row)
+    if row.practice_date != today:
+        row.practice_date, row.practice_seconds_today = today, 0
+    row.practice_seconds_today = (row.practice_seconds_today or 0) + payload.seconds
+    db.commit()
+    return {"practice_minutes_today": row.practice_seconds_today // 60, "practice_date": today.isoformat()}
 
 
 def _get_level(xp: int) -> tuple[int, str]:
@@ -177,6 +235,7 @@ def list_sessions(
             duration_seconds=s.duration_seconds, xp_earned=s.xp_earned,
             lesson_id=str(s.lesson_id) if s.lesson_id else None,
             created_at=s.created_at,
+            song_title=s.song.title if s.song else None,
         )
         for s in sessions
     ]
@@ -184,6 +243,7 @@ def list_sessions(
 
 @router.get("/stats", response_model=StudentStatsOut)
 def get_stats(
+    tz_offset_minutes: int = Query(0, ge=-840, le=840),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -201,36 +261,9 @@ def get_stats(
         PracticeSession.user_id == uid
     ).scalar()
 
-    # Streak: count consecutive days with at least one session, going backwards from today
-    streak = 0
-    if total_sessions > 0:
-        # Get distinct practice dates (as date strings for SQLite compat)
-        dates_raw = (
-            db.query(func.date(PracticeSession.created_at))
-            .filter(PracticeSession.user_id == uid)
-            .distinct()
-            .order_by(func.date(PracticeSession.created_at).desc())
-            .all()
-        )
-        if dates_raw:
-            from datetime import date as date_type
-            dates = []
-            for row in dates_raw:
-                d = row[0]
-                if isinstance(d, str):
-                    dates.append(date_type.fromisoformat(d))
-                else:
-                    dates.append(d)
-
-            today = datetime.now(timezone.utc).date()
-            # Allow today or yesterday as the start
-            if dates[0] >= today - timedelta(days=1):
-                streak = 1
-                for i in range(1, len(dates)):
-                    if dates[i - 1] - dates[i] == timedelta(days=1):
-                        streak += 1
-                    else:
-                        break
+    created = [row[0] for row in db.query(PracticeSession.created_at).filter(PracticeSession.user_id == uid).all()]
+    today = local_today(tz_offset_minutes)
+    streak = streak_from_dates({_local_date(c, tz_offset_minutes) for c in created}, today)
 
     songs_mastered = db.query(func.count(SongLearningProgress.id)).filter(
         SongLearningProgress.user_id == uid,
@@ -253,6 +286,9 @@ def get_stats(
         songs_in_progress=songs_in_progress,
         level=level,
         level_title=title,
+        practice_minutes_today=_seconds_today(db, uid, today) // 60,
+        daily_goal_minutes=(current_user.profile.daily_practice_goal if current_user.profile else None) or 30,
+        achievements=_achievements(db, uid, total_sessions, streak),
     )
 
 

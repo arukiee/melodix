@@ -1,0 +1,58 @@
+"""Pure sequence alignment for played and reference note events."""
+from dataclasses import dataclass
+from typing import Any, Dict, List, Optional
+
+
+@dataclass(frozen=True)
+class AlignedNote:
+    reference_index: Optional[int]
+    played_index: Optional[int]
+
+
+def _pitch(note: Dict[str, Any]) -> str:
+    return str(note.get("note", "")).upper()
+
+
+def _pitch_distance(left: Dict[str, Any], right: Dict[str, Any]) -> int:
+    """Return semitone distance for conventional note names; unknown names compare literally."""
+    import re
+    names = {"C": 0, "C#": 1, "DB": 1, "D": 2, "D#": 3, "EB": 3, "E": 4,
+             "F": 5, "F#": 6, "GB": 6, "G": 7, "G#": 8, "AB": 8, "A": 9, "A#": 10,
+             "BB": 10, "B": 11}
+    def midi(event: Dict[str, Any]) -> Optional[int]:
+        match = re.fullmatch(r"([A-G](?:#|B)?)(-?\d+)", _pitch(event))
+        if not match or match.group(1) not in names:
+            return None
+        return (int(match.group(2)) + 1) * 12 + names[match.group(1)]
+    a, b = midi(left), midi(right)
+    return abs(a - b) if a is not None and b is not None else (0 if _pitch(left) == _pitch(right) else 12)
+
+
+def align_notes(played: List[Dict[str, Any]], reference: List[Dict[str, Any]], gap_cost: float = 1.0) -> List[AlignedNote]:
+    """Needleman–Wunsch alignment; timing is intentionally excluded from cost."""
+    rows, cols = len(reference), len(played)
+    costs = [[0.0] * (cols + 1) for _ in range(rows + 1)]
+    back = [[""] * (cols + 1) for _ in range(rows + 1)]
+    for i in range(1, rows + 1):
+        costs[i][0], back[i][0] = i * gap_cost, "missed"
+    for j in range(1, cols + 1):
+        costs[0][j], back[0][j] = j * gap_cost, "extra"
+    for i in range(1, rows + 1):
+        for j in range(1, cols + 1):
+            distance = _pitch_distance(reference[i - 1], played[j - 1])
+            substitution = min(2.0, distance / 6.0)
+            choices = ((costs[i - 1][j - 1] + substitution, "pair"),
+                       (costs[i - 1][j] + gap_cost, "missed"),
+                       (costs[i][j - 1] + gap_cost, "extra"))
+            costs[i][j], back[i][j] = min(choices, key=lambda item: item[0])
+    result: List[AlignedNote] = []
+    i, j = rows, cols
+    while i or j:
+        action = back[i][j]
+        if action == "pair":
+            result.append(AlignedNote(i - 1, j - 1)); i -= 1; j -= 1
+        elif action == "missed":
+            result.append(AlignedNote(i - 1, None)); i -= 1
+        else:
+            result.append(AlignedNote(None, j - 1)); j -= 1
+    return list(reversed(result))

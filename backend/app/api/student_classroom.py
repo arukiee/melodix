@@ -3,7 +3,7 @@ from collections import defaultdict, deque
 from datetime import datetime, timezone
 from typing import Deque, List, Optional
 from pydantic import BaseModel, Field
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -12,6 +12,7 @@ from app.models.user import User
 from app.models.discovery import Classroom, ClassMembership, ClassSongAssignment, AssignmentSubmission
 from app.models.song import Song
 from app.models.practice_session import PracticeSession
+from app.storage.minio_service import minio_service
 
 router = APIRouter(prefix="/students/me", tags=["student-classroom"])
 
@@ -74,6 +75,22 @@ class StudentClassroomDetail(BaseModel):
 
 class SubmitAssignmentRequest(BaseModel):
     practice_session_id: uuid.UUID
+
+
+MAX_ASSIGNMENT_AUDIO_BYTES = 25 * 1024 * 1024
+ALLOWED_AUDIO_TYPES = {"audio/webm", "audio/ogg", "audio/mp4", "audio/wav", "audio/mpeg"}
+
+
+def _has_audio_signature(content_type: str, contents: bytes) -> bool:
+    if content_type == "audio/webm":
+        return contents.startswith(b"\x1a\x45\xdf\xa3")
+    if content_type == "audio/ogg":
+        return contents.startswith(b"OggS")
+    if content_type == "audio/mp4":
+        return contents[4:8] == b"ftyp"
+    if content_type == "audio/wav":
+        return contents.startswith(b"RIFF") and contents[8:12] == b"WAVE"
+    return contents.startswith(b"ID3") or (len(contents) > 1 and contents[0] == 0xFF and contents[1] & 0xE0 == 0xE0)
 
 
 _join_attempts: dict[str, Deque[datetime]] = defaultdict(deque)
@@ -376,6 +393,10 @@ def submit_assignment(
         sub = AssignmentSubmission(assignment_id=ca.id, student_id=current_user.id)
         db.add(sub)
 
+    old_object_name = sub.audio_object_name
+    sub.audio_object_name = None
+    sub.audio_content_type = None
+
     session = db.query(PracticeSession).filter(
         PracticeSession.id == payload.practice_session_id,
         PracticeSession.user_id == current_user.id,
@@ -396,11 +417,124 @@ def submit_assignment(
     db.commit()
     db.refresh(sub)
 
+    if old_object_name and minio_service:
+        try:
+            minio_service.delete(old_object_name)
+        except Exception:
+            pass
+
     song = ca.song
     cls = ca.classroom
     return StudentAssignmentOut(
         id=str(ca.id),
         class_id=str(cls.id) if cls else "",
+        class_name=cls.name if cls else "Class",
+        song_id=str(ca.song_id),
+        song_title=song.title if song else "Practice Piece",
+        artist=song.artist if song else None,
+        cover_image_url=getattr(song, "cover_image_url", None),
+        title=ca.title or (song.title if song else "Song Assignment"),
+        instructions=ca.instructions,
+        target_phase=ca.target_phase or 1,
+        target_accuracy=ca.target_accuracy,
+        due_date=ca.due_date.isoformat() if ca.due_date else None,
+        status=sub.status,
+        is_overdue=False,
+        best_accuracy=sub.best_accuracy,
+        best_phase=sub.best_phase,
+        teacher_grade=sub.teacher_grade,
+        teacher_feedback=sub.teacher_feedback,
+        submitted_at=sub.submitted_at.isoformat() if sub.submitted_at else None,
+    )
+
+
+@router.post("/assignments/{assignment_id}/submit-audio", response_model=StudentAssignmentOut)
+async def submit_assignment_with_audio(
+    assignment_id: uuid.UUID,
+    practice_session_id: uuid.UUID = Form(...),
+    audio: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_student),
+):
+    ca = db.query(ClassSongAssignment).filter(ClassSongAssignment.id == assignment_id).first()
+    if not ca:
+        raise HTTPException(status_code=404, detail="Assignment not found")
+
+    membership = db.query(ClassMembership).filter(
+        ClassMembership.class_id == ca.class_id,
+        ClassMembership.user_id == current_user.id,
+        ClassMembership.status == "active",
+    ).first()
+    if not membership:
+        raise HTTPException(status_code=403, detail="You are not enrolled in this classroom.")
+
+    session = db.query(PracticeSession).filter(
+        PracticeSession.id == practice_session_id,
+        PracticeSession.user_id == current_user.id,
+        PracticeSession.song_id == ca.song_id,
+        PracticeSession.phase == (ca.target_phase or 1),
+    ).first()
+    if not session:
+        raise HTTPException(status_code=400, detail="A matching practice session is required.")
+
+    content_type = (audio.content_type or "").split(";", 1)[0].lower()
+    if content_type not in ALLOWED_AUDIO_TYPES:
+        raise HTTPException(status_code=415, detail="Upload an audio recording in a supported format.")
+    contents = await audio.read(MAX_ASSIGNMENT_AUDIO_BYTES + 1)
+    if not contents:
+        raise HTTPException(status_code=400, detail="The audio recording is empty.")
+    if len(contents) > MAX_ASSIGNMENT_AUDIO_BYTES:
+        raise HTTPException(status_code=413, detail="The audio recording exceeds the 25 MB limit.")
+    if not _has_audio_signature(content_type, contents):
+        raise HTTPException(status_code=415, detail="The uploaded file does not match its audio format.")
+    if minio_service is None:
+        raise HTTPException(status_code=503, detail="Audio storage is unavailable. Please try again later.")
+
+    sub = db.query(AssignmentSubmission).filter(
+        AssignmentSubmission.assignment_id == ca.id,
+        AssignmentSubmission.student_id == current_user.id,
+    ).first()
+    if not sub:
+        sub = AssignmentSubmission(assignment_id=ca.id, student_id=current_user.id)
+        db.add(sub)
+        db.flush()
+
+    old_object_name = sub.audio_object_name
+    object_name = f"assignment-submissions/{sub.id}/{uuid.uuid4().hex}"
+    try:
+        minio_service.upload_bytes(object_name, contents, content_type)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Could not store the audio recording.") from exc
+
+    sub.audio_object_name = object_name
+    sub.audio_content_type = content_type
+    sub.practice_session_id = session.id
+    sub.best_accuracy = session.accuracy
+    sub.best_phase = session.phase
+    sub.status = "submitted"
+    sub.submitted_at = datetime.now(timezone.utc)
+    try:
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        try:
+            minio_service.delete(object_name)
+        except Exception:
+            pass
+        raise HTTPException(status_code=500, detail="Could not save the audio submission.") from exc
+
+    if old_object_name and old_object_name != object_name:
+        try:
+            minio_service.delete(old_object_name)
+        except Exception:
+            pass
+
+    db.refresh(sub)
+    song = ca.song
+    cls = ca.classroom
+    return StudentAssignmentOut(
+        id=str(ca.id),
+        class_id=str(ca.class_id),
         class_name=cls.name if cls else "Class",
         song_id=str(ca.song_id),
         song_title=song.title if song else "Practice Piece",

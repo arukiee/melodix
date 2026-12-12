@@ -102,7 +102,6 @@ export function CreateAssignment() {
           </button>
           <div>
             <h1 className={styles.title}>Create Class Assignment</h1>
-            <p className={styles.subtitle}>Select a song from the Melodix catalog and assign it with mastery goals.</p>
           </div>
         </div>
       </header>

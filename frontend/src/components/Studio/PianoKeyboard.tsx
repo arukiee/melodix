@@ -4,6 +4,7 @@ import type { TimelineNote } from '../../services/timeline';
 import { audioEngine } from '../../services/audioEngine';
 import { keyboardMapper } from '../../services/keyboardMapper';
 import { noteEvent, type NoteEvent } from '../../services/inputSource';
+import { keyboardIndexFromMidi, noteFromKeyboardIndex, noteFromMidi } from '../../services/pianoNotes';
 
 interface PianoKeyboardProps {
   isPlaying?: boolean;
@@ -66,11 +67,11 @@ export function PianoKeyboard({ isPlaying, timelineNotes = EMPTY_TIMELINE_NOTES,
       const index = currentKeyMap[e.key.toLowerCase()];
       if (index !== undefined) {
         if (!audioEngine.isInitialized()) await audioEngine.init();
-        const noteName = getNoteNameFromIndex(index);
-        audioEngine.playNote(noteName);
+        const pianoNote = noteFromKeyboardIndex(index);
+        audioEngine.playNote(pianoNote.name);
         setActiveKeys(prev => new Set(prev).add(index));
-        onNotePlayRef.current?.(noteName);
-        onNoteEventRef.current?.(noteEvent(noteName, index + 24, 100, 'on_screen'));
+        onNotePlayRef.current?.(pianoNote.name);
+        onNoteEventRef.current?.(noteEvent(pianoNote.name, pianoNote.midi, 100, 'on_screen'));
       }
     };
 
@@ -92,17 +93,17 @@ export function PianoKeyboard({ isPlaying, timelineNotes = EMPTY_TIMELINE_NOTES,
     const handleMidiMessage = async (message: any) => {
       const [command, note, velocity] = message.data;
       if (command === 144 && velocity > 0) { // Note on
-        const index = note - 24; // C4 is 60 in MIDI, 36 in our index. 60 - 24 = 36.
+        const index = keyboardIndexFromMidi(note);
         if (index >= 0 && index < numKeys) {
           if (!audioEngine.isInitialized()) await audioEngine.init();
-          const noteName = getNoteNameFromIndex(index);
-          audioEngine.playNote(noteName, velocity / 127);
+          const pianoNote = noteFromMidi(note);
+          audioEngine.playNote(pianoNote.name, velocity / 127);
           setActiveKeys(prev => new Set(prev).add(index));
-          onNotePlayRef.current?.(noteName);
-          onNoteEventRef.current?.(noteEvent(noteName, note, velocity, 'midi'));
+          onNotePlayRef.current?.(pianoNote.name);
+          onNoteEventRef.current?.(noteEvent(pianoNote.name, pianoNote.midi, velocity, 'midi'));
         }
       } else if (command === 128 || (command === 144 && velocity === 0)) { // Note off
-        const index = note - 24;
+        const index = keyboardIndexFromMidi(note);
         if (index >= 0 && index < numKeys) {
           setActiveKeys(prev => {
             const next = new Set(prev);
@@ -149,18 +150,18 @@ export function PianoKeyboard({ isPlaying, timelineNotes = EMPTY_TIMELINE_NOTES,
       await audioEngine.init();
     }
     
-    const noteName = getNoteNameFromIndex(index);
+    const pianoNote = noteFromKeyboardIndex(index);
     if (!activeKeys.has(index)) {
-      audioEngine.playNote(noteName);
+      audioEngine.playNote(pianoNote.name);
       setActiveKeys(prev => {
         const next = new Set(prev);
         next.add(index);
         return next;
       });
       if (onNotePlay) {
-        onNotePlay(noteName);
+        onNotePlay(pianoNote.name);
       }
-      onNoteEventRef.current?.(noteEvent(noteName, index + 24, 100, 'on_screen'));
+      onNoteEventRef.current?.(noteEvent(pianoNote.name, pianoNote.midi, 100, 'on_screen'));
     }
   };
 

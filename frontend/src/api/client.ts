@@ -34,7 +34,7 @@ apiClient.interceptors.response.use(
 
         const { data } = await axios.post(`${API_URL}/auth/refresh`, {
           refresh_token: refreshToken
-        });
+        }, { timeout: originalRequest.timeout });
 
         localStorage.setItem('access_token', data.access_token);
         localStorage.setItem('refresh_token', data.refresh_token);

@@ -1,0 +1,16 @@
+{
+  "course": {"title": "Section 1: Piano Foundations", "slug": "section-one-foundations", "description": "Learn notes and rhythm one concept at a time."},
+  "section": {"title": "Section 1", "slug": "section-one"},
+  "units": [
+    {"title": "C4", "concept": {"kind": "note", "value": 60}, "song": [[60, 1], [60, 1], [60, 1], [60, 1]]},
+    {"title": "D4", "concept": {"kind": "note", "value": 62}, "song": [[60, 1], [62, 1], [60, 1], [62, 1]]},
+    {"title": "Quarter notes", "concept": {"kind": "quarter", "value": 1}, "song": [[60, 1], [62, 1], [60, 1], [62, 1]]},
+    {"title": "Half notes", "concept": {"kind": "half", "value": 2}, "song": [[60, 2], [62, 2], [62, 1], [60, 1]], "ear_identify": {"correct_note": "D4", "options": ["D4", "C4"]}},
+    {"title": "E4", "concept": {"kind": "note", "value": 64}, "song": [[60, 1], [62, 1], [64, 2], [62, 1]], "ear_identify": {"correct_note": "E4", "options": ["E4", "D4"]}},
+    {"title": "F4", "concept": {"kind": "note", "value": 65}, "song": [[60, 1], [62, 1], [64, 1], [65, 1], [64, 2]], "ear_identify": {"correct_note": "F4", "options": ["F4", "E4"]}},
+    {"title": "G4", "concept": {"kind": "note", "value": 67}, "song": [[60, 1], [62, 1], [64, 1], [65, 1], [67, 2]], "ear_identify": {"correct_note": "G4", "options": ["G4", "F4"]}},
+    {"title": "Eighth notes", "concept": {"kind": "eighth", "value": 0.5}, "song": [[60, 0.5], [62, 0.5], [64, 1], [65, 0.5], [67, 0.5], [65, 1]], "ear_identify": {"correct_note": "G4", "options": ["G4", "F4"]}},
+    {"title": "Rests", "concept": {"kind": "rest", "value": 0}, "song": [[60, 1], [null, 1], [62, 1], [64, 1], [null, 1], [67, 1]], "ear_identify": {"correct_note": "G4", "options": ["G4", "E4"]}},
+    {"title": "C5", "concept": {"kind": "note", "value": 72}, "song": [[60, 1], [64, 1], [67, 1], [72, 2], [67, 1], [64, 1]], "ear_identify": {"correct_note": "C5", "options": ["C5", "C4"]}}
+  ]
+}
