@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from typing import List, Literal, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -18,6 +18,7 @@ from app.services.gamification import ensure_gamification, update_quests, stars_
 from app.models.user import User
 from app.services.course_learning import baseline_ms_for_item, evaluate_course_attempt, record_attempt
 from app.services.targeted_practice import generate_targeted_practice
+from app.services.student_summary import resolve_offset, student_summary
 from app.services.exercise_mastery import skill_key_for, accuracy_for
 
 router = APIRouter(prefix="/course", tags=["course"])
@@ -246,11 +247,17 @@ def complete_course_lesson(
 
 
 @router.get("/gamification")
-def get_gamification(db: Session = Depends(get_db), current_user: User = Depends(get_current_active_student)):
-    state = ensure_gamification(db, current_user.id)
+def get_gamification(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_student),
+    tz_offset_minutes: Optional[int] = Query(None),
+):
+    state = ensure_gamification(db, current_user.id)  # creates the row and rolls daily quests; never touches the streak
     db.commit()
-    return {"xp": state.xp, "streak_days": state.streak_days,
-            "last_practice_date": state.last_practice_date, "quests": state.quests or []}
+    profile = current_user.profile
+    summary = student_summary(db, current_user.id, resolve_offset(tz_offset_minutes, profile.tz_offset_minutes if profile else None))
+    return {"xp": summary["total_xp"], "streak_days": summary["streak"],
+            "last_practice_date": summary["last_practice_date"], "quests": state.quests or []}
 
 
 class CourseAttemptIn(BaseModel):

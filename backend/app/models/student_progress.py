@@ -39,7 +39,7 @@ class StudentLearningState(Base):
     
     # AI Recommendations & Practice Streak
     ai_recommendations = Column(ConditionalJSON, default=list)
-    practice_streak_days = Column(Integer, default=1)
+    practice_streak_days = Column(Integer, nullable=True)  # retired: read student_summary.streak instead
     total_xp = Column(Integer, default=0)
 
     updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))

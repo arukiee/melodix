@@ -20,33 +20,15 @@ from app.models.song import Song
 from app.models.practice_session import PracticeSession
 from app.models.discovery import SongLearningProgress
 from app.services import practice_time
+from app.services.student_summary import (
+    clean_offset, local_today, local_date as _local_date, resolve_offset, streak_from_dates, student_summary,
+)
 from app.schemas.progress import (
     PracticeSessionCreate, PracticeSessionOut,
     SongProgressOut, PhaseProgress, StudentStatsOut, PracticeTimeIn,
 )
 
 router = APIRouter(prefix="/students/me", tags=["student-progress"])
-
-
-def local_today(tz_offset_minutes: int) -> date:
-    """Student's local date; tz_offset_minutes is JS getTimezoneOffset() (UTC minus local)."""
-    return (datetime.now(timezone.utc) - timedelta(minutes=tz_offset_minutes)).date()
-
-
-def _local_date(value: datetime, tz_offset_minutes: int) -> date:
-    # shortcut: applies today's offset to past rows, so a DST change can shift an old session by a day; store the IANA zone if that matters.
-    value = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
-    return (value - timedelta(minutes=tz_offset_minutes)).date()
-
-
-def streak_from_dates(days: set, today: date) -> int:
-    """Consecutive local days with practice, ending today or yesterday."""
-    day = today if today in days else today - timedelta(days=1)
-    streak = 0
-    while day in days:
-        streak += 1
-        day -= timedelta(days=1)
-    return streak
 
 
 def _achievements(db: Session, user_id, total_sessions: int, streak: int) -> List[str]:
@@ -68,21 +50,15 @@ def add_practice_time(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    today = local_today(payload.tz_offset_minutes)
+    profile = current_user.profile
+    offset = clean_offset(payload.tz_offset_minutes)
+    if offset is not None and profile is not None:
+        profile.tz_offset_minutes = offset  # last-seen offset, used where no browser offset is available (teacher views)
+    today = local_today(resolve_offset(offset, profile.tz_offset_minutes if profile else None))
     practice_time.add_practice_seconds(db, current_user.id, today, payload.seconds)
     db.commit()
     return {"practice_minutes_today": practice_time.seconds_on(db, current_user.id, today) // 60,
             "practice_date": today.isoformat()}
-
-
-def _get_level(xp: int) -> tuple[int, str]:
-    thresholds = [0, 200, 500, 1000, 2000, 3500, 5000]
-    titles = ["Beginner", "Novice", "Learner", "Intermediate", "Advanced", "Expert", "Maestro"]
-    level = 1
-    for i, t in enumerate(thresholds):
-        if xp >= t:
-            level = i + 1
-    return level, titles[min(level - 1, len(titles) - 1)]
 
 
 def _update_song_progress(db: Session, user_id, song_id):
@@ -233,25 +209,17 @@ def list_sessions(
 
 @router.get("/stats", response_model=StudentStatsOut)
 def get_stats(
-    tz_offset_minutes: int = Query(0, ge=-840, le=840),
+    tz_offset_minutes: Optional[int] = Query(None),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     uid = current_user.id
-
-    total_xp = db.query(func.coalesce(func.sum(PracticeSession.xp_earned), 0)).filter(
-        PracticeSession.user_id == uid
-    ).scalar()
+    profile = current_user.profile
+    summary = student_summary(db, uid, resolve_offset(tz_offset_minutes, profile.tz_offset_minutes if profile else None))
 
     total_sessions = db.query(func.count(PracticeSession.id)).filter(
         PracticeSession.user_id == uid
     ).scalar()
-
-    total_seconds = practice_time.total_seconds(db, uid)
-
-    created = [row[0] for row in db.query(PracticeSession.created_at).filter(PracticeSession.user_id == uid).all()]
-    today = local_today(tz_offset_minutes)
-    streak = streak_from_dates({_local_date(c, tz_offset_minutes) for c in created}, today)
 
     songs_mastered = db.query(func.count(SongLearningProgress.id)).filter(
         SongLearningProgress.user_id == uid,
@@ -263,20 +231,23 @@ def get_stats(
         SongLearningProgress.mastered == False,
     ).scalar()
 
-    level, title = _get_level(total_xp)
-
     return StudentStatsOut(
-        total_xp=total_xp,
-        streak=streak,
+        total_xp=summary["total_xp"],
+        streak=summary["streak"],
         total_sessions=total_sessions,
-        total_practice_minutes=total_seconds // 60,
+        total_practice_minutes=summary["total_practice_minutes"],
         songs_mastered=songs_mastered,
         songs_in_progress=songs_in_progress,
-        level=level,
-        level_title=title,
-        practice_minutes_today=practice_time.seconds_on(db, uid, today) // 60,
-        daily_goal_minutes=(current_user.profile.daily_practice_goal if current_user.profile else None) or 30,
-        achievements=_achievements(db, uid, total_sessions, streak),
+        level=summary["level"],
+        level_title=summary["level_title"],
+        practice_minutes_today=summary["practice_minutes_today"],
+        daily_goal_minutes=(profile.daily_practice_goal if profile else None) or 30,
+        achievements=_achievements(db, uid, total_sessions, summary["streak"]),
+        last_active=summary["last_active"],
+        completed_lessons=summary["completed_lessons"],
+        accuracy_percent=summary["accuracy"]["percent"],
+        accuracy_answers=summary["accuracy"]["answered"],
+        average_response_ms=summary["average_response_ms"],
     )
 
 

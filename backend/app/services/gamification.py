@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 import random
 
 from sqlalchemy.orm import Session
@@ -19,15 +19,10 @@ def ensure_gamification(db: Session, user_id, now: datetime | None = None) -> Us
     today = now.date()
     state = db.query(UserGamification).filter_by(user_id=user_id).first()
     if state is None:
-        state = UserGamification(user_id=user_id, xp=0, streak_days=1, last_practice_date=today)
+        # streak_days and last_practice_date are retired: opening the app is not practice; see student_summary.streak.
+        state = UserGamification(user_id=user_id, xp=0)
         db.add(state)
         db.flush()
-    elif state.last_practice_date != today:
-        if state.last_practice_date == today - timedelta(days=1):
-            state.streak_days += 1
-        else:
-            state.streak_days = 1
-        state.last_practice_date = today
 
     if state.quest_date != today:
         rng = random.Random(today.toordinal())

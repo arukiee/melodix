@@ -70,12 +70,19 @@ class StudentStatsOut(BaseModel):
     practice_minutes_today: int = 0
     daily_goal_minutes: int = 30
     achievements: List[str] = []
+    last_active: Optional[datetime] = None
+    completed_lessons: int = 0
+    # None until there are 20 answers in the last 30 days; the UI shows "not enough data yet".
+    accuracy_percent: Optional[int] = None
+    accuracy_answers: int = 0
+    average_response_ms: Optional[int] = None
 
 
 class PracticeTimeIn(BaseModel):
     # The clock flushes every 10 s; the cap keeps one request from inflating the total.
     seconds: int = Field(ge=1, le=60)
-    tz_offset_minutes: int = Field(0, ge=-840, le=840)
+    # Unchecked here on purpose: a bad offset is ignored (stored or UTC is used), and the seconds still count.
+    tz_offset_minutes: Optional[int] = None
 
 
 # --- Assignment / Submission schemas ---

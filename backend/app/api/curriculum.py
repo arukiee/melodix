@@ -13,6 +13,7 @@ from app.models.curriculum import (
     CurriculumLesson, CurriculumExercise, CurriculumCheckpoint
 )
 from app.models.student_progress import StudentLearningState
+from app.services.student_summary import resolve_offset, streak as summary_streak
 
 router = APIRouter(prefix="/curriculum", tags=["curriculum"])
 
@@ -128,7 +129,6 @@ def get_student_learning_state(
             completed_lesson_ids=[],
             skill_levels={"Posture": 85, "Middle C": 90, "Rhythm": 75},
             weak_areas=[{"topic": "Measures 12-16 Rhythm Shift", "severity": "Moderate"}],
-            practice_streak_days=1,
             total_xp=150
         )
         db.add(state)
@@ -144,7 +144,7 @@ def get_student_learning_state(
         "completed_lesson_ids": state.completed_lesson_ids or [],
         "skill_levels": state.skill_levels or {},
         "weak_areas": state.weak_areas or [],
-        "practice_streak_days": state.practice_streak_days,
+        "practice_streak_days": summary_streak(db, current_user.id, resolve_offset(None, current_user.profile.tz_offset_minutes if current_user.profile else None)),
         "total_xp": state.total_xp,
         "current_difficulty": state.current_difficulty,
         "performance_history": state.performance_history or {},

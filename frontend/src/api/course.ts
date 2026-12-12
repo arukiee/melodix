@@ -106,7 +106,7 @@ export interface AdaptivePractice {
 export const courseApi = {
   getProgressMistakes: async (): Promise<ProgressMistakes> => (await apiClient.get<ProgressMistakes>('/api/v1/progress/mistakes')).data,
   startAdaptivePractice: async (): Promise<AdaptivePractice> => (await apiClient.post<AdaptivePractice>('/api/v1/practice/adaptive')).data,
-  getGamification: async (): Promise<GamificationState> => (await apiClient.get<GamificationState>('/api/v1/course/gamification')).data,
+  getGamification: async (): Promise<GamificationState> => (await apiClient.get<GamificationState>('/api/v1/course/gamification', { params: { tz_offset_minutes: new Date().getTimezoneOffset() } })).data,
   getPath: async (): Promise<CoursePath> => {
     const response = await apiClient.get<CoursePath>('/api/v1/course');
     return response.data;

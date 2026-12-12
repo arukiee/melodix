@@ -16,7 +16,7 @@ def test_song_score_star_thresholds():
     assert [stars_for_score(score) for score in (599, 600, 800, 950)] == [0, 1, 2, 3]
 
 
-def test_gamification_read_updates_streak_and_seeds_daily_quests():
+def test_gamification_read_leaves_streak_alone_and_seeds_daily_quests():
     engine = create_engine("sqlite://")
     Base.metadata.create_all(engine)
     db = sessionmaker(bind=engine)()
@@ -28,8 +28,9 @@ def test_gamification_read_updates_streak_and_seeds_daily_quests():
                             last_practice_date=now.date() - timedelta(days=1)))
     db.commit()
     state = ensure_gamification(db, user.id, now)
-    assert state.streak_days == 4
-    assert state.last_practice_date == now.date()
+    # Opening the app is not practice: the retired columns are left as they were.
+    assert state.streak_days == 3
+    assert state.last_practice_date == now.date() - timedelta(days=1)
     assert len(state.quests) == 3
     update_quests(state, {"xp": 20})
     assert all(quest["progress"] == (20 if quest["kind"] == "xp" else 0) for quest in state.quests)
