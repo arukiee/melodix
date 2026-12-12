@@ -1,4 +1,6 @@
-# Step 3 recording protocol
+# Optional mic and manual recording protocol
+
+The first benchmark uses the MIDI-labeled dataset in the [project README](README.md). The manual recording plan below is retained for a separate capture experiment.
 
 ## How many clips
 
@@ -6,7 +8,7 @@ Record **57 takes**, totaling **14 min 25 sec of captured audio**. The pilot and
 
 - **on-screen piano (Melodix sound, automatic labels)** has 32 scored clips at 15 seconds each (**8 min**). Record the 16 numbered phrases once with the app's sampled voice and once with its synthesized voice. Of the 32, the preassigned tune partition has 20 clips (5 min) and the held-out partition has 12 (3 min). Also record one 15-second pilot and one 20-second calibration per voice.
 - **phone GarageBand (sampled piano, manual labels)** has 20 scored clips at 15 seconds each (**5 min**). The [phone recording card](GARAGEBAND.md) gives every phrase and planned mistake. The tune partition has 12 clips (3 min) and the held-out partition has 8 (2 min). Also record one 15-second pilot.
-- **FluidSynth synthetic** is generated separately from MIDI, with six single-note clips and six short melodies. Its verifier reports actual clip count and duration.
+- **FluidSynth synthetic** is generated separately from MIDI. The verifier reports actual counts and duration for each partition.
 
 This is a first comparative set for one laptop, one phone, and a limited number of playing conditions. No real-instrument evaluation exists. The held-out clips are reserved for final analysis after thresholds are frozen. Keep all versions of a numbered phrase in the preassigned partition. Setup clips are for checking the signal and measuring device latency.
 
@@ -63,5 +65,5 @@ The render command requires [FluidSynth](https://www.fluidsynth.org/) and a pian
 
 ```sh
 .venv/bin/python -m scripts.render_synthetic --soundfont data/assets/TimGM6mb.sf2
-.venv/bin/python -m scripts.labels --audit data/fluidsynth
+.venv/bin/python -m scripts.labels --audit data/fluidsynth_benchmark
 ```

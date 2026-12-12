@@ -38,6 +38,39 @@ class RecordingTests(unittest.TestCase):
             labels.write_text("1.00\t1.35\t60\n")
             self.assertEqual(read_audacity_labels(labels), [note(1, 60)])
 
+    def test_planted_midi_edits_keep_reference_and_played_notes_separate(self):
+        import mido
+        from scripts.render_synthetic import HOLDOUT, MISTAKES, benchmark_cases, make_midi
+
+        cases = list(benchmark_cases())
+        self.assertEqual(Counter(family in HOLDOUT for _, family, _, _ in cases), {True: 12, False: 12})
+        with tempfile.TemporaryDirectory() as dirname:
+            root = Path(dirname)
+            for clip_id, family, pitches, mutation in cases:
+                if mutation is None:
+                    continue
+                with self.subTest(clip=clip_id):
+                    expected = make_midi(root / "expected.mid", pitches)
+                    path = root / "played.mid"
+                    played = make_midi(path, pitches, mutation)
+                    clock = 0
+                    onsets = []
+                    active = {}
+                    for message in mido.MidiFile(path):
+                        clock += message.time
+                        if message.type == "note_on":
+                            active[message.note] = clock
+                        if message.type == "note_off":
+                            onsets.append((active.pop(message.note), clock, message.note))
+                    self.assertEqual(len(onsets), len(played))
+                    for (onset, offset, pitch), note in zip(sorted(onsets), played):
+                        self.assertEqual(pitch, note["pitch"])
+                        self.assertAlmostEqual(onset, note["onset_time"])
+                        self.assertAlmostEqual(offset, note["offset_time"])
+                    labels = derive_labels(expected, played, [mutation])
+                    self.assertEqual([row["label"] for row in labels if row["label"] in MISTAKES],
+                                     [mutation["label"]])
+
     def test_tune_and_holdout_counts_and_shared_phrases(self):
         counts = Counter((clip["dataset"], clip["split"]) for clip in CLIPS.values())
         self.assertEqual(counts, {

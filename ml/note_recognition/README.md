@@ -26,10 +26,17 @@ The baseline will measure onsets and durations from the audio. Use the live dete
 
 Use the lesson's 100 ms timing tolerance. The app's labels are `correct`, `wrong_pitch`, `early`, `late`, and `missed`. Keep `extra` in evaluation only. The app will not be connected during this phase.
 
-## Record the datasets
+## Step 3 benchmark data
 
-Follow the [Step 3 recording protocol](RECORDING.md) and the [GarageBand phrase card](GARAGEBAND.md). The plan calls for 57 takes: 32 scored Melodix clips, 20 scored GarageBand clips, three pilots and two Melodix calibration clips. The annotation target for hand-marked attacks is about 25 ms. Evaluation uses the separate 100 ms scoring window. Candidate onsets are draft assistance only.
+Start with MIDI-labeled phrases. The generator renders **24 FluidSynth clips** from known MIDI: six isolated notes, six unmodified melodies, four chords, and eight altered melodies. Each of two melody families has one wrong-note, one early, one late, and one missed-note variant. The altered clips are rendered from performed MIDI. The original intended MIDI is also saved so mistake scoring can use the phrase the player was asked to perform.
 
-Reserve the preassigned held-out portion of each set before tuning. Report **on-screen piano (Melodix sound, automatic labels)**, **phone GarageBand (sampled piano, manual labels)**, and FluidSynth synthetic separately, with clip counts and total minutes beside each result.
+This build has 12 tuning clips (1.32 minutes) and 12 held-out clips (1.40 minutes). Keep the variants with their original melody when selecting thresholds and leave held-out clips for the final run. These short, direct renders are a controlled benchmark. They do not measure laptop-mic or acoustic-piano performance.
 
-**Limitation:** No real-instrument evaluation exists. The Melodix recordings measure the app's own sound through laptop speakers and mic. The phone recordings measure GarageBand samples through a different speaker. Claims about acoustic pianos require recordings of one.
+From this directory, generate and validate the data:
+
+```sh
+.venv/bin/python -m scripts.render_synthetic --soundfont data/assets/TimGM6mb.sf2
+.venv/bin/python -m scripts.labels --audit data/fluidsynth_benchmark
+```
+
+The [local recorder and calibration protocol](RECORDING.md) and [GarageBand phrase card](GARAGEBAND.md) remain available as optional follow-ups. The first benchmark requires no manual takes. Any future speaker-to-mic replay needs its own calibration and separate results. No public acoustic piano dataset has been downloaded or evaluated.
