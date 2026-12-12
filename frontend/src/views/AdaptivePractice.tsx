@@ -41,6 +41,7 @@ export function AdaptivePractice() {
   };
 
   if (!plan) return <p role="alert">Adaptive practice could not be loaded. Start again from Progress or Course.</p>;
+  if (!plan.rounds.length) return <p role="status">Nothing to review right now</p>;
   if (!current) return <section style={{ maxWidth: 800, margin: '0 auto' }}><h1>Practice complete</h1><p role="status">Accuracy: {correct + mistakes ? Math.round(correct / (correct + mistakes) * 100) : 0}% · Mistakes: {mistakes}</p><button onClick={() => navigate('/progress')}>Back to progress</button></section>;
   return <section style={{ maxWidth: 900, margin: '0 auto' }}>
     <button type="button" onClick={() => navigate(-1)}><ArrowLeft size={16} /> Back</button>

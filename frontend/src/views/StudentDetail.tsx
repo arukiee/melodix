@@ -118,8 +118,8 @@ export function StudentDetail() {
 
       {student.struggling && (
         <div className={styles.card} role="status" style={{ marginBottom: '24px', borderColor: 'var(--status-warning)' }}>
-          <strong>Struggling:</strong> {student.accuracyPercent}% correct over the last {student.accuracyAnswers} answers.
-          {student.weakNotes.length > 0 && <> Weakest notes: {student.weakNotes.join(', ')}.</>}
+          <strong>Struggling (overall accuracy):</strong> {student.accuracyPercent}% correct across {student.accuracyAnswers} answers in the last 30 days.
+          <p><strong>Notes due for review:</strong> {student.weakNotes.length ? student.weakNotes.join(', ') : 'None right now. Each note needs at least five answers to qualify.'}</p>
         </div>
       )}
 

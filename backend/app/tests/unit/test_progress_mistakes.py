@@ -49,6 +49,11 @@ def test_mistakes_rank_review_due_notes_by_strength():
     assert result["confusions"][0] == {"target": "C4", "played": "D4", "count": 3}
 
 
+def test_adaptive_empty_when_no_notes_are_due():
+    db, user, *_ = setup_db()
+    assert create_adaptive_practice(db, user)["rounds"] == []
+
+
 def test_adaptive_practice_uses_weak_notes_and_mastered_confidence_rounds():
     db, user, c, d = setup_db()
     for _ in range(5):

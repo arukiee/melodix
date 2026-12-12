@@ -77,7 +77,10 @@ def create_adaptive_practice(db: Session = Depends(get_db), current_user: User =
         if _progress(db, current_user.id, lesson).status != "locked" or _available(db, current_user.id, lessons, lesson)
     }
     skills = skill_mastery(db, current_user.id, datetime.now(timezone.utc))
-    weak = [note for note in weak_notes(skills) if note in lesson_for_note]
+    due = weak_notes(skills)
+    if not due:
+        return {"title": "Nothing to review right now", "rounds": []}
+    weak = [note for note in due if note in lesson_for_note]
     mastered = sorted(
         (note for note in lesson_for_note if skills.get(note, {}).get("level") == "Mastered"),
         key=lambda note: (-skills[note]["strength"], note),

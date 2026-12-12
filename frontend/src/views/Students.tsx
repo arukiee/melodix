@@ -139,7 +139,7 @@ export function Students() {
                     <span className={styles.statusBadge} style={{ color: student.statusColor, backgroundColor: `color-mix(in srgb, ${student.statusColor} 10%, transparent)` }}>
                       {student.status}
                     </span>
-                    {student.struggling && <div style={{ fontSize: '12px', color: 'var(--status-warning)', marginTop: '4px' }}>Struggling{student.weakNotes.length ? `: ${student.weakNotes.join(', ')}` : ''}</div>}
+                    {student.struggling && <div style={{ fontSize: '12px', color: 'var(--status-warning)', marginTop: '4px' }}>Struggling{student.weakNotes.length ? `: ${student.weakNotes.join(', ')}` : ' (overall accuracy; no notes due)'}</div>}
                   </td>
                   <td>
                     <ChevronRight size={20} color="var(--text-muted)" />
