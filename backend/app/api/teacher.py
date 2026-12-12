@@ -9,10 +9,9 @@ from sqlalchemy import or_, func, select
 
 from app.core.database import get_db
 from app.api.course import _path_and_lessons
-from app.api.progress_mistakes import note_mistakes
 from app.models.course_learning import CourseAttempt
 from app.models.course_lesson import CourseLessonAttempt, CourseLessonProgress
-from app.services.student_summary import resolve_offset, student_summary
+from app.services.student_summary import resolve_offset, skill_mastery, student_summary, weak_notes
 from app.api.deps import get_current_active_teacher
 from app.models.user import User
 from app.models.discovery import (
@@ -77,11 +76,11 @@ def _last_active_text(summary: dict) -> str:
 
 
 def _overview(db: Session, student: User) -> dict:
-    """Everything the teacher sees about one student, read from student_summary() only."""
+    """Teacher summary with review-due notes for struggling students."""
     profile = student.profile
     summary = student_summary(db, student.id, resolve_offset(None, profile.tz_offset_minutes if profile else None))
     percent = summary["accuracy"]["percent"]
-    weak = [item["note"] for item in note_mistakes(db, student.id)["weakest_notes"][:3]] if summary["struggling"] else []
+    weak = weak_notes(skill_mastery(db, student.id, datetime.now(timezone.utc)))[:3] if summary["struggling"] else []
     return {
         "summary": summary,
         "last_active": _last_active_text(summary),

@@ -63,6 +63,10 @@ Start the frontend with `cd frontend && npm run dev`. Course lesson progress, st
 
 Recommended review uses each skill's last 20 answers, combining course lesson answers and per-note practice results for octave-qualified notes such as C4 and C5. The strength is recent accuracy multiplied by a 30-day half-life since the last answer. Review is due below 0.70 strength with at least five answers. Mastered requires at least ten answers and strength of 0.90 or higher.
 
+Progress mistakes, adaptive practice and the teacher's weakest-note list share the same review-due rule and rank notes by strength. Adaptive practice uses unlocked lessons and draws its confidence rounds from Mastered notes. The teacher's overall struggling flag uses student-wide 30-day accuracy with a 20-answer minimum. It determines when the teacher sees the weakest-note list.
+
+The legacy `/course/mistakes` and `/course/targeted-practice` endpoints use exercise-item scheduling for the older course. Mistakes orders tracked items by their stored item mastery and due date. Targeted practice uses item mastery below 0.80, recorded errors and confusion pairs to select weak items, plus separate due and strong items. These item-level rules support the legacy exercise flow.
+
 Rhythm recommendations used keys like `rhythm_tap:half`. They now use a separate skill for each rhythm unit's drills lesson (Units 3, 4, 8 and 9), and review opens that lesson. Each rhythm answer measures the whole tap pattern. The unit label names its teaching focus. Rhythm mastery reads course lesson answers by lesson ID. Per-note practice results feed note mastery only.
 
 On the local verification account, the old list included quarter and half rhythm items with four and three answers. The new list has C4 (15 answers), D4 (6) and E4 (9). Both rhythm drills are below the five-answer minimum.

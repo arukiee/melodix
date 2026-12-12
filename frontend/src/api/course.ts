@@ -91,7 +91,7 @@ export interface CourseMistakes {
 }
 
 export interface ProgressMistakes {
-  weakest_notes: Array<{ note: string; attempts: number; correct: number; accuracy: number }>;
+  weakest_notes: Array<{ note: string; attempts: number; correct: number; accuracy: number; strength: number }>;
   notes: Array<{ note: string; attempts: number; correct: number; accuracy: number }>;
   confusions: Array<{ target: string; played: string; count: number }>;
   recent_sessions: Array<{ session_id: string; attempts: number; accuracy: number }>;

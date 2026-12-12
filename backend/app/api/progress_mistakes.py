@@ -1,13 +1,16 @@
 from collections import Counter, defaultdict
+from datetime import datetime, timezone
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_active_student
 from app.core.database import get_db
+from app.core.mastery_config import SKILL_MIN_ANSWERS
 from app.models.course_lesson import CourseLessonAttempt
 from app.models.practice_note_result import PracticeNoteResult
 from app.models.user import User
 from app.services.exercise_mastery import pitch_name
+from app.services.student_summary import skill_mastery, weak_notes
 
 router = APIRouter(prefix="/progress", tags=["progress"])
 
@@ -18,7 +21,7 @@ def progress_mistakes(db: Session = Depends(get_db), current_user: User = Depend
 
 
 def note_mistakes(db: Session, user_id):
-    """Per-note accuracy and confusions; shared by the student's mistakes view and the teacher's struggling flag."""
+    """Review-due notes plus historical accuracy, confusions and session trends."""
     totals: dict[str, list[int]] = defaultdict(lambda: [0, 0])
     confusions: Counter[tuple[str, str]] = Counter()
     lesson_attempts = db.query(CourseLessonAttempt).filter_by(user_id=user_id).order_by(CourseLessonAttempt.created_at.asc()).all()
@@ -47,7 +50,13 @@ def note_mistakes(db: Session, user_id):
         recent_sessions.append({"session_id": session_id, "attempts": values[0], "accuracy": values[1] / values[0] if values[0] else 0})
     notes = [{"note": note, "attempts": values[0], "correct": values[1], "accuracy": values[1] / values[0]}
              for note, values in totals.items()]
-    ranked = sorted((item for item in notes if item["attempts"] >= 3), key=lambda item: (item["accuracy"], -item["attempts"]))
+    skills = skill_mastery(db, user_id, datetime.now(timezone.utc))
+    ranked = []
+    for note in weak_notes(skills):
+        skill = skills[note]
+        count, accuracy = skill["answer_count"], skill["accuracy"]
+        ranked.append({"note": note, "attempts": count, "correct": round(count * accuracy),
+                       "accuracy": accuracy, "strength": skill["strength"]})
     return {"weakest_notes": ranked, "notes": notes,
             "confusions": [{"target": a, "played": b, "count": count} for (a, b), count in confusions.most_common(10)],
-            "recent_sessions": recent_sessions, "minimum_attempts": 3}
+            "recent_sessions": recent_sessions, "minimum_attempts": SKILL_MIN_ANSWERS}

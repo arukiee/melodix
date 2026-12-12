@@ -1,3 +1,7 @@
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from fastapi import HTTPException
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
@@ -27,24 +31,36 @@ def setup_db():
     return db, user, c, d
 
 
-def test_mistakes_rank_notes_after_three_attempts():
+def test_mistakes_rank_review_due_notes_by_strength():
     db, user, c, d = setup_db()
-    for _ in range(3):
-        db.add(CourseLessonAttempt(user_id=user.id, lesson_id=c.id, step="find", target_note="C4", played_note="D4", correct=False))
-    db.add(CourseLessonAttempt(user_id=user.id, lesson_id=d.id, step="find", target_note="D4", played_note="D4", correct=True))
-    db.commit()
+    for index in range(5):
+        db.add(CourseLessonAttempt(user_id=user.id, lesson_id=c.id, step="find", target_note="C4",
+                                   played_note="D4", correct=index < 2))
+        db.add(CourseLessonAttempt(user_id=user.id, lesson_id=d.id, step="find", target_note="D4",
+                                   played_note="D4", correct=True,
+                                   created_at=datetime.now(timezone.utc) - timedelta(days=60)))
+    for _ in range(4):
+        db.add(CourseLessonAttempt(user_id=user.id, lesson_id=c.id, step="find", target_note="E4", correct=False))
     result = progress_mistakes(db, user)
-    assert result["weakest_notes"][0]["note"] == "C4"
+    assert result["minimum_attempts"] == 5
+    assert [item["note"] for item in result["weakest_notes"]] == ["D4", "C4"]
+    assert result["weakest_notes"][0]["strength"] == pytest.approx(0.25)
+    assert result["weakest_notes"][0]["accuracy"] == 1
     assert result["confusions"][0] == {"target": "C4", "played": "D4", "count": 3}
 
 
 def test_adaptive_practice_uses_weak_notes_and_mastered_confidence_rounds():
     db, user, c, d = setup_db()
-    for _ in range(3):
+    for _ in range(5):
         db.add(CourseLessonAttempt(user_id=user.id, lesson_id=c.id, step="find", target_note="C4", played_note="D4", correct=False))
+    for _ in range(9):
         db.add(CourseLessonAttempt(user_id=user.id, lesson_id=d.id, step="find", target_note="D4", played_note="D4", correct=True))
     db.add(CourseLessonProgress(user_id=user.id, lesson_id=c.id, status="completed"))
     db.commit()
+    with pytest.raises(HTTPException) as exc:
+        create_adaptive_practice(db, user)
+    assert exc.value.status_code == 422
+    db.add(CourseLessonAttempt(user_id=user.id, lesson_id=d.id, step="find", target_note="D4", played_note="D4", correct=True))
     result = create_adaptive_practice(db, user)
     assert len(result["rounds"]) == 10
     assert [item["target_note"] for item in result["rounds"][:7]] == ["C4"] * 7
@@ -67,8 +83,9 @@ def test_adaptive_rounds_use_section_one_lessons_whose_answers_save():
     db.commit()
     c, d, e = lessons
     db.add(CourseLessonProgress(user_id=user.id, lesson_id=c.id, status="completed"))
-    for _ in range(3):
+    for _ in range(10):
         db.add(CourseLessonAttempt(user_id=user.id, lesson_id=c.id, step="find", target_note="C4", played_note="C4", correct=True))
+    for _ in range(5):
         db.add(CourseLessonAttempt(user_id=user.id, lesson_id=d.id, step="find", target_note="D4", played_note="E4", correct=False))
         # E4 played in a song before its lesson unlocked: no round may point at the locked lesson.
         db.add(CourseLessonAttempt(user_id=user.id, lesson_id=e.id, step="find", target_note="E4", played_note="C4", correct=False))

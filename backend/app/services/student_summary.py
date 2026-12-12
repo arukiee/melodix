@@ -231,3 +231,10 @@ def skill_mastery(db: Session, user_id, now: datetime) -> dict:
             "level": level, "answer_count": count, "last_answered": last_answered, "review_due": review_due,
         }
     return result
+
+
+def weak_notes(skills: dict) -> list[str]:
+    return sorted(
+        (key for key, skill in skills.items() if skill["review_due"] and key not in RHYTHM_SKILLS),
+        key=lambda key: (skills[key]["strength"], key),
+    )

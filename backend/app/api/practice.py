@@ -1,5 +1,6 @@
 import uuid
 import math
+from datetime import datetime, timezone
 from uuid import UUID
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException
@@ -11,7 +12,7 @@ from app.api.deps import get_current_user
 from app.models.user import User
 from app.models.practice_session import PracticeSession
 from app.models.practice_note_result import PracticeNoteResult
-from app.models.course_lesson import CourseLessonAttempt
+from app.services.student_summary import skill_mastery, weak_notes
 from app.api.course import _available, _path_and_lessons, _progress
 from app.services.music_engine.practice_scorer import (
     score_segment,
@@ -60,7 +61,7 @@ class NoteResultIn(BaseModel):
 
 @router.post("/adaptive")
 def create_adaptive_practice(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    """Build ten note rounds from this student's logged course mistakes."""
+    """Build seven review rounds and three confidence rounds from note mastery."""
     # Rounds must name lessons from the same path /course/lessons/{slug}/attempts saves answers to.
     _, lessons = _path_and_lessons(db)
     first_lesson = {}
@@ -75,28 +76,12 @@ def create_adaptive_practice(db: Session = Depends(get_db), current_user: User =
         note: lesson.slug for note, lesson in first_lesson.items()
         if _progress(db, current_user.id, lesson).status != "locked" or _available(db, current_user.id, lessons, lesson)
     }
-    totals: Dict[str, List[int]] = {}
-    for attempt in db.query(CourseLessonAttempt).filter_by(user_id=current_user.id).all():
-        note = attempt.target_note.upper()
-        if note not in lesson_for_note:
-            continue
-        values = totals.setdefault(note, [0, 0])
-        values[0] += 1
-        values[1] += int(attempt.correct)
-    pitch_names = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
-    for result in db.query(PracticeNoteResult).filter_by(user_id=current_user.id).all():
-        if not 0 <= result.expected_pitch <= 127:
-            continue
-        target = f"{pitch_names[result.expected_pitch % 12]}{result.expected_pitch // 12 - 1}"
-        if target not in lesson_for_note:
-            continue
-        values = totals.setdefault(target, [0, 0])
-        values[0] += 1
-        values[1] += int(result.result_type == "correct")
-    weak = sorted((note for note, (count, correct) in totals.items() if count >= 3 and correct / count < 0.8),
-                  key=lambda note: totals[note][1] / totals[note][0])
-    mastered = sorted((note for note, (count, correct) in totals.items() if count >= 3 and correct / count >= 0.8),
-                      key=lambda note: -totals[note][1] / totals[note][0])
+    skills = skill_mastery(db, current_user.id, datetime.now(timezone.utc))
+    weak = [note for note in weak_notes(skills) if note in lesson_for_note]
+    mastered = sorted(
+        (note for note in lesson_for_note if skills.get(note, {}).get("level") == "Mastered"),
+        key=lambda note: (-skills[note]["strength"], note),
+    )
     if not weak or not mastered:
         raise HTTPException(status_code=422, detail="Finish more lessons so we can find notes to practice.")
     rounds = []
