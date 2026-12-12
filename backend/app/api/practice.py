@@ -12,7 +12,7 @@ from app.models.user import User
 from app.models.practice_session import PracticeSession
 from app.models.practice_note_result import PracticeNoteResult
 from app.models.course_lesson import CourseLessonAttempt
-from app.models.curriculum import LearningPath
+from app.api.course import _available, _path_and_lessons, _progress
 from app.services.music_engine.practice_scorer import (
     score_segment,
     build_session_summary,
@@ -61,17 +61,20 @@ class NoteResultIn(BaseModel):
 @router.post("/adaptive")
 def create_adaptive_practice(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     """Build ten note rounds from this student's logged course mistakes."""
-    path = db.query(LearningPath).filter_by(slug="ear-first-piano-foundations", is_published=True).first()
-    if path is None:
-        raise HTTPException(status_code=404, detail="Course not found")
-    lesson_for_note = {}
-    for module in path.modules:
-        for unit in module.units:
-            for lesson in unit.lessons:
-                for exercise in lesson.exercises:
-                    note = ((exercise.content or {}).get("concept") or {}).get("note")
-                    if note:
-                        lesson_for_note[note.upper()] = lesson.slug
+    # Rounds must name lessons from the same path /course/lessons/{slug}/attempts saves answers to.
+    _, lessons = _path_and_lessons(db)
+    first_lesson = {}
+    for lesson in lessons:
+        for exercise in lesson.exercises:
+            concept = (exercise.content or {}).get("concept") or {}
+            note = concept.get("target_note") or concept.get("note")
+            if note:
+                first_lesson.setdefault(note.upper(), lesson)
+    # Same unlock rule as the attempts endpoint, so no round's answer is refused as locked.
+    lesson_for_note = {
+        note: lesson.slug for note, lesson in first_lesson.items()
+        if _progress(db, current_user.id, lesson).status != "locked" or _available(db, current_user.id, lessons, lesson)
+    }
     totals: Dict[str, List[int]] = {}
     for attempt in db.query(CourseLessonAttempt).filter_by(user_id=current_user.id).all():
         note = attempt.target_note.upper()
