@@ -8,6 +8,7 @@ import { Input } from '../components/Input';
 import { Toggle } from '../components/Toggle';
 import { useUser } from '../context/UserContext';
 import styles from './Profile.module.css';
+import { parseServerDate } from '../services/serverTime';
 
 export function Profile() {
   const { profile, updateProfile, updatePreferences, updatePrivacy, saveUserInfo, saveProfile, logout } = useUser();
@@ -196,7 +197,7 @@ export function Profile() {
           </div>
           <div className={styles.infoBlock}>
             <span className={styles.infoLabel}>Joined Date</span>
-            <span className={styles.infoValue}>{new Date(profile.joinedDate).toLocaleDateString()}</span>
+            <span className={styles.infoValue}>{parseServerDate(profile.joinedDate).toLocaleDateString()}</span>
           </div>
           <div className={styles.infoBlock}>
             <span className={styles.infoLabel}>Status</span>

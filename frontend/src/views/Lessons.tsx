@@ -7,6 +7,7 @@ import { Input } from '../components/Input';
 import { lessonsApi } from '../api/lessons';
 import type { Lesson } from '../api/lessons';
 import styles from './Lessons.module.css';
+import { parseServerDate } from '../services/serverTime';
 
 export function Lessons() {
   const navigate = useNavigate();
@@ -133,7 +134,7 @@ export function Lessons() {
                       {lesson.difficulty ? lesson.difficulty.charAt(0) + lesson.difficulty.slice(1).toLowerCase() : 'Beginner'}
                     </span>
                     <span className={styles.date}>
-                      {new Date(lesson.created_at).toLocaleDateString()}
+                      {parseServerDate(lesson.created_at).toLocaleDateString()}
                     </span>
                   </div>
                 </div>

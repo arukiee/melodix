@@ -6,6 +6,7 @@ import { Button } from '../components/Button';
 import { Input } from '../components/Input';
 import { teacherApi, type TeacherAssignment, type SubmissionItem } from '../api/classroom';
 import styles from './Assignments.module.css';
+import { parseServerDate } from '../services/serverTime';
 
 export function Assignments() {
   const navigate = useNavigate();
@@ -262,7 +263,7 @@ export function Assignments() {
                             <span> • Accuracy: <strong style={{ color: '#22c55e' }}>{Math.round(sub.best_accuracy)}%</strong></span>
                           )}
                           {sub.submitted_at && (
-                            <span> • Submitted: {new Date(sub.submitted_at).toLocaleDateString()}</span>
+                            <span> • Submitted: {parseServerDate(sub.submitted_at).toLocaleDateString()}</span>
                           )}
                         </div>
                       </div>

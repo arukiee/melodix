@@ -2,6 +2,7 @@
 
 import { apiClient } from '../api/client';
 import type { StudentStats, SongProgress, PracticeSession } from '../types/progress';
+import { toUtcIso } from './serverTime';
 
 export interface Achievement {
   id: string;
@@ -35,9 +36,6 @@ export function levelProgress(xp: number, level: number): { current: number; nee
   const end = LEVEL_THRESHOLDS[level] ?? Infinity;
   return { current: xp - start, needed: Number.isFinite(end) ? end - start : 0 };
 }
-
-// SQLite returns naive UTC timestamps; mark them UTC so local dates match the backend.
-const toUtcIso = (value: string) => (value && !/(Z|[+-]\d\d:?\d\d)$/.test(value) ? `${value}Z` : value);
 
 /** Minutes behind UTC, as the backend expects for the student's local day. */
 const tzOffsetMinutes = () => new Date().getTimezoneOffset();
