@@ -7,7 +7,7 @@ from app.api.student_progress import _local_date, local_today, streak_from_dates
 from app.core.database import SessionLocal
 from app.factory import create_app
 from app.models.user import User
-from app.models.user_gamification import UserGamification
+from app.models.practice_day import PracticeDay
 
 
 def _student(client):
@@ -42,8 +42,8 @@ def test_counter_resets_on_a_new_local_day():
 
     db = SessionLocal()
     user = db.query(User).filter_by(email=email).one()
-    row = db.query(UserGamification).filter_by(user_id=user.id).one()
-    row.practice_date = local_today(0) - timedelta(days=1)
+    row = db.query(PracticeDay).filter_by(user_id=user.id).one()
+    row.local_date = local_today(0) - timedelta(days=1)
     db.commit()
     db.close()
 

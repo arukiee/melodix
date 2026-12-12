@@ -16,6 +16,3 @@ class UserGamification(Base):
     last_practice_date = Column(Date, nullable=True)
     quest_date = Column(Date, nullable=True)
     quests = Column(ConditionalJSON, nullable=False, default=list)
-    # Daily Goal counter; practice_date is the student's local date the seconds belong to.
-    practice_seconds_today = Column(Integer, nullable=False, default=0, server_default="0")
-    practice_date = Column(Date, nullable=True)

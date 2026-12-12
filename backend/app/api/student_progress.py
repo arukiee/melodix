@@ -19,7 +19,7 @@ from app.models.user import User
 from app.models.song import Song
 from app.models.practice_session import PracticeSession
 from app.models.discovery import SongLearningProgress
-from app.models.user_gamification import UserGamification
+from app.services import practice_time
 from app.schemas.progress import (
     PracticeSessionCreate, PracticeSessionOut,
     SongProgressOut, PhaseProgress, StudentStatsOut, PracticeTimeIn,
@@ -49,11 +49,6 @@ def streak_from_dates(days: set, today: date) -> int:
     return streak
 
 
-def _seconds_today(db: Session, user_id, today: date) -> int:
-    row = db.query(UserGamification).filter_by(user_id=user_id).first()
-    return row.practice_seconds_today if row and row.practice_date == today else 0
-
-
 def _achievements(db: Session, user_id, total_sessions: int, streak: int) -> List[str]:
     best = db.query(
         func.max(PracticeSession.accuracy), func.max(PracticeSession.rhythm_score), func.max(PracticeSession.pitch_score)
@@ -74,15 +69,10 @@ def add_practice_time(
     current_user: User = Depends(get_current_user),
 ):
     today = local_today(payload.tz_offset_minutes)
-    row = db.query(UserGamification).filter_by(user_id=current_user.id).first()
-    if row is None:
-        row = UserGamification(user_id=current_user.id)
-        db.add(row)
-    if row.practice_date != today:
-        row.practice_date, row.practice_seconds_today = today, 0
-    row.practice_seconds_today = (row.practice_seconds_today or 0) + payload.seconds
+    practice_time.add_practice_seconds(db, current_user.id, today, payload.seconds)
     db.commit()
-    return {"practice_minutes_today": row.practice_seconds_today // 60, "practice_date": today.isoformat()}
+    return {"practice_minutes_today": practice_time.seconds_on(db, current_user.id, today) // 60,
+            "practice_date": today.isoformat()}
 
 
 def _get_level(xp: int) -> tuple[int, str]:
@@ -257,9 +247,7 @@ def get_stats(
         PracticeSession.user_id == uid
     ).scalar()
 
-    total_seconds = db.query(func.coalesce(func.sum(PracticeSession.duration_seconds), 0)).filter(
-        PracticeSession.user_id == uid
-    ).scalar()
+    total_seconds = practice_time.total_seconds(db, uid)
 
     created = [row[0] for row in db.query(PracticeSession.created_at).filter(PracticeSession.user_id == uid).all()]
     today = local_today(tz_offset_minutes)
@@ -286,7 +274,7 @@ def get_stats(
         songs_in_progress=songs_in_progress,
         level=level,
         level_title=title,
-        practice_minutes_today=_seconds_today(db, uid, today) // 60,
+        practice_minutes_today=practice_time.seconds_on(db, uid, today) // 60,
         daily_goal_minutes=(current_user.profile.daily_practice_goal if current_user.profile else None) or 30,
         achievements=_achievements(db, uid, total_sessions, streak),
     )

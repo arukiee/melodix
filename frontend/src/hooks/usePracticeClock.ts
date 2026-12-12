@@ -28,6 +28,30 @@ function markPracticeActivity() {
 const isCounting = (now: number) =>
   document.visibilityState === 'visible' && now - lastOwnActivity < IDLE_MS && lastOwnActivity >= lastOtherActivity;
 
+/** MIDI notes don't create page events, so listen to every input; only if MIDI is already allowed, so no prompt appears. */
+function listenToMidi(): () => void {
+  let access: MIDIAccess | null = null;
+  let stopped = false;
+  const attach = () => access?.inputs.forEach(input => input.addEventListener('midimessage', markPracticeActivity));
+  const detach = () => access?.inputs.forEach(input => input.removeEventListener('midimessage', markPracticeActivity));
+  if (navigator.requestMIDIAccess && navigator.permissions) {
+    navigator.permissions.query({ name: 'midi' as PermissionName })
+      .then(status => (status.state === 'granted' && !stopped ? navigator.requestMIDIAccess() : null))
+      .then(result => {
+        if (!result || stopped) return;
+        access = result;
+        attach();
+        access.addEventListener('statechange', attach); // newly plugged-in keyboards
+      })
+      .catch(() => undefined);
+  }
+  return () => {
+    stopped = true;
+    access?.removeEventListener('statechange', attach);
+    detach();
+  };
+}
+
 export function usePracticeClock(active: boolean) {
   useEffect(() => {
     if (!active) return;
@@ -50,7 +74,9 @@ export function usePracticeClock(active: boolean) {
     const interval = window.setInterval(flush, 10_000);
     document.addEventListener('visibilitychange', flush);
     activityEvents.forEach(name => window.addEventListener(name, markPracticeActivity, { passive: true }));
+    const stopMidi = listenToMidi();
     return () => {
+      stopMidi();
       flush();
       window.clearInterval(interval);
       document.removeEventListener('visibilitychange', flush);

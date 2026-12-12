@@ -95,6 +95,7 @@ class LiveNoteDetector {
           this.candidateSince = now;
         } else if (now - this.candidateSince >= 60 && noteName !== this.lastEmittedNote) {
           this.lastEmittedNote = noteName;
+          globalThis.dispatchEvent?.(new Event('melodix:practice-activity')); // a heard note counts as practice
           this.callbacks.forEach(cb => cb(noteName, pitch, clarity));
         }
       } else {
