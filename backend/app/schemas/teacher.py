@@ -30,6 +30,7 @@ class StudentDetailResponse(BaseModel):
     statusColor: str
     totalXp: int
     lessonsCompleted: int
+    lessonsPlaced: int
     streak: int
     practiceMinutesToday: int
     practiceMinutes7d: int

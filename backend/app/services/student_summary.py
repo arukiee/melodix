@@ -169,6 +169,9 @@ def student_summary(db: Session, user_id, tz_offset_minutes: int, now: Optional[
         "total_practice_minutes": practice_time.total_seconds(db, user_id) // 60,
         "completed_lessons": db.query(func.count(CourseLessonProgress.id)).filter(
             CourseLessonProgress.user_id == user_id, CourseLessonProgress.completed_at.isnot(None)).scalar(),
+        "placed_lessons": db.query(func.count(CourseLessonProgress.id)).filter(
+            CourseLessonProgress.user_id == user_id, CourseLessonProgress.placed_at.isnot(None),
+            CourseLessonProgress.completed_at.is_(None)).scalar(),
         "total_xp": xp,
         "level": level,
         "level_title": title,

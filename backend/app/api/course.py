@@ -26,6 +26,7 @@ from app.services.exercise_mastery import note_name_to_midi, pitch_name, skill_k
 from app.core.mastery_config import PASS_SCORE, RUN_WINDOW_HOURS
 
 router = APIRouter(prefix="/course", tags=["course"])
+PLACEMENT_UNIT_LIMIT = 8
 
 
 def _path_and_lessons(db: Session):
@@ -55,8 +56,9 @@ def _available(db: Session, user_id, lessons: list[CurriculumLesson], lesson: Cu
     index = lessons.index(lesson)
     if index == 0:
         return True
-    previous = _progress(db, user_id, lessons[index - 1])
-    return previous.status in {"completed", "placed"} or bool(previous.completed_at) or (previous.best_score or 0) >= PASS_SCORE
+    previous = db.query(CourseLessonProgress).filter_by(user_id=user_id, lesson_id=lessons[index - 1].id).first()
+    return bool(previous and (previous.status == "completed" or previous.completed_at
+                              or (previous.best_score or 0) >= PASS_SCORE))
 
 
 def _lesson_label(lesson):
@@ -73,7 +75,8 @@ def _lesson_path_state(lessons, progress, skills):
     previous_lesson = None
     for lesson in lessons:
         row = progress.get(lesson.id)
-        passed = bool(row and (row.status == "placed" or (row.best_score or 0) >= PASS_SCORE))
+        placed = bool(row and row.placed_at is not None and row.completed_at is None)
+        passed = placed or bool(row and ((row.best_score or 0) >= PASS_SCORE))
         completed = bool(row and (passed or row.status == "completed" or row.completed_at))
         unlocked = completed or previous is None or previous["completed"] or bool(row and row.status == "available")
         current = unlocked and not completed and frontier is None
@@ -89,7 +92,8 @@ def _lesson_path_state(lessons, progress, skills):
             "status": "completed" if completed else "available" if unlocked else "locked",
             "state": "passed" if passed else "completed" if completed else "current" if current else "available" if unlocked else "locked",
             "completed": completed,
-            "stars": row.stars if row else 0,
+            "stars": row.stars if row and not placed else 0,
+            "placed": placed,
             "review_due": passed and opened and skill.get("review_due", False),
             "skill_level": skill.get("level"),
             "locked_by": _lesson_label(previous_lesson) if not unlocked and previous_lesson else None,
@@ -108,6 +112,24 @@ def _continue_target(first, frontier, reviews, new_learner, reviewed_today):
     return {"href": "/library", "label": "Section 1 complete"}
 
 
+def _has_lesson_runs(db, user_id):
+    return db.query(CourseLessonRun.id).filter_by(user_id=user_id).first() is not None
+
+
+def _new_course_learner(db, user_id, progress, skills):
+    return not skills and not any(
+        row.status == "completed" or row.completed_at or row.placed_at or (row.best_score or 0) >= PASS_SCORE
+        for row in progress
+    ) and not any(db.query(model.id).filter_by(user_id=user_id).first() for model in (
+        CourseLessonAttempt, UserExerciseAttempt, CourseAttempt, CourseLessonRun, PracticeSession, PracticeNoteResult,
+    ))
+
+
+def _latest_placement_answer(db, user_id):
+    return db.query(CourseLessonAttempt).filter_by(user_id=user_id, step="placement").order_by(
+        CourseLessonAttempt.created_at.desc(), CourseLessonAttempt.id.desc()).first()
+
+
 @router.get("")
 def get_course(db: Session = Depends(get_db), current_user: User = Depends(get_current_active_student),
                tz_offset_minutes: Optional[int] = None):
@@ -123,10 +145,10 @@ def get_course(db: Session = Depends(get_db), current_user: User = Depends(get_c
     profile = current_user.profile
     offset = resolve_offset(tz_offset_minutes, profile.tz_offset_minutes if profile else None)
     reviewed_today = bool(last_review and local_date(last_review[0], offset) == local_date(now, offset))
-    new_learner = not skills and not any(state["completed"] for state in lesson_states.values()) and not any(
-        db.query(model.id).filter_by(user_id=user_id).first()
-        for model in (CourseLessonAttempt, CourseAttempt, CourseLessonRun, PracticeSession)
-    )
+    new_learner = _new_course_learner(db, user_id, progress.values(), skills)
+    placement_answer = _latest_placement_answer(db, user_id) if path.slug == "section-one-foundations" else None
+    placement_frontier = bool(placement_answer and not _has_lesson_runs(db, user_id)
+                              and not db.query(UserExerciseAttempt.id).filter_by(user_id=user_id).first())
     from app.api.curriculum import LearningPathSchema
     result = LearningPathSchema.model_validate(path).model_dump(mode="json")
     for module in result["modules"]:
@@ -134,7 +156,10 @@ def get_course(db: Session = Depends(get_db), current_user: User = Depends(get_c
             for lesson in unit["lessons"]:
                 lesson.update(lesson_states[lesson["id"]])
             unit["passed_count"] = sum(lesson["state"] == "passed" for lesson in unit["lessons"])
-    result["continue_target"] = _continue_target(lessons[0] if lessons else None, frontier, reviews, new_learner, reviewed_today)
+    result["continue_target"] = _continue_target(
+        lessons[0] if lessons else None, frontier, [] if placement_frontier else reviews, new_learner, reviewed_today,
+    )
+    result["placement_available"] = new_learner and path.slug == "section-one-foundations"
     result["review_list"] = reviews
     result["new_learner"] = new_learner
     return result
@@ -156,12 +181,12 @@ def get_course_lesson(
             pass
     if lesson is None:
         raise HTTPException(status_code=404, detail="Lesson not found")
-    progress = _progress(db, current_user.id, lesson, "available" if lessons[0].id == lesson.id else "locked")
-    if progress.status not in {"completed", "placed"} and _available(db, current_user.id, lessons, lesson):
-        progress.status = "available"
-    db.commit()
-    if progress.status == "locked":
-        raise HTTPException(status_code=403, detail="Lesson is locked")
+    progress = db.query(CourseLessonProgress).filter_by(user_id=current_user.id, lesson_id=lesson.id).first()
+    status = progress.status if progress else "locked"
+    if status == "locked":
+        if not _available(db, current_user.id, lessons, lesson):
+            raise HTTPException(status_code=403, detail="Lesson is locked")
+        status = "available"
     exercise = lesson.exercises[0] if lesson.exercises else None
     content = (exercise.content or {}) if exercise else {}
     concept = content.get("concept") or {}
@@ -169,7 +194,7 @@ def get_course_lesson(
         "id": str(lesson.id), "title": lesson.title, "slug": lesson.slug,
         "lesson_type": lesson.lesson_type,
         "learning_goal": lesson.learning_goal, "display_order": lesson.display_order,
-        "status": progress.status, "target_note": concept.get("note"),
+        "status": status, "target_note": concept.get("note"),
         "teaching_text": content.get("teaching_text", "Listen closely, then find the matching key."),
         "rounds": content.get("rounds", {"hear": 1, "find": 5, "name": 3}),
         "options": content.get("name_options", ["C", "D", "E", "F", "G"]),
@@ -180,7 +205,7 @@ def get_course_lesson(
         "song": ({"id": str(lesson.song.id), "title": lesson.song.title, "bpm": lesson.song.bpm,
                   "time_signature": lesson.song.time_signature, "golden_midi": lesson.song.golden_midi}
                  if lesson.song else None),
-        "stars": progress.stars,
+        "stars": progress.stars if progress else 0,
     }
 
 
@@ -213,7 +238,7 @@ def log_lesson_attempt(
     progress = _progress(db, current_user.id, lesson, "available" if lessons[0].id == lesson.id else "locked")
     if progress.status == "locked" and not _available(db, current_user.id, lessons, lesson):
         raise HTTPException(status_code=403, detail="Lesson is locked")
-    if progress.status not in {"completed", "placed"}:
+    if progress.status != "completed":
         progress.status = "available"
     exercise = next((item for item in lesson.exercises if payload.exercise_id and item.id == payload.exercise_id), None)
     exercise = exercise or (lesson.exercises[0] if lesson.exercises else None)
@@ -234,8 +259,7 @@ def log_lesson_attempt(
             correct = False
         target = "pitch"
     else:
-        tolerance = int(concept.get("tolerance_ms", 100))
-        correct = bool(payload.tap_errors_ms) and all(abs(error) <= tolerance for error in payload.tap_errors_ms)
+        correct = _rhythm_correct(concept, payload.tap_errors_ms)
         target = "rhythm"
     db.add(CourseLessonAttempt(
         user_id=current_user.id, lesson_id=lesson.id, step=payload.step,
@@ -250,6 +274,14 @@ class LessonCompleteIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     score: Optional[int] = Field(default=None, ge=0, le=1000)
     duration_seconds: Optional[int] = Field(default=None, ge=0, le=6 * 3600)
+
+
+def _rhythm_correct(concept, errors):
+    pattern = concept.get("pattern_beats")
+    expected = sum(beat is not None for beat in pattern) if pattern is not None else len(errors)
+    return bool(errors) and len(errors) == expected and all(
+        abs(error) <= int(concept.get("tolerance_ms", 100)) for error in errors
+    )
 
 
 def _utc(value: datetime) -> datetime:
@@ -323,18 +355,19 @@ def complete_course_lesson(
         score = round(sum(attempt.correct for attempt in attempts) / len(attempts) * 1000)
     stars = stars_for_score(score)
     passed = score >= PASS_SCORE
-    was_completed = progress.status in {"completed", "placed"}
+    was_completed = progress.status == "completed"
+    placed_only = progress.placed_at is not None and progress.completed_at is None
     next_lesson = lessons[lessons.index(lesson) + 1] if lessons.index(lesson) + 1 < len(lessons) else None
     next_progress = db.query(CourseLessonProgress).filter_by(user_id=current_user.id, lesson_id=next_lesson.id).first() if next_lesson else None
     newly_unlocked = passed and not was_completed and not (next_progress and next_progress.status != "locked")
     previous_stars = progress.stars
     # "completed" means passed; rows completed before the pass rule keep it, so nothing relocks.
-    if passed and progress.status != "placed":
+    if passed:
         progress.status = "completed"
         progress.completed_at = datetime.now(timezone.utc)
     elif not was_completed:
         progress.status = "available"
-    first_pass = passed and not was_completed
+    first_pass = passed and (not was_completed or placed_only)
     progress.attempts += 1
     progress.best_score = max(progress.best_score or 0, score)
     progress.stars = max(progress.stars, stars)
@@ -438,8 +471,7 @@ def submit_course_attempt(
             expected = str(concept.get("correct_note", ""))
             correct = bool(expected) and (payload.answer_given or "").strip().upper() == expected.upper()
         elif exercise_type == "rhythm_tap":
-            tolerance = int(concept.get("tolerance_ms", 100))
-            correct = bool(payload.tap_errors_ms) and all(abs(error) <= tolerance for error in payload.tap_errors_ms)
+            correct = _rhythm_correct(concept, payload.tap_errors_ms)
         elif exercise_type == "pitch_order":
             expected = sorted(int(value) for value in concept.get("notes", []))
             try:
@@ -590,10 +622,7 @@ def answer_review(payload: ReviewAnswerIn, db: Session = Depends(get_db), curren
     target = round_data["target"]
     played = payload.played_note.strip().upper()
     if target == "rhythm":
-        concept = round_data["payload"]
-        expected = sum(beat is not None for beat in concept["pattern_beats"])
-        correct = expected > 0 and len(payload.tap_errors_ms) == expected and all(
-            abs(error) <= concept.get("tolerance_ms", 100) for error in payload.tap_errors_ms)
+        correct = _rhythm_correct(round_data["payload"], payload.tap_errors_ms)
     else:
         correct = note_name_to_midi(played) == note_name_to_midi(target)
     db.add(CourseLessonAttempt(id=row_id, user_id=current_user.id, lesson_id=UUID(round_data["lesson_id"]),
@@ -608,6 +637,98 @@ def answer_review(payload: ReviewAnswerIn, db: Session = Depends(get_db), curren
             raise
         correct = existing.correct
     return {"correct": correct}
+
+
+@router.post("/placement")
+def start_placement(db: Session = Depends(get_db), current_user: User = Depends(get_current_active_student)):
+    path, lessons = _path_and_lessons(db)
+    user_id = current_user.id
+    if _has_lesson_runs(db, user_id):
+        raise HTTPException(status_code=409, detail="You cannot retake placement after finishing a lesson run.")
+    previous = _latest_placement_answer(db, user_id)
+    progress = db.query(CourseLessonProgress).filter_by(user_id=user_id).all()
+    if path.slug != "section-one-foundations" or (previous is None and not _new_course_learner(db, user_id, progress, {})):
+        raise HTTPException(status_code=409, detail="Placement is available before starting lessons.")
+    by_slug = {lesson.slug: lesson for lesson in lessons}
+    rounds = []
+    for unit in range(1, PLACEMENT_UNIT_LIMIT + 1):
+        lesson = by_slug.get(f"s1-u{unit}-drills")
+        if lesson is None or f"s1-u{unit}-song" not in by_slug:
+            raise HTTPException(status_code=409, detail="This unit is missing placement exercises.")
+        exercise_types = ("rhythm_tap",) if lesson.slug in RHYTHM_SKILLS else ("locate_note", "note_match")
+        for exercise_type in exercise_types:
+            exercise = next((e for e in lesson.exercises if e.exercise_type == exercise_type), None)
+            if exercise is None:
+                raise HTTPException(status_code=409, detail="This unit is missing placement exercises.")
+            concept = (exercise.content or {}).get("concept", {})
+            target = "rhythm" if exercise_type == "rhythm_tap" else pitch_name(concept.get("target_midi"))
+            if target is None:
+                raise HTTPException(status_code=409, detail="This exercise is missing its target note.")
+            rounds.append({"unit": unit, "lesson_id": str(lesson.id), "target": target,
+                           "exercise": {"id": str(exercise.id), "type": exercise_type, "payload": concept}})
+    now = datetime.now(timezone.utc)
+    token = jwt.encode({"sub": str(user_id), "type": "course_placement", "jti": str(uuid4()), "rounds": rounds,
+                        "previous": str(previous.id) if previous else None,
+                        "exp": int((now + timedelta(hours=RUN_WINDOW_HOURS)).timestamp())},
+                       settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+    return {"token": token, "rounds": rounds}
+
+
+@router.post("/placement/answer")
+def answer_placement(payload: ReviewAnswerIn, db: Session = Depends(get_db), current_user: User = Depends(get_current_active_student)):
+    try:
+        plan = jwt.decode(payload.token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+    except JWTError:
+        raise HTTPException(status_code=400, detail="This check expired. Start a new placement check.")
+    user_id = current_user.id
+    if plan.get("sub") != str(user_id) or plan.get("type") != "course_placement" or payload.index >= len(plan["rounds"]):
+        raise HTTPException(status_code=400, detail="Invalid placement question.")
+    # Serialize concurrent answers before comparing the last saved question.
+    if db.get_bind().dialect.name == "sqlite":
+        db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    else:
+        db.query(User.id).filter(User.id == user_id).with_for_update().one()
+    if _has_lesson_runs(db, user_id):
+        raise HTTPException(status_code=409, detail="You cannot retake placement after finishing a lesson run.")
+    if plan["previous"] is None and db.query(UserExerciseAttempt.id).filter_by(user_id=user_id).first():
+        raise HTTPException(status_code=409, detail="Placement is available before starting lessons.")
+    namespace = UUID(plan["jti"])
+    question = plan["rounds"][payload.index]
+    row_id = uuid5(namespace, str(payload.index))
+    last_question = payload.index == len(plan["rounds"]) - 1
+    existing = db.get(CourseLessonAttempt, row_id)
+    if existing:
+        correct = existing.correct
+    else:
+        previous = _latest_placement_answer(db, user_id)
+        expected_previous = str(uuid5(namespace, str(payload.index - 1))) if payload.index else plan["previous"]
+        if (str(previous.id) if previous else None) != expected_previous or (payload.index and not previous.correct):
+            raise HTTPException(status_code=409, detail="Start a new check or finish the previous question first.")
+        target = question["target"]
+        played = payload.played_note.strip().upper()
+        correct = (_rhythm_correct(question["exercise"]["payload"], payload.tap_errors_ms) if target == "rhythm"
+                   else note_name_to_midi(played) == note_name_to_midi(target))
+        now = datetime.now(timezone.utc)
+        db.add(CourseLessonAttempt(id=row_id, user_id=user_id, lesson_id=UUID(question["lesson_id"]),
+                                   step="placement", target_note=target, played_note=played[:8],
+                                   correct=correct, created_at=now))
+        if not correct or last_question:
+            _, lessons = _path_and_lessons(db)
+            placed_count = question["unit"] if correct else question["unit"] - 1
+            placed_slugs = {f"s1-u{unit}-{kind}" for unit in range(1, placed_count + 1) for kind in ("drills", "song")}
+            for row in db.query(CourseLessonProgress).filter_by(user_id=user_id).filter(CourseLessonProgress.placed_at.isnot(None)):
+                row.placed_at = None
+                if row.completed_at is None and row.status == "completed":
+                    row.status = "locked"
+            for lesson in lessons:
+                if lesson.slug in placed_slugs:
+                    row = _progress(db, user_id, lesson)
+                    row.status = "completed"
+                    row.placed_at = now
+    db.commit()
+    start_unit = question["unit"] + int(correct) if not correct or last_question else None
+    return {"correct": correct, "start_unit": start_unit,
+            "href": f"/course/lessons/s1-u{start_unit}-drills" if start_unit is not None else None}
 
 
 @router.get("/mistakes")

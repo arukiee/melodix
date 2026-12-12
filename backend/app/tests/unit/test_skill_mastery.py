@@ -131,11 +131,12 @@ def test_path_read_preserves_legacy_unlocks_and_uses_first_unfinished_lesson(stu
     for slug, status, score, stars in [
         ("s1-u1-drills", "completed", 500, 0),
         ("s1-u1-song", "completed", 700, 1),
-        ("s1-u2-drills", "placed", None, 0),
+        ("s1-u2-drills", "completed", None, 0),
         ("s1-u3-drills", "available", None, 0),
     ]:
         db.add(CourseLessonProgress(user_id=user.id, lesson_id=lessons[slug].id, status=status,
-                                    best_score=score, stars=stars, attempts=int(score is not None)))
+                                    best_score=score, stars=stars, attempts=int(score is not None),
+                                    placed_at=NOW if slug == "s1-u2-drills" else None))
     path = get_course(db, user)
     u1, u2, u3 = path["modules"][0]["units"][:3]
     assert [lesson["state"] for lesson in u1["lessons"]] == ["completed", "passed"]
@@ -168,8 +169,8 @@ def test_path_prioritizes_review_once_per_local_day_and_marks_opened_passes(stud
             lesson = answer(db, user, False, NOW - timedelta(days=21), f"s1-u{unit}-drills", note,
                             "rhythm_tap" if note == "rhythm" else "find")
         if unit in {1, 2}:
-            db.add(CourseLessonProgress(user_id=user.id, lesson_id=lesson.id, status="completed" if unit == 1 else "placed",
-                                        best_score=600 if unit == 1 else None, attempts=int(unit == 1)))
+            db.add(CourseLessonProgress(user_id=user.id, lesson_id=lesson.id, status="completed", best_score=600 if unit == 1 else None,
+                                        attempts=int(unit == 1), placed_at=NOW if unit == 2 else None))
     path = get_course(db, user, -330)
     assert path["continue_target"] == {"href": "/course/review", "label": "Review 3 weak skills"}
     u1, u2, u3, _, u5 = path["modules"][0]["units"][:5]

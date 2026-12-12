@@ -115,13 +115,14 @@ def _student_item(student: User, row: dict) -> StudentSummary:
 
 
 def _next_course_lesson(db: Session, student_id) -> Optional[dict]:
-    """First course lesson the student has not completed, in course order; read-only."""
+    """First course lesson the student has neither completed nor placed out of."""
     try:
         _, lessons = _path_and_lessons(db)
     except HTTPException:
         return None
     done = {lesson_id for (lesson_id,) in db.query(CourseLessonProgress.lesson_id).filter(
-        CourseLessonProgress.user_id == student_id, CourseLessonProgress.completed_at.isnot(None))}
+        CourseLessonProgress.user_id == student_id,
+        or_(CourseLessonProgress.completed_at.isnot(None), CourseLessonProgress.placed_at.isnot(None)))}
     lesson = next((item for item in lessons if item.id not in done), None)
     return {"slug": lesson.slug, "title": lesson.title} if lesson else None
 
@@ -252,6 +253,7 @@ def get_student_detail(
         statusColor=row["statusColor"],
         totalXp=summary["total_xp"],
         lessonsCompleted=summary["completed_lessons"],
+        lessonsPlaced=summary["placed_lessons"],
         streak=summary["streak"],
         practiceMinutesToday=summary["practice_minutes_today"],
         practiceMinutes7d=summary["practice_minutes_7d"],

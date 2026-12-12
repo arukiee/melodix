@@ -34,6 +34,7 @@ export interface CourseLesson {
   stars?: number;
   state: 'locked' | 'available' | 'current' | 'passed' | 'completed';
   review_due: boolean;
+  placed: boolean;
   skill_level: string | null;
   locked_by: string | null;
 }
@@ -71,6 +72,7 @@ export interface CoursePath {
   continue_target: ContinueTarget;
   review_list: RecommendedReview[];
   new_learner: boolean;
+  placement_available: boolean;
 }
 
 export interface InteractiveCourseLesson {
@@ -114,6 +116,17 @@ export interface ProgressMistakes {
 export interface AdaptivePractice {
   title: string;
   rounds: Array<{ step: 'find' | 'name'; target_note: string; lesson_slug: string; options: string[] }>;
+}
+
+export interface PlacementCheck {
+  token: string;
+  rounds: Array<{ unit: number; exercise: { id: string; type: string; payload: Record<string, unknown> } }>;
+}
+
+export interface PlacementAnswer {
+  correct: boolean;
+  start_unit: number | null;
+  href: string | null;
 }
 
 export interface CourseReview {
@@ -182,6 +195,9 @@ export const courseApi = {
       exercise_id: exerciseId, answer_given: answer, input_source: 'on_screen', notes_played: [],
       response_time_ms: responseTimeMs, hints_used: 0, replays_used: 0, tap_errors_ms: tapErrorsMs,
     })).data,
+  startPlacement: async (): Promise<PlacementCheck> => (await apiClient.post('/api/v1/course/placement')).data,
+  answerPlacement: async (token: string, index: number, playedNote: string, tapErrorsMs: number[] = []): Promise<PlacementAnswer> =>
+    (await apiClient.post('/api/v1/course/placement/answer', { token, index, played_note: playedNote, tap_errors_ms: tapErrorsMs })).data,
   startReview: async (): Promise<CourseReview> => (await apiClient.post('/api/v1/course/review')).data,
   answerReview: async (token: string, index: number, playedNote: string, tapErrorsMs: number[] = []): Promise<{ correct: boolean }> =>
     (await apiClient.post('/api/v1/course/review/answer', { token, index, played_note: playedNote, tap_errors_ms: tapErrorsMs })).data,

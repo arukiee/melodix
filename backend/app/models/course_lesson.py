@@ -18,6 +18,7 @@ class CourseLessonProgress(Base):
     stars = Column(Integer, nullable=False, default=0)
     attempts = Column(Integer, nullable=False, default=0)
     completed_at = Column(DateTime(timezone=True), nullable=True)
+    placed_at = Column(DateTime(timezone=True), nullable=True)
     __table_args__ = (UniqueConstraint("user_id", "lesson_id", name="uq_course_lesson_progress_user_lesson"),)
 
 

@@ -75,10 +75,19 @@ Placement records one `course_lesson_attempts` row per answer with step `placeme
 
 The seed input is [section_one_seed.json](backend/app/db/section_one_seed.json); its contract is [section_one_seed.schema.json](backend/app/db/section_one_seed.schema.json). Each unit adds one note or rhythm concept before its drills and song.
 
+## Phase F course flow
+
+- **F1 · Lesson runs.** Passing requires 600 out of 1000. The server scores Section 1 drills from the first answer to each exercise in that run. Earlier completions keep their access.
+- **F2–F3 · Mastery and review.** Mastery combines the latest 20 answers per skill and decays with a 30-day half-life. Progress, adaptive practice, course review and the teacher's weakest-note list use the same review-due rule. The legacy exercise-item exceptions are described above.
+- **F4 · Path and Continue.** The course API supplies the lesson states, review list and Continue target used by Course and Dashboard. A review of three or more due skills takes priority before the first review completion of the learner's local day. Older under-600 completions keep their access and stay outside passed-unit totals.
+- **F5 · Placement.** New learners can take the check or start Unit 1. The check uses existing drills and stops at the first miss or after placing Units 1–8. A rhythm answer needs one tap per sounded note, each within the drill's inclusive tolerance of 100 ms early or late in Section 1. Retaking before a real lesson run replaces the placement when the check finishes. The answers from every check remain in history. Placed drills and songs unlock the path without scores, stars, XP or quest progress. Their answer records count toward accuracy, mastery and streaks. One or two answers on a skill show “Not enough data yet.” A future real run earns its own score, stars and completion.
+
 ## Known issues
 
-- Scoring is server-computed but not tamper-proof: whether each answer is right is still judged from what the browser reports (the note it says was played, rhythm tap timings), and song scores are computed in the browser and only range-checked (0 to 1000).
-- The old CourseLesson screen (only used when Section 1 is not seeded and the ear-first path is the fallback) logs run and review answers with the same `find`/`name` steps, so its runs cannot tell review answers apart. It keeps its old scoring: accuracy over all its answers.
+- Song scores are computed by the client. The server checks the 0–1000 range.
+- Per-answer scoring checks the note or rhythm timing reported by the browser. The server cannot independently verify what was played.
+- The old CourseLesson screen (used when Section 1 is unseeded and the ear-first path is the fallback) logs run and review answers with the same `find`/`name` steps. Its score still uses accuracy over all of its answers.
+- If the backend is unavailable while restoring a login session, the auth provider can sign the learner out. A course request that fails during an active session shows Retry.
 
 ## Checks
 

@@ -24,6 +24,7 @@ interface StudentData {
   statusColor: string;
   totalXp: number;
   lessonsCompleted: number;
+  lessonsPlaced: number;
   streak: number;
   practiceMinutesToday: number;
   practiceMinutes7d: number;
@@ -103,7 +104,7 @@ export function StudentDetail() {
           <div>
             <h1 className={styles.name}>{student.name}</h1>
             <p className={styles.meta}>
-              {student.level} • {student.lessonsCompleted} {student.lessonsCompleted === 1 ? 'lesson' : 'lessons'} completed • Joined {student.joinDate} • Last active {student.lastActive}
+              {student.level} • {student.lessonsCompleted} {student.lessonsCompleted === 1 ? 'lesson' : 'lessons'} completed{student.lessonsPlaced > 0 && ` • Placed out of ${student.lessonsPlaced} ${student.lessonsPlaced === 1 ? 'lesson' : 'lessons'}`} • Joined {student.joinDate} • Last active {student.lastActive}
             </p>
             <span style={{ color: student.statusColor, fontWeight: 600 }}>{student.status}</span>
           </div>
@@ -147,6 +148,7 @@ export function StudentDetail() {
         <div className={styles.statCard}>
           <div className={styles.statHeader}>Lessons Completed</div>
           <div className={styles.statValue}>{student.lessonsCompleted}</div>
+          {student.lessonsPlaced > 0 && <div className={styles.statTrend}>Placed out of {student.lessonsPlaced} {student.lessonsPlaced === 1 ? 'lesson' : 'lessons'}</div>}
           <div className={styles.statTrend}>{student.totalXp} XP total</div>
         </div>
         <div className={styles.statCard}>

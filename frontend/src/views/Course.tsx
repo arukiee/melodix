@@ -32,6 +32,7 @@ export function Course() {
       <header style={{ marginBottom: 24 }}>
         <h1>{course.title}</h1>
         <Link to={course.continue_target.href} onClick={unlockAudio}>{course.continue_target.label}</Link>
+        {course.placement_available && <p><Link to="/course/placement" onClick={unlockAudio}>Already know some notes? Take the check</Link></p>}
       </header>
       {game && <section aria-label="Daily progress" style={{ padding: 16, marginBottom: 24, borderRadius: 12, background: 'var(--bg-card)', border: '1px solid var(--border-color)' }}>
         <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap' }}><span>{game.xp} XP</span><span><Flame size={16} color="#fb923c" /> {game.streak_days} day streak</span></div>
@@ -63,7 +64,7 @@ export function Course() {
                   style={{ display: 'flex', width: '100%', alignItems: 'center', gap: 12, padding: 14, textAlign: 'left', borderRadius: 12, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'inherit' }}>
                   <Icon size={18} aria-hidden="true" />
                   <strong style={{ flex: 1 }}>{lesson.title}</strong>
-                  <span>{stateLabels[lesson.state]}</span>
+                  <span>{lesson.placed ? 'Placed' : stateLabels[lesson.state]}</span>
                   {Boolean(lesson.stars) && <span aria-label={`${lesson.stars} stars`} style={{ color: '#fbbf24' }}>{'★'.repeat(lesson.stars ?? 0)}</span>}
                   {lesson.state === 'completed' && <span>Try for more stars</span>}
                   {lesson.review_due && <span style={{ color: '#fbbf24' }}>Review</span>}
