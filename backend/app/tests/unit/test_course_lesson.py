@@ -9,7 +9,7 @@ from app.api.course import (complete_course_lesson, get_course, get_course_lesso
                             recommended_review, submit_course_attempt, CourseAttemptIn, LessonAttemptIn, LessonCompleteIn)
 from app.core.database import Base
 from app.models.curriculum import CurriculumExercise, CurriculumLesson, CurriculumModule, CurriculumUnit, LearningPath
-from app.models.course_lesson import CourseLessonAttempt, CourseLessonProgress
+from app.models.course_lesson import CourseLessonRun, CourseLessonAttempt, CourseLessonProgress
 from app.models.user_gamification import UserGamification
 from app.models.user_exercise_attempt import UserExerciseAttempt
 from app.models.user import User
@@ -32,7 +32,7 @@ def setup_course():
     return db, user
 
 
-def test_incorrect_answer_does_not_reduce_xp_or_prevent_lesson_completion():
+def test_incorrect_answer_does_not_reduce_xp_and_a_run_under_600_keeps_next_locked():
     db, user = setup_course()
     db.add(UserGamification(user_id=user.id, xp=15, streak_days=1))
     db.commit()
@@ -50,8 +50,16 @@ def test_incorrect_answer_does_not_reduce_xp_or_prevent_lesson_completion():
     assert attempt.step == "find" and attempt.played_note == "D4" and not attempt.correct
     assert db.query(UserGamification).one().xp == 15
 
+    failed = complete_course_lesson("hear-c", LessonCompleteIn(), db, user)
+    assert failed["passed"] is False and failed["score"] == 0 and failed["xp_awarded"] == 0
+    assert db.query(UserGamification).one().xp == 15
+    assert db.query(CourseLessonRun).count() == 1
+    assert [lesson["status"] for lesson in get_course(db, user)["modules"][0]["units"][0]["lessons"]] == ["available", "locked"]
+
+    for _ in range(2):
+        log_lesson_attempt("hear-c", LessonAttemptIn(step="find", played_note="C4"), db, user)
     completion = complete_course_lesson("hear-c", LessonCompleteIn(), db, user)
-    assert completion["xp_awarded"] > 0
+    assert completion["passed"] is True and completion["xp_awarded"] > 0
     assert db.query(UserGamification).one().xp == 15 + completion["xp_awarded"]
     lessons = get_course(db, user)["modules"][0]["units"][0]["lessons"]
     assert [lesson["status"] for lesson in lessons] == ["completed", "available"]
@@ -76,11 +84,11 @@ def test_ear_identify_wrong_answer_is_recorded_and_recommended_as_advisory_revie
     db.close()
 
 
-@pytest.mark.parametrize(("lesson_type", "score", "expected_xp"), [
-    ("drill", None, 10),
-    ("song", 950, 35),
+@pytest.mark.parametrize(("lesson_type", "score", "expected_xp", "passed"), [
+    ("drill", None, 0, False),
+    ("song", 950, 35, True),
 ])
-def test_every_wrong_answer_still_completes_lesson_and_awards_full_xp(lesson_type, score, expected_xp):
+def test_wrong_answers_never_cost_xp_and_only_a_pass_completes(lesson_type, score, expected_xp, passed):
     db, user = setup_course()
     lesson = db.query(CurriculumLesson).filter_by(slug="hear-c").one()
     lesson.lesson_type = lesson_type
@@ -113,7 +121,7 @@ def test_every_wrong_answer_still_completes_lesson_and_awards_full_xp(lesson_typ
     assert "blocked_by_hearts" not in progress_result and "limited" not in progress_result
     progress = db.query(CourseLessonProgress).filter_by(user_id=user.id, lesson_id=lesson.id).one()
     state = db.query(UserGamification).one()
-    assert progress.status == "completed" and progress.completed_at is not None
+    assert (progress.status == "completed") is passed and (progress.completed_at is not None) is passed
     assert progress_result["xp_awarded"] == expected_xp
     assert state.xp == starting_xp + expected_xp
     assert state.streak_days == starting_streak

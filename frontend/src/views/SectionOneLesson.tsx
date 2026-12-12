@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Flame, Star } from 'lucide-react';
-import { courseApi, type InteractiveCourseLesson } from '../api/course';
+import { courseApi, runRefusal, type InteractiveCourseLesson, type LessonCompleteResult } from '../api/course';
 import { ExerciseRenderer, type ExerciseResult } from '../components/ExerciseRenderer';
 import { SongPlayer } from '../components/SongPlayer';
 import type { SongScore } from '../services/songScoring';
@@ -19,12 +19,12 @@ export function SectionOneLesson() {
   const [busy, setBusy] = useState(false);
   const [canSkipExercise, setCanSkipExercise] = useState(false);
   const [feedback, setFeedback] = useState('');
-  const [correctCount, setCorrectCount] = useState(0);
-  const [scoreSum, setScoreSum] = useState(0);
   const [songScore, setSongScore] = useState<SongScore | null>(null);
   const [complete, setComplete] = useState(false);
   const [saving, setSaving] = useState(false);
   const [nextLesson, setNextLesson] = useState<string | null>(null);
+  const [result, setResult] = useState<LessonCompleteResult | null>(null);
+  const [runNotice, setRunNotice] = useState('');
   const exercises = useMemo(() => lesson?.exercises ?? [], [lesson]);
   const exercise = exercises[index];
   usePracticeClock(!!lesson && !complete);
@@ -55,6 +55,7 @@ export function SectionOneLesson() {
   const answerExercise = async (result: ExerciseResult) => {
     if (!lesson || !exercise || busy) return;
     setBusy(true);
+    setRunNotice('');
     try {
       const answer = await courseApi.submitExerciseAttempt(exercise.id,
         result.played_note ?? (result.correct ? 'correct' : 'incorrect'), result.tap_errors_ms ?? [], result.response_time_ms ?? null);
@@ -65,8 +66,6 @@ export function SectionOneLesson() {
         return;
       }
       setCanSkipExercise(false);
-      setCorrectCount(count => count + Number(answer.is_correct));
-      setScoreSum(total => total + result.score_delta);
       setFeedback(answer.is_correct ? 'Correct!' : 'Not quite. Keep learning the pattern.');
       window.setTimeout(() => {
         continueToNextExercise();
@@ -79,18 +78,26 @@ export function SectionOneLesson() {
     }
   };
 
+  const restartRun = (message = '') => {
+    setIndex(0); setRetryKey(value => value + 1); setCanSkipExercise(false);
+    setSongScore(null); setComplete(false); setResult(null); setSaving(false); setFeedback(''); setRunNotice(message);
+    lessonStartedAt.current = performance.now();
+  };
+
   const completeLesson = async () => {
     if (!lesson || saving) return;
     setSaving(true);
     try {
-      const totalScore = songScore?.score ?? Math.round(scoreSum / Math.max(1, exercises.length));
-      const result = await courseApi.completeLesson(lesson.slug, totalScore, Math.round((performance.now() - lessonStartedAt.current) / 1000));
+      // Drill scores are computed by the server from this run's answers; only the song score is sent.
+      const saved = await courseApi.completeLesson(lesson.slug, songScore?.score, Math.round((performance.now() - lessonStartedAt.current) / 1000));
+      setResult(saved);
+      setFeedback(''); setRunNotice('');
       await refreshGame();
-      setFeedback(`Lesson saved · ${result.stars} star${result.stars === 1 ? '' : 's'} · +${result.xp_awarded} XP`);
-      if (nextLesson) window.setTimeout(() => navigate(`/course/lessons/${nextLesson}`), 700);
     } catch (error) {
+      const refusal = runRefusal(error);
+      if (refusal) { restartRun(refusal.message); return; }
       const response = (error as { response?: { data?: { detail?: string } } })?.response;
-      setFeedback(response?.data?.detail || 'Lesson progress could not be saved.');
+      setFeedback(typeof response?.data?.detail === 'string' ? response.data.detail : 'Lesson progress could not be saved.');
       setSaving(false);
     }
   };
@@ -107,6 +114,7 @@ export function SectionOneLesson() {
       </div>
       {gameError && <p role="status">{gameError} <button type="button" onClick={() => void refreshGame()}>Retry</button></p>}
       <h1>{lesson.title}</h1><p>{lesson.learning_goal}</p>
+      {runNotice && <p role="alert" style={{ color: '#fbbf24' }}>{runNotice}</p>}
     </header>
 
     {isSong && lesson.song ? <>
@@ -118,10 +126,19 @@ export function SectionOneLesson() {
       {canSkipExercise && <button type="button" disabled={busy} onClick={continueToNextExercise}>Continue anyway</button>}
     </> : null}
 
-    {complete && <section style={{ marginTop: 24, padding: 20, background: 'var(--bg-card)', borderRadius: 12 }}>
+    {complete && !result && <section style={{ marginTop: 24, padding: 20, background: 'var(--bg-card)', borderRadius: 12 }}>
       <h2>{isSong ? 'Song complete' : 'Drills complete'}</h2>
-      <p><Star size={16} /> Score: {songScore?.score ?? Math.round(scoreSum / Math.max(1, exercises.length))}/1000 · {correctCount} correct drills</p>
+      {isSong ? <p><Star size={16} /> Score: {songScore?.score}/1000</p> : <p>Save to see your score for this run.</p>}
       <button type="button" disabled={saving} onClick={() => void completeLesson()}>{saving ? 'Saving…' : 'Complete lesson'}</button>
+    </section>}
+    {result && <section aria-label="Lesson result" style={{ marginTop: 24, padding: 20, background: 'var(--bg-card)', borderRadius: 12 }}>
+      <h2>{result.passed ? 'Lesson passed' : 'Not passed yet'}</h2>
+      <p><Star size={16} /> Score: {result.score}/1000{result.passed && ` · ${'★'.repeat(result.stars)}`}{result.xp_awarded > 0 && ` · +${result.xp_awarded} XP`}</p>
+      {result.passed
+        ? result.next_unlocked && nextLesson && <><p>Next lesson unlocked.</p><button type="button" onClick={() => navigate(`/course/lessons/${nextLesson}`)}>Next lesson</button>{' '}</>
+        : <p>Score {result.pass_score} to unlock the next lesson.</p>}
+      <button type="button" onClick={() => restartRun()}>Try again</button>{' '}
+      <button type="button" onClick={() => navigate('/course')}>Back to Section 1</button>
     </section>}
     {feedback && <p role="status" aria-live="polite">{feedback}</p>}
   </main>;

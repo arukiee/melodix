@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import List, Literal, Optional
 from uuid import UUID
 
@@ -20,6 +20,7 @@ from app.services.course_learning import baseline_ms_for_item, evaluate_course_a
 from app.services.targeted_practice import generate_targeted_practice
 from app.services.student_summary import resolve_offset, student_summary
 from app.services.exercise_mastery import skill_key_for, accuracy_for
+from app.core.mastery_config import PASS_SCORE, RUN_WINDOW_HOURS
 
 router = APIRouter(prefix="/course", tags=["course"])
 
@@ -197,6 +198,41 @@ class LessonCompleteIn(BaseModel):
     duration_seconds: Optional[int] = Field(default=None, ge=0, le=6 * 3600)
 
 
+def _utc(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def _drill_run_score(db: Session, user_id, lesson: CurriculumLesson) -> int:
+    """Score this run from the first answer to each exercise, or refuse a partial or expired run (409).
+
+    Only lesson-run answers (POST /course/attempts from the lesson screen) may write
+    user_exercise_attempts. Review and placement answers write course_lesson_attempts only,
+    so they can never enter a run score.
+    """
+    now = datetime.now(timezone.utc)
+    last_run = db.query(CourseLessonRun.created_at).filter_by(user_id=user_id, lesson_id=lesson.id).order_by(
+        CourseLessonRun.created_at.desc()).first()
+    run_start = _utc(last_run[0]) if last_run else None
+    since = max(filter(None, [run_start, now - timedelta(hours=RUN_WINDOW_HOURS)]))
+    exercise_ids = [exercise.id for exercise in lesson.exercises]
+    rows = db.query(UserExerciseAttempt).filter(
+        UserExerciseAttempt.user_id == user_id, UserExerciseAttempt.exercise_id.in_(exercise_ids),
+        *([UserExerciseAttempt.attempted_at > run_start] if run_start else []),
+    ).order_by(UserExerciseAttempt.attempted_at).all()
+    first: dict = {}
+    for row in rows:
+        if _utc(row.attempted_at) >= since:
+            first.setdefault(row.exercise_id, row.correct)
+    if not exercise_ids or len(first) < len(exercise_ids):
+        answered_before = {row.exercise_id for row in rows}
+        expired = len(answered_before) == len(exercise_ids) and bool(exercise_ids)
+        raise HTTPException(status_code=409, detail={
+            "code": "run_expired" if expired else "run_incomplete",
+            "message": "This run timed out, start again" if expired else "Answer every exercise first",
+        })
+    return round(sum(bool(value) for value in first.values()) / len(exercise_ids) * 1000)
+
+
 @router.post("/lessons/{lesson_id_or_slug}/complete")
 def complete_course_lesson(
     lesson_id_or_slug: str,
@@ -205,7 +241,7 @@ def complete_course_lesson(
     current_user: User = Depends(get_current_active_student),
 ):
     from uuid import UUID as UUIDType
-    _, lessons = _path_and_lessons(db)
+    path, lessons = _path_and_lessons(db)
     lesson = next((item for item in lessons if item.slug == lesson_id_or_slug), None)
     if lesson is None:
         try:
@@ -218,32 +254,46 @@ def complete_course_lesson(
     if progress.status == "locked" and not _available(db, current_user.id, lessons, lesson):
         raise HTTPException(status_code=403, detail="Lesson is locked")
     state = ensure_gamification(db, current_user.id)
-    attempts = db.query(CourseLessonAttempt).filter_by(user_id=current_user.id, lesson_id=lesson.id).all()
-    if lesson.lesson_type == "song" and payload.score is None:
-        raise HTTPException(status_code=409, detail="Submit the song score before saving lesson progress.")
-    if lesson.lesson_type != "song" and len(attempts) < max(1, len(lesson.exercises)):
-        raise HTTPException(status_code=409, detail="Complete each drill before saving lesson progress.")
-    score = payload.score if payload.score is not None else round(sum(attempt.correct for attempt in attempts) / len(attempts) * 1000) if attempts else 0
+    is_song = lesson.lesson_type == "song" or lesson.song is not None
+    if is_song:
+        if payload.score is None:
+            raise HTTPException(status_code=409, detail="Submit the song score before saving lesson progress.")
+        score = payload.score  # shortcut: song note scoring runs in the browser (SheetMusic is frozen); range checked 0-1000.
+    elif path.slug == "section-one-foundations":
+        score = _drill_run_score(db, current_user.id, lesson)  # any browser score is ignored
+    else:
+        # Fallback ear path (CourseLesson screen): unchanged scoring; its review and run answers share find/name.
+        attempts = db.query(CourseLessonAttempt).filter_by(user_id=current_user.id, lesson_id=lesson.id).all()
+        if len(attempts) < max(1, len(lesson.exercises)):
+            raise HTTPException(status_code=409, detail="Complete each drill before saving lesson progress.")
+        score = round(sum(attempt.correct for attempt in attempts) / len(attempts) * 1000)
     stars = stars_for_score(score)
+    passed = score >= PASS_SCORE
     was_completed = progress.status == "completed"
     previous_stars = progress.stars
-    progress.status = "completed"
+    # "completed" means passed; rows completed before the pass rule keep it, so nothing relocks.
+    if passed:
+        progress.status = "completed"
+        progress.completed_at = datetime.now(timezone.utc)
+    elif not was_completed:
+        progress.status = "available"
+    first_pass = passed and not was_completed
     progress.attempts += 1
     progress.best_score = max(progress.best_score or 0, score)
     progress.stars = max(progress.stars, stars)
-    progress.completed_at = datetime.now(timezone.utc)
     db.add(CourseLessonRun(user_id=current_user.id, lesson_id=lesson.id, score=score, stars=stars,
                            duration_seconds=payload.duration_seconds))
-    is_song = lesson.lesson_type == "song" or lesson.song is not None
-    xp_awarded = (0 if was_completed else (20 if is_song else 10)) + max(0, progress.stars - previous_stars) * 5
+    xp_awarded = (20 if is_song else 10) * first_pass + max(0, progress.stars - previous_stars) * 5
     state.xp += xp_awarded
-    update_quests(state, {"xp": xp_awarded, "song": int(is_song and not was_completed),
-                          "drill": int(not is_song and not was_completed),
-                          "lesson": int(not was_completed), "stars": max(0, progress.stars - previous_stars) if is_song else 0})
+    # Every finished run, failed ones included, counts toward the day's drill or song quest; "lesson" counts first passes.
+    update_quests(state, {"xp": xp_awarded, "song": int(is_song), "drill": int(not is_song),
+                          "lesson": int(first_pass), "stars": max(0, progress.stars - previous_stars) if is_song else 0})
     db.commit()
     next_lesson = lessons[lessons.index(lesson) + 1] if lessons.index(lesson) + 1 < len(lessons) else None
-    return {"status": "completed", "score": score, "stars": progress.stars, "xp_awarded": xp_awarded,
-            "best_score": progress.best_score, "next_lesson_slug": next_lesson.slug if next_lesson else None}
+    return {"status": progress.status, "score": score, "stars": stars, "best_stars": progress.stars,
+            "passed": passed, "pass_score": PASS_SCORE, "xp_awarded": xp_awarded,
+            "best_score": progress.best_score, "next_lesson_slug": next_lesson.slug if next_lesson else None,
+            "next_unlocked": bool(next_lesson) and progress.status == "completed"}
 
 
 @router.get("/gamification")

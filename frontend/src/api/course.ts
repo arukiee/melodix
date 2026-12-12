@@ -103,6 +103,17 @@ export interface AdaptivePractice {
   rounds: Array<{ step: 'find' | 'name'; target_note: string; lesson_slug: string; options: string[] }>;
 }
 
+export interface LessonCompleteResult {
+  score: number; stars: number; passed: boolean; pass_score: number; xp_awarded: number;
+  next_lesson_slug: string | null; next_unlocked: boolean;
+}
+
+/** /complete refuses a partial or expired drill run with 409 and detail {code, message}; other errors send a string. */
+export const runRefusal = (error: unknown): { code: string; message: string } | null => {
+  const detail = (error as { response?: { status?: number; data?: { detail?: unknown } } })?.response?.data?.detail;
+  return detail && typeof detail === 'object' && 'code' in detail ? detail as { code: string; message: string } : null;
+};
+
 export const courseApi = {
   getProgressMistakes: async (): Promise<ProgressMistakes> => (await apiClient.get<ProgressMistakes>('/api/v1/progress/mistakes')).data,
   startAdaptivePractice: async (): Promise<AdaptivePractice> => (await apiClient.post<AdaptivePractice>('/api/v1/practice/adaptive')).data,
@@ -122,7 +133,7 @@ export const courseApi = {
     });
     return response.data;
   },
-  completeLesson: async (lessonId: string, score?: number, durationSeconds?: number): Promise<{ score: number; stars: number; xp_awarded: number; next_lesson_slug: string | null }> => {
+  completeLesson: async (lessonId: string, score?: number, durationSeconds?: number): Promise<LessonCompleteResult> => {
     const response = await apiClient.post(`/api/v1/course/lessons/${lessonId}/complete`, { score, duration_seconds: durationSeconds });
     return response.data;
   },

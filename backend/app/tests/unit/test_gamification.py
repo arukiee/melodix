@@ -37,7 +37,7 @@ def test_gamification_read_leaves_streak_alone_and_seeds_daily_quests():
     db.close()
 
 
-def test_incorrect_answer_does_not_reduce_counter_or_prevent_lesson_completion():
+def test_incorrect_answer_does_not_reduce_xp_and_a_failed_run_awards_none():
     engine = create_engine("sqlite://")
     Base.metadata.create_all(engine)
     db = sessionmaker(bind=engine)()
@@ -56,6 +56,6 @@ def test_incorrect_answer_does_not_reduce_counter_or_prevent_lesson_completion()
     assert db.query(CourseLessonAttempt).one().correct is False
     assert db.query(UserGamification).one().xp == 15
     complete = complete_course_lesson("c-drill", LessonCompleteIn(), db, user)
-    assert complete["xp_awarded"] > 0
-    assert db.query(UserGamification).one().xp > 15
+    assert complete["passed"] is False and complete["xp_awarded"] == 0
+    assert db.query(UserGamification).one().xp == 15
     db.close()

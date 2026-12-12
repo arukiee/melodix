@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, RotateCcw, Volume2 } from 'lucide-react';
-import { courseApi, type InteractiveCourseLesson } from '../api/course';
+import { courseApi, type InteractiveCourseLesson, type LessonCompleteResult } from '../api/course';
 import { FocusKeyboard } from '../components/Studio/FocusKeyboard';
 import { playNote, stopAll } from '../services/lessonAudio';
 import { noteFromName, type PianoNote } from '../services/pianoNotes';
@@ -33,6 +33,7 @@ function InteractiveCourseLesson() {
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [result, setResult] = useState<LessonCompleteResult | null>(null);
   const [nextLessonSlug, setNextLessonSlug] = useState<string | null>(null);
   usePracticeClock(!!lesson && step !== 'summary');
   const timer = useRef<number | undefined>(undefined);
@@ -79,6 +80,8 @@ function InteractiveCourseLesson() {
 
   const restart = () => {
     window.clearTimeout(timer.current);
+    setResult(null);
+    setSaving(false);
     lessonStartedAt.current = performance.now();
     setStep('hear');
     setRound(0);
@@ -180,19 +183,18 @@ function InteractiveCourseLesson() {
     }
   };
 
-  const complete = async (goNext: boolean) => {
+  const complete = async () => {
     if (!lesson || saving) return;
     setSaving(true);
     try {
-      const result = await courseApi.completeLesson(lesson.slug, undefined, Math.round((performance.now() - lessonStartedAt.current) / 1000));
-      const next = result.next_lesson_slug || nextLessonSlug;
-      if (goNext && next) navigate(`/course/lessons/${next}`, { replace: true });
-      else navigate('/course');
-    } catch {
-      setFeedback('Lesson progress could not be saved. Please try again.');
+      setResult(await courseApi.completeLesson(lesson.slug, undefined, Math.round((performance.now() - lessonStartedAt.current) / 1000)));
+    } catch (error) {
+      const detail = (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
+      setFeedback(typeof detail === 'string' ? detail : 'Lesson progress could not be saved. Please try again.');
       setSaving(false);
     }
   };
+  const next = result?.next_lesson_slug || nextLessonSlug;
 
   if (loadError) return <p role="alert" style={{ color: '#ef4444' }}>{loadError}</p>;
   if (!lesson) return <p style={{ color: '#888' }}>Loading lesson...</p>;
@@ -215,10 +217,16 @@ function InteractiveCourseLesson() {
         {step === 'summary' ? <>
           <h2>Lesson summary</h2>
           <p role="status">Accuracy: {correctCount + mistakes ? Math.round(correctCount / (correctCount + mistakes) * 100) : 0}% · Mistakes: {mistakes}</p>
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <button type="button" disabled={saving} onClick={() => void complete(false)}>Complete lesson</button>
-            {nextLessonSlug && <button type="button" disabled={saving} onClick={() => void complete(true)}>Next lesson</button>}
-          </div>
+          {result ? <section aria-label="Lesson result">
+            <h3>{result.passed ? 'Lesson passed' : 'Not passed yet'}</h3>
+            <p>Score: {result.score}/1000{result.passed && ` · ${'★'.repeat(result.stars)}`}{result.xp_awarded > 0 && ` · +${result.xp_awarded} XP`}</p>
+            {!result.passed && <p>Score {result.pass_score} to unlock the next lesson.</p>}
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              {result.next_unlocked && next && <button type="button" onClick={() => navigate(`/course/lessons/${next}`, { replace: true })}>Next lesson</button>}
+              <button type="button" onClick={restart}>Try again</button>
+              <button type="button" onClick={() => navigate('/course')}>Back to course</button>
+            </div>
+          </section> : <button type="button" disabled={saving} onClick={() => void complete()}>{saving ? 'Saving…' : 'Complete lesson'}</button>}
         </> : <>
           <h2>{step === 'hear' ? 'Listen to the note' : step === 'find' ? 'Listen, then find the matching key' : 'Which note did you hear?'}</h2>
           <div style={{ display: 'flex', gap: 10, margin: '18px 0' }}>

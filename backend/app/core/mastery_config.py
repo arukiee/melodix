@@ -24,3 +24,7 @@ XP_PER_ACCURACY_POINT = 1.5
 
 # Phases in learning order
 PHASES = (1, 2, 3)  # 1=melody, 2=chords, 3=two-hands
+
+# Course path (Phase F). A lesson passes at 1 star; a run's drill answers expire after this many hours.
+PASS_SCORE = 600
+RUN_WINDOW_HOURS = 2

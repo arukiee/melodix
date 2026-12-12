@@ -59,9 +59,14 @@ alembic upgrade head
 python3 -m app.db.seed_section_one
 ```
 
-Start the frontend with `cd frontend && npm run dev`. Course lesson progress, stars, XP, streaks, and daily quests are stored by the backend. Incorrect answers never block completion. Each exercise answer is recorded in `user_exercise_attempts` through `POST /api/v1/course/attempts`; `GET /api/v1/course/recommended-review` returns skills below 70% accuracy over their most recent 20 attempts. The Course page links those advisory recommendations to the relevant unit drills. Curriculum exercises and golden MIDI sequences use the existing conditional JSON type (JSONB on PostgreSQL, JSON in the default SQLite setup).
+Start the frontend with `cd frontend && npm run dev`. Course lesson progress, stars, XP, streaks, and daily quests are stored by the backend. A lesson passes at 600/1000 (1 star), and only a pass unlocks the next lesson; a run under 600 is still recorded and counts toward the streak and daily quests. The server scores a drill run from the first answer to each exercise in that run, ignoring any score the browser sends; it refuses the run if an exercise has no answer (`run_incomplete`) or the answers are more than 2 hours old (`run_expired`). Only lesson-run answers write `user_exercise_attempts`; weak-note review answers are saved to `course_lesson_attempts` only, so they never enter a run score but still count for accuracy and the streak. Lessons completed before this rule stay completed. Each exercise answer is recorded in `user_exercise_attempts` through `POST /api/v1/course/attempts`; `GET /api/v1/course/recommended-review` returns skills below 70% accuracy over their most recent 20 attempts. The Course page links those advisory recommendations to the relevant unit drills. Curriculum exercises and golden MIDI sequences use the existing conditional JSON type (JSONB on PostgreSQL, JSON in the default SQLite setup).
 
 The seed input is [section_one_seed.json](backend/app/db/section_one_seed.json); its contract is [section_one_seed.schema.json](backend/app/db/section_one_seed.schema.json). Each unit adds one note or rhythm concept before its drills and song.
+
+## Known issues
+
+- Scoring is server-computed but not tamper-proof: whether each answer is right is still judged from what the browser reports (the note it says was played, rhythm tap timings), and song scores are computed in the browser and only range-checked (0 to 1000).
+- The old CourseLesson screen (only used when Section 1 is not seeded and the ear-first path is the fallback) logs run and review answers with the same `find`/`name` steps, so its runs cannot tell review answers apart. It keeps its old scoring: accuracy over all its answers.
 
 ## Checks
 
