@@ -69,6 +69,7 @@ Use a fresh local student and a teacher who can see that student through an acti
 - The older Ear-First path is still published. When Section 1 is absent, its `CourseLesson` fallback scores all of a lesson's answers and shares `find` and `name` steps between drills and review.
 - A backend outage during initial login restoration can sign the learner out. If the session is already loaded, Course shows Retry. Failed practice-clock posts drop those seconds.
 - Historical activity timestamps use the student's current stored offset to derive local days. DST changes or travel can move past activity across midnight. Historical backfilled practice seconds use UTC buckets.
+- The inspected backend Python 3.12 environment imports NumPy and SoundFile. librosa is declared in `backend/requirements.txt` but is absent from that environment. SciPy, mir_eval, and torch are also absent. The note-recognition project uses its own environment.
 - Retired streak columns remain in the database. The backend baseline has 32 known failures or errors and `npm run test:notes` has one known failure. The latter's assertion counts each oscillator as a separate played note, even though playback emits four harmonics per note.
 
 ### Backend baseline failures

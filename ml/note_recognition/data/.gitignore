@@ -1,0 +1,3 @@
+# Keep captured and generated data local.
+*
+!.gitignore
