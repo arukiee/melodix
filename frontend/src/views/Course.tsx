@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BookOpen, CheckCircle2, Flame, Lock, Play } from 'lucide-react';
-import { courseApi, type CoursePath } from '../api/course';
+import { courseApi, type CoursePath, type RecommendedReview } from '../api/course';
 import { unlockAudio } from '../services/lessonAudio';
 import { useGamification } from '../hooks/useGamification';
 
@@ -11,7 +11,7 @@ export function Course() {
   const [error, setError] = useState<string | null>(null);
   const [adaptiveError, setAdaptiveError] = useState('');
   const [startingAdaptive, setStartingAdaptive] = useState(false);
-  const [reviews, setReviews] = useState<Array<{ skill_key: string; accuracy: number; attempt_count: number; unit_slug: string; unit_title: string }>>([]);
+  const [reviews, setReviews] = useState<RecommendedReview[]>([]);
   const { state: game } = useGamification();
 
   const startAdaptive = async () => {
@@ -50,13 +50,11 @@ export function Course() {
       </section>}
       {reviews.length > 0 && <section aria-label="Recommended Review" style={{ padding: 16, marginBottom: 24, borderRadius: 12, background: 'var(--bg-card)', border: '1px solid var(--border-color)' }}>
         <h2>Recommended Review</h2>
-        {reviews.map(review => {
-          const unit = course.modules.flatMap(module => module.units).find(item => item.slug === review.unit_slug);
-          const drill = unit?.lessons.find(lesson => lesson.slug.endsWith('-drills')) ?? unit?.lessons[0];
-          return <p key={review.skill_key}>{review.skill_key.replaceAll('_', ' ')} · {Math.round(review.accuracy * 100)}% accuracy
-            {drill && <> · <button type="button" onClick={() => navigate(`/course/lessons/${drill.slug}`)}>Review {review.unit_title} drills</button></>}
-          </p>;
-        })}
+        {reviews.map(review => (
+          <p key={review.skill_key}>{review.label} · {Math.round(review.accuracy * 100)}% recent accuracy
+            {review.lesson_slug && <> · <button type="button" onClick={() => navigate(`/course/lessons/${review.lesson_slug}`)}>Review {review.unit_title} drills</button></>}
+          </p>
+        ))}
       </section>}
       {course.modules.map(module => (
         <section key={module.id} style={{ marginBottom: 28 }}>

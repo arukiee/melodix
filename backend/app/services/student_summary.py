@@ -3,20 +3,27 @@
 Offsets follow JS getTimezoneOffset(): minutes of UTC minus local (India is -330).
 """
 
+from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from typing import Iterable, Optional
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.core.mastery_config import STATUS_ACTIVE_MAX_DAYS, STATUS_SLOWING_MAX_DAYS, STRUGGLING_ACCURACY_BELOW
+from app.core.mastery_config import (
+    MASTERY_HALF_LIFE_DAYS, SKILL_ANSWER_WINDOW, SKILL_MASTERED_MIN_ANSWERS,
+    SKILL_MASTERED_STRENGTH, SKILL_MIN_ANSWERS, SKILL_REVIEW_BELOW,
+    STATUS_ACTIVE_MAX_DAYS, STATUS_SLOWING_MAX_DAYS, STRUGGLING_ACCURACY_BELOW,
+)
 from app.models.course_learning import CourseAttempt
 from app.models.course_lesson import CourseLessonAttempt, CourseLessonProgress, CourseLessonRun
+from app.models.curriculum import CurriculumLesson
 from app.models.practice_day import PracticeDay
 from app.models.practice_note_result import PracticeNoteResult
 from app.models.practice_session import PracticeSession
 from app.models.user_gamification import UserGamification
 from app.services import practice_time
+from app.services.exercise_mastery import note_name_to_midi, pitch_name
 
 ACCURACY_WINDOW_DAYS = 30
 MIN_ACCURACY_ANSWERS = 20
@@ -168,3 +175,59 @@ def student_summary(db: Session, user_id, tz_offset_minutes: int, now: Optional[
         "accuracy": result_accuracy,
         "average_response_ms": average_response_ms(db, user_id, now),
     }
+
+
+RHYTHM_SKILLS = {
+    "s1-u3-drills": "Unit 3 rhythm: quarter notes",
+    "s1-u4-drills": "Unit 4 rhythm: half notes",
+    "s1-u8-drills": "Unit 8 rhythm: eighth notes",
+    "s1-u9-drills": "Unit 9 rhythm: rests",
+}
+
+
+def skill_mastery(db: Session, user_id, now: datetime) -> dict:
+    """Compute mastery for observed notes and rhythm drills from their most recent answers."""
+    answers = defaultdict(list)
+    for attempt, lesson_slug in db.query(CourseLessonAttempt, CurriculumLesson.slug).join(
+        CurriculumLesson, CurriculumLesson.id == CourseLessonAttempt.lesson_id
+    ).filter(CourseLessonAttempt.user_id == user_id).order_by(CourseLessonAttempt.id):
+        if attempt.target_note == "rhythm" and attempt.step in {"rhythm_tap", "placement"}:
+            key = lesson_slug if lesson_slug in RHYTHM_SKILLS else None
+        elif attempt.step == "pitch_order":
+            key = None
+        else:
+            key = pitch_name(note_name_to_midi(attempt.target_note))
+        if key:
+            answers[key].append((attempt.created_at, bool(attempt.correct)))
+
+    for row in db.query(PracticeNoteResult).filter_by(user_id=user_id).order_by(PracticeNoteResult.id):
+        key = pitch_name(row.expected_pitch)
+        if key and row.created_at is not None:
+            answers[key].append((row.created_at, row.result_type == "correct"))
+
+    now = now if now.tzinfo else now.replace(tzinfo=timezone.utc)
+    result = {}
+    for key, rows in answers.items():
+        recent = sorted(
+            ((t if t.tzinfo else t.replace(tzinfo=timezone.utc), correct) for t, correct in rows),
+            key=lambda answer: answer[0], reverse=True,
+        )[:SKILL_ANSWER_WINDOW]
+        count = len(recent)
+        last_answered = recent[0][0]
+        days_idle = max(0, (now - last_answered) / timedelta(days=1))
+        accuracy = sum(correct for _, correct in recent) / count
+        strength = accuracy * 0.5 ** (days_idle / MASTERY_HALF_LIFE_DAYS)
+        review_due = count >= SKILL_MIN_ANSWERS and strength < SKILL_REVIEW_BELOW
+        if count < SKILL_MIN_ANSWERS:
+            level = "not enough data"
+        elif review_due:
+            level = "Learning"
+        elif count >= SKILL_MASTERED_MIN_ANSWERS and strength >= SKILL_MASTERED_STRENGTH:
+            level = "Mastered"
+        else:
+            level = "Practising"
+        result[key] = {
+            "label": RHYTHM_SKILLS.get(key, key), "strength": strength, "accuracy": accuracy,
+            "level": level, "answer_count": count, "last_answered": last_answered, "review_due": review_due,
+        }
+    return result

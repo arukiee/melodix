@@ -18,8 +18,8 @@ from app.services.gamification import ensure_gamification, update_quests, stars_
 from app.models.user import User
 from app.services.course_learning import baseline_ms_for_item, evaluate_course_attempt, record_attempt
 from app.services.targeted_practice import generate_targeted_practice
-from app.services.student_summary import resolve_offset, student_summary
-from app.services.exercise_mastery import skill_key_for, accuracy_for
+from app.services.student_summary import resolve_offset, skill_mastery, student_summary
+from app.services.exercise_mastery import note_name_to_midi, pitch_name, skill_key_for
 from app.core.mastery_config import PASS_SCORE, RUN_WINDOW_HOURS
 
 router = APIRouter(prefix="/course", tags=["course"])
@@ -159,8 +159,8 @@ def log_lesson_attempt(
     if payload.step in {"find", "name", "locate_note", "note_match", "create_note"}:
         midi = concept.get("target_midi")
         if midi is None:
-            midi = _note_name_to_midi(target)
-        played_midi = _note_name_to_midi(played)
+            midi = note_name_to_midi(target)
+        played_midi = note_name_to_midi(played)
         correct = played == target.rstrip("0123456789").upper() if payload.step in {"name", "note_match"} and played_midi is None else played_midi == midi
     elif payload.step == "pitch_order":
         expected = sorted(concept.get("notes", []))
@@ -180,16 +180,6 @@ def log_lesson_attempt(
     ))
     db.commit()
     return {"correct": correct, "target_note": target}
-
-
-def _note_name_to_midi(note: str) -> Optional[int]:
-    import re
-    pitch_classes = {"C": 0, "C#": 1, "DB": 1, "D": 2, "D#": 3, "EB": 3, "E": 4,
-                     "F": 5, "F#": 6, "GB": 6, "G": 7, "G#": 8, "AB": 8, "A": 9, "A#": 10, "BB": 10, "B": 11}
-    match = re.fullmatch(r"([A-G](?:#|B)?)(-?\d+)", note.upper())
-    if not match or match.group(1) not in pitch_classes:
-        return None
-    return (int(match.group(2)) + 1) * 12 + pitch_classes[match.group(1)]
 
 
 class LessonCompleteIn(BaseModel):
@@ -454,26 +444,28 @@ def submit_course_attempt(
 
 @router.get("/recommended-review")
 def recommended_review(db: Session = Depends(get_db), current_user: User = Depends(get_current_active_student)):
-    attempts = db.query(UserExerciseAttempt).filter_by(user_id=current_user.id).order_by(
-        UserExerciseAttempt.attempted_at.desc()
-    ).all()
-    by_skill = {}
-    for attempt in attempts:
-        bucket = by_skill.setdefault(attempt.skill_key, [])
-        if len(bucket) < 20:
-            bucket.append(attempt)
+    _, lessons = _path_and_lessons(db)
+    lesson_for_note = {}
+    for lesson in lessons:
+        for exercise in lesson.exercises:
+            concept = (exercise.content or {}).get("concept") or {}
+            target = concept.get("target_note") or concept.get("note") or concept.get("correct_note")
+            note = pitch_name(note_name_to_midi(target)) if isinstance(target, str) else None
+            if note:
+                lesson_for_note.setdefault(note, lesson)
+
     reviews = []
-    for skill_key, recent in by_skill.items():
-        accuracy = accuracy_for(recent)
-        if accuracy >= 0.7:
+    for key, skill in skill_mastery(db, current_user.id, datetime.now(timezone.utc)).items():
+        if not skill["review_due"]:
             continue
-        exercise = db.query(CurriculumExercise).filter_by(id=recent[0].exercise_id).first()
-        lesson = exercise.lesson if exercise else None
-        unit = lesson.unit if lesson else None
-        if unit:
-            reviews.append({"skill_key": skill_key, "accuracy": accuracy, "attempt_count": len(recent),
-                            "unit_slug": unit.slug, "unit_title": unit.title})
-    return sorted(reviews, key=lambda item: item["accuracy"])
+        lesson = next((item for item in lessons if item.slug == key), None) or lesson_for_note.get(key)
+        reviews.append({
+            **skill, "skill_key": key, "attempt_count": skill["answer_count"],
+            "lesson_slug": lesson.slug if lesson else None,
+            "unit_slug": lesson.unit.slug if lesson else None,
+            "unit_title": lesson.unit.title if lesson else None,
+        })
+    return sorted(reviews, key=lambda item: (item["strength"], item["skill_key"]))
 
 
 @router.get("/mistakes")

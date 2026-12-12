@@ -7,13 +7,9 @@ from app.core.database import get_db
 from app.models.course_lesson import CourseLessonAttempt
 from app.models.practice_note_result import PracticeNoteResult
 from app.models.user import User
+from app.services.exercise_mastery import pitch_name
 
 router = APIRouter(prefix="/progress", tags=["progress"])
-PITCH_NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
-
-
-def pitch_name(midi: int | None) -> str | None:
-    return f"{PITCH_NAMES[midi % 12]}{midi // 12 - 1}" if midi is not None and 0 <= midi <= 127 else None
 
 
 @router.get("/mistakes")

@@ -103,6 +103,14 @@ export interface AdaptivePractice {
   rounds: Array<{ step: 'find' | 'name'; target_note: string; lesson_slug: string; options: string[] }>;
 }
 
+export interface RecommendedReview {
+  skill_key: string;
+  label: string;
+  accuracy: number;
+  lesson_slug: string | null;
+  unit_title: string | null;
+}
+
 export interface LessonCompleteResult {
   score: number; stars: number; passed: boolean; pass_score: number; xp_awarded: number;
   next_lesson_slug: string | null; next_unlocked: boolean;
@@ -154,7 +162,7 @@ export const courseApi = {
       exercise_id: exerciseId, answer_given: answer, input_source: 'on_screen', notes_played: [],
       response_time_ms: responseTimeMs, hints_used: 0, replays_used: 0, tap_errors_ms: tapErrorsMs,
     })).data,
-  getRecommendedReview: async (): Promise<Array<{ skill_key: string; accuracy: number; attempt_count: number; unit_slug: string; unit_title: string }>> =>
+  getRecommendedReview: async (): Promise<RecommendedReview[]> =>
     (await apiClient.get('/api/v1/course/recommended-review')).data,
   saveAttemptNoteResults: async (attemptId: string, results: Array<{
     expected_pitch: number;

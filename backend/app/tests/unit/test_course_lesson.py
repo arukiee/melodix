@@ -78,7 +78,12 @@ def test_ear_identify_wrong_answer_is_recorded_and_recommended_as_advisory_revie
     assert result["is_correct"] is False
     row = db.query(UserExerciseAttempt).one()
     assert row.skill_key == "ear_identify:C4_vs_D4" and row.correct is False
+    assert recommended_review(db, user) == []
+    for _ in range(4):
+        submit_course_attempt(CourseAttemptIn(exercise_id=exercise.id, answer_given="D4",
+                                              input_source="on_screen"), db, user)
     review = recommended_review(db, user)
+    assert review[0]["skill_key"] == "C4"
     assert len(review) == 1 and review[0]["unit_slug"] == "middle-c"
     assert review[0]["accuracy"] == 0
     db.close()

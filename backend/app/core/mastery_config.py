@@ -28,3 +28,10 @@ PHASES = (1, 2, 3)  # 1=melody, 2=chords, 3=two-hands
 # Course path (Phase F). A lesson passes at 1 star; a run's drill answers expire after this many hours.
 PASS_SCORE = 600
 RUN_WINDOW_HOURS = 2
+
+MASTERY_HALF_LIFE_DAYS = 30
+SKILL_ANSWER_WINDOW = 20
+SKILL_MIN_ANSWERS = 5
+SKILL_MASTERED_MIN_ANSWERS = 10
+SKILL_REVIEW_BELOW = NEED_REVIEW_ACCURACY_BELOW / 100
+SKILL_MASTERED_STRENGTH = 0.90
