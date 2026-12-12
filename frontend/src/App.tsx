@@ -36,6 +36,7 @@ import { StudentClassDetail } from './views/StudentClassDetail';
 import { Course } from './views/Course';
 import { CourseLesson } from './views/CourseLesson';
 import { MyMistakes } from './views/MyMistakes';
+import { CourseReview } from './views/CourseReview';
 import { AdaptivePractice } from './views/AdaptivePractice';
 import { courseApi } from './api/course';
 
@@ -101,6 +102,7 @@ function AppRoutes() {
         <Route path="/course" element={<ProtectedRoute requiredRole="student"><Layout role="student"><Course /></Layout></ProtectedRoute>} />
         <Route path="/mistakes" element={<ProtectedRoute requiredRole="student"><Layout role="student"><MyMistakes /></Layout></ProtectedRoute>} />
         <Route path="/adaptive-practice" element={<ProtectedRoute requiredRole="student"><Layout role="student"><AdaptivePractice /></Layout></ProtectedRoute>} />
+        <Route path="/course/review" element={<ProtectedRoute requiredRole="student"><Layout role="student"><CourseReview /></Layout></ProtectedRoute>} />
         <Route path="/course/lessons/:lessonSlug" element={<ProtectedRoute requiredRole="student"><Layout role="student"><CourseLesson /></Layout></ProtectedRoute>} />
         <Route path="/practice-session" element={<ProtectedRoute requiredRole="student"><Layout role="student"><CourseLesson practiceSession /></Layout></ProtectedRoute>} />
         <Route path="/progress" element={<ProtectedRoute requiredRole="student"><Layout role="student"><Progress /></Layout></ProtectedRoute>} />

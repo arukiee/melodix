@@ -22,8 +22,8 @@ export function SectionOneLesson() {
   const [songScore, setSongScore] = useState<SongScore | null>(null);
   const [complete, setComplete] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [nextLesson, setNextLesson] = useState<string | null>(null);
   const [result, setResult] = useState<LessonCompleteResult | null>(null);
+  const nextLesson = result?.next_lesson_slug;
   const [runNotice, setRunNotice] = useState('');
   const exercises = useMemo(() => lesson?.exercises ?? [], [lesson]);
   const exercise = exercises[index];
@@ -38,13 +38,10 @@ export function SectionOneLesson() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([courseApi.getLesson(lessonSlug), courseApi.getPath()]).then(([data, path]) => {
+    courseApi.getLesson(lessonSlug).then(data => {
       if (!active) return;
       setLesson(data);
       lessonStartedAt.current = performance.now();
-      const all = path.modules.flatMap(module => module.units.flatMap(unit => unit.lessons));
-      const lessonIndex = all.findIndex(item => item.slug === lessonSlug);
-      setNextLesson(all[lessonIndex + 1]?.slug ?? null);
     }).catch((error: unknown) => {
       const response = (error as { response?: { data?: { detail?: string } } })?.response;
       if (active) setFeedback(response?.data?.detail || 'This lesson could not be loaded.');
@@ -134,8 +131,9 @@ export function SectionOneLesson() {
     {result && <section aria-label="Lesson result" style={{ marginTop: 24, padding: 20, background: 'var(--bg-card)', borderRadius: 12 }}>
       <h2>{result.passed ? 'Lesson passed' : 'Not passed yet'}</h2>
       <p><Star size={16} /> Score: {result.score}/1000{result.passed && ` · ${'★'.repeat(result.stars)}`}{result.xp_awarded > 0 && ` · +${result.xp_awarded} XP`}</p>
+      {result.unlocked_song_label && <p>{result.unlocked_song_label} unlocked</p>}
       {result.passed
-        ? result.next_unlocked && nextLesson && <><p>Next lesson unlocked.</p><button type="button" onClick={() => navigate(`/course/lessons/${nextLesson}`)}>Next lesson</button>{' '}</>
+        ? result.next_unlocked && nextLesson && <>{!result.unlocked_song_label && <p>Next lesson unlocked.</p>}<button type="button" onClick={() => navigate(`/course/lessons/${nextLesson}`)}>Next lesson</button>{' '}</>
         : <p>Score {result.pass_score} to unlock the next lesson.</p>}
       <button type="button" onClick={() => restartRun()}>Try again</button>{' '}
       <button type="button" onClick={() => navigate('/course')}>Back to Section 1</button>

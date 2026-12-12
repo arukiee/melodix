@@ -32,6 +32,10 @@ export interface CourseLesson {
   display_order: number;
   status?: 'locked' | 'available' | 'completed';
   stars?: number;
+  state: 'locked' | 'available' | 'current' | 'passed' | 'completed';
+  review_due: boolean;
+  skill_level: string | null;
+  locked_by: string | null;
 }
 
 export interface CourseUnit {
@@ -40,6 +44,7 @@ export interface CourseUnit {
   slug: string;
   display_order: number;
   lessons: CourseLesson[];
+  passed_count: number;
 }
 
 export interface CourseModule {
@@ -52,12 +57,20 @@ export interface CourseModule {
   units: CourseUnit[];
 }
 
+export interface ContinueTarget {
+  href: string;
+  label: string;
+}
+
 export interface CoursePath {
   id: string;
   title: string;
   slug: string;
   description?: string;
   modules: CourseModule[];
+  continue_target: ContinueTarget;
+  review_list: RecommendedReview[];
+  new_learner: boolean;
 }
 
 export interface InteractiveCourseLesson {
@@ -103,9 +116,16 @@ export interface AdaptivePractice {
   rounds: Array<{ step: 'find' | 'name'; target_note: string; lesson_slug: string; options: string[] }>;
 }
 
+export interface CourseReview {
+  token: string | null;
+  rounds: Array<{ target: string; type: 'find' | 'name' | 'rhythm_tap'; label: string; payload?: Record<string, unknown> }>;
+}
+
 export interface RecommendedReview {
   skill_key: string;
   label: string;
+  level: string;
+  answer_count: number;
   accuracy: number;
   lesson_slug: string | null;
   unit_title: string | null;
@@ -113,7 +133,7 @@ export interface RecommendedReview {
 
 export interface LessonCompleteResult {
   score: number; stars: number; passed: boolean; pass_score: number; xp_awarded: number;
-  next_lesson_slug: string | null; next_unlocked: boolean;
+  next_lesson_slug: string | null; next_unlocked: boolean; unlocked_song_label: string | null;
 }
 
 /** /complete refuses a partial or expired drill run with 409 and detail {code, message}; other errors send a string. */
@@ -127,7 +147,7 @@ export const courseApi = {
   startAdaptivePractice: async (): Promise<AdaptivePractice> => (await apiClient.post<AdaptivePractice>('/api/v1/practice/adaptive')).data,
   getGamification: async (): Promise<GamificationState> => (await apiClient.get<GamificationState>('/api/v1/course/gamification', { params: { tz_offset_minutes: new Date().getTimezoneOffset() } })).data,
   getPath: async (): Promise<CoursePath> => {
-    const response = await apiClient.get<CoursePath>('/api/v1/course');
+    const response = await apiClient.get<CoursePath>('/api/v1/course', { params: { tz_offset_minutes: new Date().getTimezoneOffset() } });
     return response.data;
   },
   getLesson: async (lessonId: string): Promise<InteractiveCourseLesson> => {
@@ -162,8 +182,9 @@ export const courseApi = {
       exercise_id: exerciseId, answer_given: answer, input_source: 'on_screen', notes_played: [],
       response_time_ms: responseTimeMs, hints_used: 0, replays_used: 0, tap_errors_ms: tapErrorsMs,
     })).data,
-  getRecommendedReview: async (): Promise<RecommendedReview[]> =>
-    (await apiClient.get('/api/v1/course/recommended-review')).data,
+  startReview: async (): Promise<CourseReview> => (await apiClient.post('/api/v1/course/review')).data,
+  answerReview: async (token: string, index: number, playedNote: string, tapErrorsMs: number[] = []): Promise<{ correct: boolean }> =>
+    (await apiClient.post('/api/v1/course/review/answer', { token, index, played_note: playedNote, tap_errors_ms: tapErrorsMs })).data,
   saveAttemptNoteResults: async (attemptId: string, results: Array<{
     expected_pitch: number;
     played_pitch: number | null;

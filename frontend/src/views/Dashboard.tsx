@@ -5,6 +5,7 @@ import { Button } from '../components/Button';
 import { motion } from 'framer-motion';
 import { useUser } from '../context/UserContext';
 import { apiClient } from '../api/client';
+import { courseApi, type ContinueTarget } from '../api/course';
 import { xpService } from '../services/xpService';
 import { studentClassroomApi, type StudentAssignment } from '../api/classroom';
 import type { StudentStats } from '../types/progress';
@@ -31,20 +32,16 @@ export function Dashboard() {
   const [stats, setStats] = useState<StudentStats | null>(null);
   const [statsError, setStatsError] = useState(false);
   const [assignments, setAssignments] = useState<StudentAssignment[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     const fetchCurriculum = async () => {
-      setIsLoading(true);
       try {
         const { data } = await apiClient.get('/lessons', { params: { page_size: 20 } });
         setCurriculum(data.items || []);
       } catch (err) {
         console.error('Failed to fetch curriculum lessons:', err);
         setLoadError('Dashboard data could not be loaded. Please try again.');
-      } finally {
-        setIsLoading(false);
       }
     };
     fetchCurriculum();
@@ -52,7 +49,13 @@ export function Dashboard() {
     studentClassroomApi.getAssignments().then(setAssignments).catch(() => {});
   }, []);
 
-  const activeLesson = curriculum.length > 0 ? curriculum[0] : null;
+  const [upNext, setUpNext] = useState<ContinueTarget | null>(null);
+  const [nextError, setNextError] = useState(false);
+  const loadNext = () => {
+    setNextError(false);
+    courseApi.getPath().then(path => setUpNext(path.continue_target)).catch(() => setNextError(true));
+  };
+  useEffect(loadNext, []);
 
   return (
     <motion.div 
@@ -69,53 +72,14 @@ export function Dashboard() {
       <div className={styles.grid}>
         <div className={styles.continueSection}>
           <div className={styles.card} style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-            <h2 className={styles.cardTitle}>Up Next in Curriculum</h2>
-            {loadError ? (
-              <p style={{ color: '#ef4444' }}>{loadError}</p>
-            ) : isLoading ? (
-              <div style={{ textAlign: 'center', padding: '48px 0' }}>
-                <Loader2 size={36} className="spin" color="var(--accent-primary)" />
-              </div>
-            ) : activeLesson ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', flex: 1, padding: '16px 0' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                  <div>
-                    <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--accent-primary)', textTransform: 'uppercase' }}>
-                      Lesson #{activeLesson.display_order} • {activeLesson.category}
-                    </span>
-                    <h3 style={{ fontSize: '22px', marginTop: '4px', fontWeight: 600 }}>{activeLesson.title}</h3>
-                  </div>
-                  <span className={styles.badge} style={{ padding: '4px 10px', borderRadius: '12px', background: 'rgba(59, 130, 246, 0.1)', color: 'var(--accent-primary)', fontSize: '12px', fontWeight: 600 }}>
-                    {activeLesson.difficulty}
-                  </span>
-                </div>
-
-                <div style={{ display: 'flex', gap: '16px', fontSize: '13px', color: 'var(--text-muted)' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <Clock size={16} />
-                    <span>{activeLesson.estimated_duration} mins</span>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <Target size={16} />
-                    <span>{activeLesson.objectives?.length ?? 0} Objectives</span>
-                  </div>
-                </div>
-
-                <div style={{ marginTop: 'auto', paddingTop: '16px' }}>
-                  <Button 
-                    variant="primary" 
-                    onClick={() => navigate('/learn')}
-                    style={{ width: '100%', display: 'flex', justifyContent: 'center', gap: '8px' }}
-                  >
-                    <PlayCircle size={18} /> Start Piano Journey
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <div style={{ textAlign: 'center', padding: '32px 0', color: 'var(--text-secondary)' }}>
-                <BookOpen size={48} color="var(--text-muted)" style={{ margin: '0 auto 16px' }} />
-              </div>
-            )}
+            <h2 className={styles.cardTitle}>Up Next</h2>
+            {nextError ? (
+              <><p role="alert">Your course could not be loaded</p><Button onClick={loadNext}>Retry</Button></>
+            ) : upNext ? (
+              <Button variant="primary" onClick={() => navigate(upNext.href)}>
+                <PlayCircle size={18} /> {upNext.label}
+              </Button>
+            ) : <Loader2 size={36} className="spin" aria-label="Loading course" />}
           </div>
         </div>
 

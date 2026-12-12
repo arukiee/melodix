@@ -112,3 +112,105 @@ def test_rhythm_placement_and_course_answers_map_once_to_each_drill(student, mon
     assert [(row["skill_key"], row["lesson_slug"], row["label"]) for row in reviews] == [
         ("s1-u9-drills", "s1-u9-drills", labels["s1-u9-drills"]),
     ]
+
+
+def test_path_read_preserves_legacy_unlocks_and_uses_first_unfinished_lesson(student):
+    from app.api.course import get_course, get_course_lesson
+    from app.models.course_lesson import CourseLessonProgress
+
+    db, user = student
+    path = get_course(db, user)
+    assert path["new_learner"] and not path["review_list"]
+    assert path["continue_target"] == {"href": "/course/lessons/s1-u1-drills", "label": "Continue: Unit 1 drills"}
+    assert db.query(CourseLessonProgress).count() == 0
+    unit = path["modules"][0]["units"][0]
+    assert [lesson["state"] for lesson in unit["lessons"]] == ["current", "locked"]
+    assert unit["lessons"][1]["locked_by"] == "Unit 1 drills"
+
+    lessons = {l.slug: l for l in db.query(CurriculumLesson)}
+    for slug, status, score, stars in [
+        ("s1-u1-drills", "completed", 500, 0),
+        ("s1-u1-song", "completed", 700, 1),
+        ("s1-u2-drills", "placed", None, 0),
+        ("s1-u3-drills", "available", None, 0),
+    ]:
+        db.add(CourseLessonProgress(user_id=user.id, lesson_id=lessons[slug].id, status=status,
+                                    best_score=score, stars=stars, attempts=int(score is not None)))
+    path = get_course(db, user)
+    u1, u2, u3 = path["modules"][0]["units"][:3]
+    assert [lesson["state"] for lesson in u1["lessons"]] == ["completed", "passed"]
+    assert u1["passed_count"] == u2["passed_count"] == 1
+    assert u1["lessons"][1]["stars"] == 1
+    assert [lesson["state"] for lesson in u2["lessons"]] == ["passed", "current"]
+    assert [lesson["state"] for lesson in u3["lessons"]] == ["available", "locked"]
+    assert path["continue_target"]["href"] == "/course/lessons/s1-u2-song"
+    assert get_course_lesson("s1-u2-song", db, user)["status"] == "available"
+    assert get_course_lesson("s1-u3-drills", db, user)["status"] == "available"
+
+
+def test_path_prioritizes_review_once_per_local_day_and_marks_opened_passes(student, monkeypatch):
+    from fastapi import HTTPException
+    from app.api.course import ReviewAnswerIn, answer_review, get_course, start_review
+    from app.models.course_lesson import CourseLessonProgress
+
+    class Clock(datetime):
+        instant = NOW
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.instant.astimezone(tz) if tz else cls.instant.replace(tzinfo=None)
+
+    monkeypatch.setattr("app.api.course.datetime", Clock)
+    monkeypatch.setattr("jose.jwt.datetime", Clock)
+    db, user = student
+    for unit, note, minimum in [(1, "C4", 8), (2, "D4", 8), (3, "rhythm", 8), (5, "E4", 4)]:
+        for _ in range(minimum):
+            lesson = answer(db, user, False, NOW - timedelta(days=21), f"s1-u{unit}-drills", note,
+                            "rhythm_tap" if note == "rhythm" else "find")
+        if unit in {1, 2}:
+            db.add(CourseLessonProgress(user_id=user.id, lesson_id=lesson.id, status="completed" if unit == 1 else "placed",
+                                        best_score=600 if unit == 1 else None, attempts=int(unit == 1)))
+    path = get_course(db, user, -330)
+    assert path["continue_target"] == {"href": "/course/review", "label": "Review 3 weak skills"}
+    u1, u2, u3, _, u5 = path["modules"][0]["units"][:5]
+    assert u1["lessons"][0]["review_due"] and not u1["lessons"][1]["review_due"]
+    assert not u2["lessons"][0]["review_due"] and not u3["lessons"][0]["review_due"]
+    assert u5["lessons"][0]["skill_level"] == "not enough data"
+
+    plan = start_review(db, user)
+    with pytest.raises(HTTPException) as skipped:
+        answer_review(ReviewAnswerIn(token=plan["token"], index=1), db, user)
+    assert skipped.value.status_code == 409
+    for index, round_data in enumerate(plan["rounds"]):
+        is_rhythm = round_data["target"] == "rhythm"
+        errors = [0 for beat in round_data.get("payload", {}).get("pattern_beats", []) if beat is not None]
+        payload = ReviewAnswerIn(token=plan["token"], index=index,
+                                 played_note="out of time" if is_rhythm else round_data["target"], tap_errors_ms=errors)
+        assert answer_review(payload, db, user)["correct"]
+        assert answer_review(payload, db, user)["correct"]
+        if index < len(plan["rounds"]) - 1:
+            assert get_course(db, user, -330)["continue_target"]["href"] == "/course/review"
+    assert db.query(CourseLessonAttempt).filter_by(step="review_complete").count() == 1
+    assert db.query(CourseLessonAttempt).count() == 28 + len(plan["rounds"])
+    assert db.query(UserExerciseAttempt).count() == 0
+    Clock.instant = NOW + timedelta(hours=1)
+    result = get_course(db, user, -330)
+    assert result["continue_target"]["href"] == "/course/lessons/s1-u1-song"
+    assert len(result["review_list"]) == 3
+    Clock.instant = NOW + timedelta(hours=19)
+    assert get_course(db, user, -330)["continue_target"]["href"] == "/course/review"
+
+
+def test_finished_path_reviews_or_links_to_songs(student):
+    from app.api.course import get_course
+    from app.models.course_lesson import CourseLessonProgress
+
+    db, user = student
+    for lesson in db.query(CurriculumLesson):
+        db.add(CourseLessonProgress(user_id=user.id, lesson_id=lesson.id, status="completed", best_score=600))
+    result = get_course(db, user)
+    assert result["continue_target"] == {"href": "/library", "label": "Section 1 complete"}
+    assert all(node["state"] == "passed" for unit in result["modules"][0]["units"] for node in unit["lessons"])
+    for _ in range(5):
+        answer(db, user, False)
+    assert get_course(db, user)["continue_target"] == {"href": "/course/review", "label": "Review 1 weak skill"}

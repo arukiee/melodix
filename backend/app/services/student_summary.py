@@ -191,7 +191,7 @@ def skill_mastery(db: Session, user_id, now: datetime) -> dict:
     for attempt, lesson_slug in db.query(CourseLessonAttempt, CurriculumLesson.slug).join(
         CurriculumLesson, CurriculumLesson.id == CourseLessonAttempt.lesson_id
     ).filter(CourseLessonAttempt.user_id == user_id).order_by(CourseLessonAttempt.id):
-        if attempt.target_note == "rhythm" and attempt.step in {"rhythm_tap", "placement"}:
+        if attempt.target_note == "rhythm" and attempt.step in {"rhythm_tap", "placement", "review", "review_complete"}:
             key = lesson_slug if lesson_slug in RHYTHM_SKILLS else None
         elif attempt.step == "pitch_order":
             key = None

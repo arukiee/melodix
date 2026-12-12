@@ -1,3 +1,5 @@
+import { CheckCircle2, Circle, Lock, Play, Star } from 'lucide-react';
+import { coursePathIcon } from '../src/services/coursePathIcon.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { lessonXp } from '../src/services/gamification.js';
@@ -22,4 +24,10 @@ test('a missed song note lowers both accuracies', () => {
 test('lesson XP is awarded independent of answer accuracy', () => {
   assert.equal(lessonXp(false, 2), 20);
   assert.equal(lessonXp(true, 3), 35);
+});
+
+test('course lesson states map to distinct icons', () => {
+  assert.deepEqual(coursePathIcon, {
+    locked: Lock, available: Circle, current: Play, passed: CheckCircle2, completed: Star,
+  });
 });
