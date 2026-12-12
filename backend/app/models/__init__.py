@@ -12,7 +12,7 @@ from app.models.student_progress import StudentLearningState
 from app.models.practice_session import PracticeSession
 from app.models.practice_note_result import PracticeNoteResult
 from app.models.course_learning import CourseAttempt, CourseLearnerItem, CourseConfusionPair
-from app.models.course_lesson import CourseLessonAttempt, CourseLessonProgress
+from app.models.course_lesson import CourseLessonAttempt, CourseLessonProgress, CourseLessonRun
 from app.models.user_gamification import UserGamification
 from app.models.practice_day import PracticeDay
 from app.models.user_exercise_attempt import UserExerciseAttempt

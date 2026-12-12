@@ -16,6 +16,7 @@ export interface ExerciseResult {
   played_note?: string;
   tap_errors_ms?: number[];
   retryable?: boolean;
+  response_time_ms?: number | null;
 }
 
 export function ExerciseRenderer({ exercise, onComplete }: { exercise: Exercise; onComplete: (result: ExerciseResult) => void }) {
@@ -33,6 +34,9 @@ export function ExerciseRenderer({ exercise, onComplete }: { exercise: Exercise;
   const [wrong, setWrong] = useState(false);
   const finishTimer = useRef<number | null>(null);
   const pitchSynth = useRef<Tone.Synth | null>(null);
+  // Response time runs from when the exercise appeared, or from the last time its sound was played.
+  const promptAt = useRef(performance.now());
+  const elapsedMs = () => Math.round(performance.now() - promptAt.current);
   const notesToOrder = useMemo(() => Array.isArray(payload.notes) ? payload.notes.map(Number) : [], [payload.notes]);
   const pattern = Array.isArray(payload.pattern_beats) ? payload.pattern_beats as Array<number | null> : [];
   const bpm = Number(payload.bpm ?? 100);
@@ -51,7 +55,8 @@ export function ExerciseRenderer({ exercise, onComplete }: { exercise: Exercise;
   const finish = (result: ExerciseResult) => {
     if (completed) return;
     setCompleted(true);
-    onComplete(result);
+    // Rhythm taps are timed per beat in tap_errors_ms, so they have no single response time.
+    onComplete(result.tap_errors_ms ? result : { ...result, response_time_ms: elapsedMs() });
   };
   const earNote = String(payload.correct_note ?? 'C4');
   const earOptions = Array.isArray(payload.options) ? payload.options.map(String) : [];
@@ -59,6 +64,7 @@ export function ExerciseRenderer({ exercise, onComplete }: { exercise: Exercise;
     await Tone.start();
     pitchSynth.current ??= new Tone.Synth().toDestination();
     pitchSynth.current.triggerAttackRelease(earNote, '4n');
+    promptAt.current = performance.now();
   };
   useEffect(() => {
     if (exercise.type === 'ear_identify') void playEarNote();
@@ -79,7 +85,7 @@ export function ExerciseRenderer({ exercise, onComplete }: { exercise: Exercise;
       {earOptions.map(note => <button key={note} type="button" disabled={completed}
         onClick={() => {
           const correct = note.toUpperCase() === earNote.toUpperCase();
-          onComplete({ correct, score_delta: correct ? 1000 : 0, played_note: note, retryable: !correct });
+          onComplete({ correct, score_delta: correct ? 1000 : 0, played_note: note, retryable: !correct, response_time_ms: elapsedMs() });
           if (correct) setCompleted(true);
           else setWrong(true);
         }}>{note.replace(/\d+$/, '')}</button>)}
@@ -125,6 +131,7 @@ export function ExerciseRenderer({ exercise, onComplete }: { exercise: Exercise;
     await Tone.start();
     pitchSynth.current ??= new Tone.Synth().toDestination();
     const start = Tone.now() + 0.1;
+    promptAt.current = performance.now();
     [...notesToOrder].reverse().forEach((midi, index) => pitchSynth.current?.triggerAttackRelease(noteFromMidi(midi).name, '8n', start + index * 0.55));
   };
 

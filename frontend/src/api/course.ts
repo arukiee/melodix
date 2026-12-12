@@ -115,15 +115,15 @@ export const courseApi = {
     const response = await apiClient.get<InteractiveCourseLesson>(`/api/v1/course/lessons/${lessonId}`);
     return response.data;
   },
-  logLessonAttempt: async (lessonId: string, step: 'find' | 'name' | 'locate_note' | 'note_match' | 'rhythm_tap' | 'pitch_order' | 'create_note', playedNote: PianoNote | string, exerciseId?: string, tapErrorsMs: number[] = []): Promise<{ correct: boolean; target_note: string }> => {
+  logLessonAttempt: async (lessonId: string, step: 'find' | 'name' | 'locate_note' | 'note_match' | 'rhythm_tap' | 'pitch_order' | 'create_note', playedNote: PianoNote | string, exerciseId?: string, tapErrorsMs: number[] = [], responseTimeMs: number | null = null): Promise<{ correct: boolean; target_note: string }> => {
     const response = await apiClient.post(`/api/v1/course/lessons/${lessonId}/attempts`, {
       step, played_note: typeof playedNote === 'string' ? playedNote : playedNote.name,
-      exercise_id: exerciseId, tap_errors_ms: tapErrorsMs,
+      exercise_id: exerciseId, tap_errors_ms: tapErrorsMs, response_time_ms: responseTimeMs,
     });
     return response.data;
   },
-  completeLesson: async (lessonId: string, score?: number): Promise<{ score: number; stars: number; xp_awarded: number; next_lesson_slug: string | null }> => {
-    const response = await apiClient.post(`/api/v1/course/lessons/${lessonId}/complete`, { score });
+  completeLesson: async (lessonId: string, score?: number, durationSeconds?: number): Promise<{ score: number; stars: number; xp_awarded: number; next_lesson_slug: string | null }> => {
+    const response = await apiClient.post(`/api/v1/course/lessons/${lessonId}/complete`, { score, duration_seconds: durationSeconds });
     return response.data;
   },
   submitAttempt: async (payload: {
@@ -138,10 +138,10 @@ export const courseApi = {
     const response = await apiClient.post('/api/v1/course/attempts', payload);
     return response.data;
   },
-  submitExerciseAttempt: async (exerciseId: string, answer: string, tapErrorsMs: number[] = []): Promise<{ is_correct: boolean; skill_key: string }> =>
+  submitExerciseAttempt: async (exerciseId: string, answer: string, tapErrorsMs: number[] = [], responseTimeMs: number | null = null): Promise<{ is_correct: boolean; skill_key: string }> =>
     (await apiClient.post('/api/v1/course/attempts', {
       exercise_id: exerciseId, answer_given: answer, input_source: 'on_screen', notes_played: [],
-      response_time_ms: 0, hints_used: 0, replays_used: 0, tap_errors_ms: tapErrorsMs,
+      response_time_ms: responseTimeMs, hints_used: 0, replays_used: 0, tap_errors_ms: tapErrorsMs,
     })).data,
   getRecommendedReview: async (): Promise<Array<{ skill_key: string; accuracy: number; attempt_count: number; unit_slug: string; unit_title: string }>> =>
     (await apiClient.get('/api/v1/course/recommended-review')).data,

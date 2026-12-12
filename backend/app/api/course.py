@@ -12,7 +12,7 @@ from app.core.database import get_db
 from app.models.course_learning import CourseAttempt, CourseConfusionPair, CourseLearnerItem
 from app.models.practice_note_result import PracticeNoteResult
 from app.models.curriculum import CurriculumExercise, CurriculumLesson, CurriculumSong, LearningPath
-from app.models.course_lesson import CourseLessonAttempt, CourseLessonProgress
+from app.models.course_lesson import CourseLessonAttempt, CourseLessonProgress, CourseLessonRun
 from app.models.user_exercise_attempt import UserExerciseAttempt
 from app.services.gamification import ensure_gamification, update_quests, stars_for_score
 from app.models.user import User
@@ -124,6 +124,7 @@ class LessonAttemptIn(BaseModel):
     played_note: str = Field(min_length=1, max_length=120)
     exercise_id: Optional[UUID] = None
     tap_errors_ms: List[int] = Field(default_factory=list, max_length=32)
+    response_time_ms: Optional[int] = Field(default=None, ge=0, le=600_000)
 
 
 @router.post("/lessons/{lesson_id_or_slug}/attempts")
@@ -173,6 +174,7 @@ def log_lesson_attempt(
     db.add(CourseLessonAttempt(
         user_id=current_user.id, lesson_id=lesson.id, step=payload.step,
         target_note=target[:8], played_note=played[:8], correct=correct,
+        response_time_ms=payload.response_time_ms,
     ))
     db.commit()
     return {"correct": correct, "target_note": target}
@@ -191,6 +193,7 @@ def _note_name_to_midi(note: str) -> Optional[int]:
 class LessonCompleteIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     score: Optional[int] = Field(default=None, ge=0, le=1000)
+    duration_seconds: Optional[int] = Field(default=None, ge=0, le=6 * 3600)
 
 
 @router.post("/lessons/{lesson_id_or_slug}/complete")
@@ -228,6 +231,8 @@ def complete_course_lesson(
     progress.best_score = max(progress.best_score or 0, score)
     progress.stars = max(progress.stars, stars)
     progress.completed_at = datetime.now(timezone.utc)
+    db.add(CourseLessonRun(user_id=current_user.id, lesson_id=lesson.id, score=score, stars=stars,
+                           duration_seconds=payload.duration_seconds))
     is_song = lesson.lesson_type == "song" or lesson.song is not None
     xp_awarded = (0 if was_completed else (20 if is_song else 10)) + max(0, progress.stars - previous_stars) * 5
     state.xp += xp_awarded
@@ -335,7 +340,8 @@ def submit_course_attempt(
         db.add(row)
         target = str(concept.get("correct_note") or concept.get("target_note") or concept.get("target_midi") or "rhythm")
         db.add(CourseLessonAttempt(user_id=current_user.id, lesson_id=lesson.id, step=exercise_type,
-                                   target_note=target[:8], played_note=(payload.answer_given or "")[:8], correct=correct))
+                                   target_note=target[:8], played_note=(payload.answer_given or "")[:8], correct=correct,
+                                   response_time_ms=payload.response_time_ms))
         db.commit()
         return {"id": str(row.id), "is_correct": correct, "skill_key": row.skill_key}
     expected_note = str(concept.get("note") or "")

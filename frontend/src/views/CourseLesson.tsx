@@ -36,6 +36,8 @@ function InteractiveCourseLesson() {
   const [nextLessonSlug, setNextLessonSlug] = useState<string | null>(null);
   usePracticeClock(!!lesson && step !== 'summary');
   const timer = useRef<number | undefined>(undefined);
+  const promptAt = useRef<number | null>(null);
+  const lessonStartedAt = useRef(performance.now());
   const targetNote = useMemo(() => lesson ? noteFromName(lesson.target_note) : null, [lesson]);
 
   useEffect(() => {
@@ -44,6 +46,7 @@ function InteractiveCourseLesson() {
       .then(([data, path]) => {
         if (!active) return;
         setLesson(data);
+        lessonStartedAt.current = performance.now();
         const all = path.modules.flatMap(module => module.units.flatMap(unit => unit.lessons));
         const index = all.findIndex(item => item.slug === data.slug);
         setNextLessonSlug(all[index + 1]?.slug ?? null);
@@ -63,8 +66,11 @@ function InteractiveCourseLesson() {
     if (targetNote) {
       stopAll();
       playNote(targetNote);
+      promptAt.current = performance.now();
     }
   }, [targetNote]);
+  // Response time runs from the last time the target note was played; null if it never was.
+  const responseTimeMs = () => (promptAt.current === null ? null : Math.round(performance.now() - promptAt.current));
 
   useEffect(() => {
     if (lesson && step === 'hear') replay();
@@ -73,6 +79,7 @@ function InteractiveCourseLesson() {
 
   const restart = () => {
     window.clearTimeout(timer.current);
+    lessonStartedAt.current = performance.now();
     setStep('hear');
     setRound(0);
     setCorrectCount(0);
@@ -117,7 +124,7 @@ function InteractiveCourseLesson() {
     if (!lesson || !targetNote || busy) return;
     setBusy(true);
     try {
-      const result = await courseApi.logLessonAttempt(lesson.slug, 'find', played);
+      const result = await courseApi.logLessonAttempt(lesson.slug, 'find', played, undefined, [], responseTimeMs());
       setFlashNote(played);
       if (result.correct) {
         setCorrectCount(count => count + 1);
@@ -148,7 +155,7 @@ function InteractiveCourseLesson() {
       const octave = targetNote.name.match(/\d+$/)?.[0] ?? '4';
       const played = noteFromName(`${answer}${octave}`);
       if (!played) return;
-      const result = await courseApi.logLessonAttempt(lesson.slug, 'name', played);
+      const result = await courseApi.logLessonAttempt(lesson.slug, 'name', played, undefined, [], responseTimeMs());
       if (result.correct) {
         setCorrectCount(count => count + 1);
         setFeedback(`That's ${answer}. Correct!`);
@@ -177,7 +184,7 @@ function InteractiveCourseLesson() {
     if (!lesson || saving) return;
     setSaving(true);
     try {
-      const result = await courseApi.completeLesson(lesson.slug);
+      const result = await courseApi.completeLesson(lesson.slug, undefined, Math.round((performance.now() - lessonStartedAt.current) / 1000));
       const next = result.next_lesson_slug || nextLessonSlug;
       if (goNext && next) navigate(`/course/lessons/${next}`, { replace: true });
       else navigate('/course');

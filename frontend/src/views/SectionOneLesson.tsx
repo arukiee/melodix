@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Flame, Star } from 'lucide-react';
 import { courseApi, type InteractiveCourseLesson } from '../api/course';
@@ -13,6 +13,7 @@ export function SectionOneLesson() {
   const navigate = useNavigate();
   const { state: game, refresh: refreshGame, error: gameError } = useGamification();
   const [lesson, setLesson] = useState<InteractiveCourseLesson | null>(null);
+  const lessonStartedAt = useRef(performance.now());
   const [index, setIndex] = useState(0);
   const [retryKey, setRetryKey] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -40,6 +41,7 @@ export function SectionOneLesson() {
     Promise.all([courseApi.getLesson(lessonSlug), courseApi.getPath()]).then(([data, path]) => {
       if (!active) return;
       setLesson(data);
+      lessonStartedAt.current = performance.now();
       const all = path.modules.flatMap(module => module.units.flatMap(unit => unit.lessons));
       const lessonIndex = all.findIndex(item => item.slug === lessonSlug);
       setNextLesson(all[lessonIndex + 1]?.slug ?? null);
@@ -55,7 +57,7 @@ export function SectionOneLesson() {
     setBusy(true);
     try {
       const answer = await courseApi.submitExerciseAttempt(exercise.id,
-        result.played_note ?? (result.correct ? 'correct' : 'incorrect'), result.tap_errors_ms ?? []);
+        result.played_note ?? (result.correct ? 'correct' : 'incorrect'), result.tap_errors_ms ?? [], result.response_time_ms ?? null);
       if (result.retryable && !answer.is_correct) {
         setFeedback('Not quite. Listen again and retry, or continue to the next exercise.');
         setCanSkipExercise(true);
@@ -82,7 +84,7 @@ export function SectionOneLesson() {
     setSaving(true);
     try {
       const totalScore = songScore?.score ?? Math.round(scoreSum / Math.max(1, exercises.length));
-      const result = await courseApi.completeLesson(lesson.slug, totalScore);
+      const result = await courseApi.completeLesson(lesson.slug, totalScore, Math.round((performance.now() - lessonStartedAt.current) / 1000));
       await refreshGame();
       setFeedback(`Lesson saved · ${result.stars} star${result.stars === 1 ? '' : 's'} · +${result.xp_awarded} XP`);
       if (nextLesson) window.setTimeout(() => navigate(`/course/lessons/${nextLesson}`), 700);
