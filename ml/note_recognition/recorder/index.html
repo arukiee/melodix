@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Note recognition recorder</title>
+<style>
+  body { font: 17px/1.5 system-ui, sans-serif; max-width: 56rem; margin: 2rem auto; padding: 0 1rem; color: #191926; background: #f6f5f1; }
+  button, select { font: inherit; padding: .45rem; } #beat { font-size: 2rem; font-weight: bold; }
+  #keys { display: flex; flex-wrap: wrap; gap: .25rem; margin: 1rem 0; }
+  #keys button { min-width: 3.4rem; height: 3.6rem; touch-action: none; }
+  #keys button[data-sharp] { color: white; background: #28283a; }
+  #keys button[aria-pressed="true"] { background: #346e52; color: white; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  a { margin-right: 1rem; }
+</style>
+</head>
+<body>
+<main>
+<h1>Note recognition recorder</h1>
+<label>Clip <select id="clip"></select></label>
+<p id="phrase"></p>
+<p id="instruction"></p>
+<button id="start">Start capture</button>
+<button id="cancel" disabled>Discard take</button>
+<p id="status" role="status">Choose a clip. Record one take at a time.</p>
+<p id="beat" aria-hidden="true">Ready</p>
+<div id="keys" aria-label="Melodix piano keys"></div>
+<div id="downloads"></div>
+<h2>Applied microphone settings</h2>
+<pre id="settings">Shown after the microphone starts.</pre>
+</main>
+<script type="module" src="./recorder.ts"></script>
+</body>
+</html>

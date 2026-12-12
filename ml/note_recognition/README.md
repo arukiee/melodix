@@ -10,7 +10,7 @@ Use Python 3.12. Setup was verified with 3.12.10 on Apple Silicon. From the repo
 sh ml/note_recognition/scripts/setup.sh
 ```
 
-The environment lives in `.venv/` inside this directory. The setup check imports the audio and evaluation libraries and verifies the planned API entry points. To rerun the check without installing anything, run `.venv/bin/python -m scripts.check_setup` from this directory. The recording tools, recognition implementation, and evaluation runner are subsequent steps. Use seed 2026 for later seeded procedures and record it alongside the data split and evaluation configuration.
+The environment lives in `.venv/` inside this directory. The setup check imports the audio and evaluation libraries and verifies the planned API entry points. To rerun the check without installing anything, run `.venv/bin/python -m scripts.check_setup` from this directory. The standalone recorder and label tools are covered in the recording protocol below. The recognition implementation and evaluation runner are subsequent steps. Use seed 2026 for later seeded procedures and record it alongside the data split and evaluation configuration.
 
 ## Shared phrase interface
 
@@ -26,13 +26,10 @@ The baseline will measure onsets and durations from the audio. Use the live dete
 
 Use the lesson's 100 ms timing tolerance. The app's labels are `correct`, `wrong_pitch`, `early`, `late`, and `missed`. Keep `extra` in evaluation only. The app will not be connected during this phase.
 
-## Recording requirements for Step 3
+## Record the datasets
 
-- **Capture settings.** For both sets, request `echoCancellation: false`, `noiseSuppression: false`, and `autoGainControl: false` on the laptop mic. Log the settings actually applied by the browser. Check a pilot recording for audible, detectable notes before recording either set.
-- **on-screen piano (Melodix sound, automatic labels).** Play through the laptop speakers into the laptop mic. Save the played note, key press time, and key release time with each clip. For planted mistakes, keep the expected phrase separately and derive the mistake labels from what was played. Record whether the app voice was sampled piano or synthesized.
-- **Calibration.** For Melodix, record evenly spaced isolated key presses. Compare key-event times with detected audio onsets, report the mean offset and spread, and apply the mean correction to the key-event reference times when scoring. Flag spread above 50 ms because it makes early and late labels unreliable at the 100 ms tolerance. The phone set uses onset times hand-marked directly in the captured audio.
-- **phone GarageBand (sampled piano, manual labels).** Play through the phone speaker into the laptop mic. Step 3 will supply about 20 written phrases, a count-in, near/far and noisy-room variations, and a filename and label convention for expected notes, actual notes, planted mistakes, and hand-marked onsets.
-- **Annotation.** A Step 3 tool will plot candidate onsets on a waveform and spectrogram and export a draft template for correction in Audacity or Sonic Visualiser. Candidate times remain drafts until hand-corrected and validated. Aim to mark onsets within about 25 ms. This is an annotation target. Scoring uses the 100 ms timing tolerance.
-- **Dataset separation.** Reserve a held-out portion of each set before tuning. Keep related takes or variants of the same phrase on the same side of the split. Report Melodix, phone GarageBand, and exact-reference FluidSynth data separately, with clip counts and total minutes beside each result. Choose the clip counts, durations, and detailed protocol in Step 3.
+Follow the [Step 3 recording protocol](RECORDING.md) and the [GarageBand phrase card](GARAGEBAND.md). The plan calls for 57 takes: 32 scored Melodix clips, 20 scored GarageBand clips, three pilots and two Melodix calibration clips. The annotation target for hand-marked attacks is about 25 ms. Evaluation uses the separate 100 ms scoring window. Candidate onsets are draft assistance only.
 
-**Limitation:** No real-instrument evaluation exists. The Melodix set measures the app's own sound through laptop speakers and mic. The phone set measures GarageBand samples through a different speaker. Claims about acoustic pianos require recordings of one.
+Reserve the preassigned held-out portion of each set before tuning. Report **on-screen piano (Melodix sound, automatic labels)**, **phone GarageBand (sampled piano, manual labels)**, and FluidSynth synthetic separately, with clip counts and total minutes beside each result.
+
+**Limitation:** No real-instrument evaluation exists. The Melodix recordings measure the app's own sound through laptop speakers and mic. The phone recordings measure GarageBand samples through a different speaker. Claims about acoustic pianos require recordings of one.
