@@ -147,6 +147,7 @@ export interface RecommendedReview {
 export interface LessonCompleteResult {
   score: number; stars: number; passed: boolean; pass_score: number; xp_awarded: number;
   next_lesson_slug: string | null; next_unlocked: boolean; unlocked_song_label: string | null;
+  placement_kept: boolean;
 }
 
 /** /complete refuses a partial or expired drill run with 409 and detail {code, message}; other errors send a string. */

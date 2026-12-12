@@ -123,6 +123,17 @@ def test_placement_answers_never_score_a_run_and_retake_after_a_run_is_refused(l
     assert refused.value.status_code == 409
 
 
+def test_failed_run_keeps_placement_without_a_completion(learner):
+    db, user = learner
+    take_check(db, user, miss=3)
+    lesson = db.query(CurriculumLesson).filter_by(slug="s1-u1-drills").one()
+    for exercise in lesson.exercises:
+        submit_course_attempt(CourseAttemptIn(exercise_id=exercise.id, answer_given="D4", input_source="on_screen"), db, user)
+    result = complete_course_lesson(lesson.slug, LessonCompleteIn(), db, user)
+    assert result["placement_kept"] and result["score"] == 0 and result["next_unlocked"]
+    assert student_summary(db, user.id, 0)["completed_lessons"] == 0
+
+
 def test_real_drill_answers_disable_the_initial_offer(learner):
     db, user = learner
     lesson = db.query(CurriculumLesson).filter_by(slug="s1-u1-drills").one()

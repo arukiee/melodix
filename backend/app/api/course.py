@@ -381,6 +381,7 @@ def complete_course_lesson(
     db.commit()
     return {"status": progress.status, "score": score, "stars": stars, "best_stars": progress.stars,
             "passed": passed, "pass_score": PASS_SCORE, "xp_awarded": xp_awarded,
+            "placement_kept": placed_only and not passed,
             "best_score": progress.best_score, "next_lesson_slug": next_lesson.slug if next_lesson else None,
             "next_unlocked": bool(next_lesson) and (was_completed or passed or bool(next_progress and next_progress.status != "locked")),
             "unlocked_song_label": _lesson_label(next_lesson) if newly_unlocked and next_lesson and next_lesson.lesson_type == "song" else None}

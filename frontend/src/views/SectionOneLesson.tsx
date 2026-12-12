@@ -129,10 +129,12 @@ export function SectionOneLesson() {
       <button type="button" disabled={saving} onClick={() => void completeLesson()}>{saving ? 'Saving…' : 'Complete lesson'}</button>
     </section>}
     {result && <section aria-label="Lesson result" style={{ marginTop: 24, padding: 20, background: 'var(--bg-card)', borderRadius: 12 }}>
-      <h2>{result.passed ? 'Lesson passed' : 'Not passed yet'}</h2>
+      <h2>{result.placement_kept ? 'Placement kept' : result.passed ? 'Lesson passed' : 'Not passed yet'}</h2>
       <p><Star size={16} /> Score: {result.score}/1000{result.passed && ` · ${'★'.repeat(result.stars)}`}{result.xp_awarded > 0 && ` · +${result.xp_awarded} XP`}</p>
       {result.unlocked_song_label && <p>{result.unlocked_song_label} unlocked</p>}
-      {result.passed
+      {result.placement_kept
+        ? <p>Your placement still counts toward the path.{result.next_unlocked && nextLesson && <> <button type="button" onClick={() => navigate(`/course/lessons/${nextLesson}`)}>Continue</button></>}</p>
+        : result.passed
         ? result.next_unlocked && nextLesson && <>{!result.unlocked_song_label && <p>Next lesson unlocked.</p>}<button type="button" onClick={() => navigate(`/course/lessons/${nextLesson}`)}>Next lesson</button>{' '}</>
         : <p>Score {result.pass_score} to unlock the next lesson.</p>}
       <button type="button" onClick={() => restartRun()}>Try again</button>{' '}
