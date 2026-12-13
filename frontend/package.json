@@ -11,7 +11,8 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "test:activity": "tsc --ignoreConfig --target ES2023 --lib ES2023,DOM --module NodeNext --moduleResolution NodeNext --outDir node_modules/.tmp/activity-tests --skipLibCheck --types node tests/practiceActivity.test.ts src/services/practiceActivity.ts && node --test node_modules/.tmp/activity-tests/tests/practiceActivity.test.js",
-    "test:time": "tsc --ignoreConfig --target ES2023 --lib ES2023,DOM --module NodeNext --moduleResolution NodeNext --outDir node_modules/.tmp/time-tests --skipLibCheck --types node tests/serverTime.test.ts src/services/serverTime.ts && node --test node_modules/.tmp/time-tests/tests/serverTime.test.js"
+    "test:time": "tsc --ignoreConfig --target ES2023 --lib ES2023,DOM --module NodeNext --moduleResolution NodeNext --outDir node_modules/.tmp/time-tests --skipLibCheck --types node tests/serverTime.test.ts src/services/serverTime.ts && node --test node_modules/.tmp/time-tests/tests/serverTime.test.js",
+    "test:result": "tsc --ignoreConfig --target ES2023 --lib ES2023,DOM --module NodeNext --moduleResolution NodeNext --outDir node_modules/.tmp/result-tests --skipLibCheck --types node tests/lessonResult.test.ts src/services/lessonResult.ts && node --test node_modules/.tmp/result-tests/tests/lessonResult.test.js"
   },
   "dependencies": {
     "@react-oauth/google": "^0.13.5",

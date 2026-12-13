@@ -7,6 +7,7 @@ import { SongPlayer } from '../components/SongPlayer';
 import type { SongScore } from '../services/songScoring';
 import { useGamification } from '../hooks/useGamification';
 import { usePracticeClock } from '../hooks/usePracticeClock';
+import { continueDestination, resultHeading, showsContinue, showsPassHint, type Destination } from '../services/lessonResult';
 
 export function SectionOneLesson() {
   const { lessonSlug = '' } = useParams();
@@ -23,7 +24,8 @@ export function SectionOneLesson() {
   const [complete, setComplete] = useState(false);
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState<LessonCompleteResult | null>(null);
-  const nextLesson = result?.next_lesson_slug;
+  // undefined while the path loads after a save; null if it could not be loaded.
+  const [continueTarget, setContinueTarget] = useState<Destination | null | undefined>(undefined);
   const [runNotice, setRunNotice] = useState('');
   const exercises = useMemo(() => lesson?.exercises ?? [], [lesson]);
   const exercise = exercises[index];
@@ -88,6 +90,8 @@ export function SectionOneLesson() {
       // Drill scores are computed by the server from this run's answers; only the song score is sent.
       const saved = await courseApi.completeLesson(lesson.slug, songScore?.score, Math.round((performance.now() - lessonStartedAt.current) / 1000));
       setResult(saved);
+      setContinueTarget(undefined);
+      courseApi.getPath().then(path => setContinueTarget(path.continue_target)).catch(() => setContinueTarget(null));
       setFeedback(''); setRunNotice('');
       await refreshGame();
     } catch (error) {
@@ -129,16 +133,19 @@ export function SectionOneLesson() {
       <button type="button" disabled={saving} onClick={() => void completeLesson()}>{saving ? 'Saving…' : 'Complete lesson'}</button>
     </section>}
     {result && <section aria-label="Lesson result" style={{ marginTop: 24, padding: 20, background: 'var(--bg-card)', borderRadius: 12 }}>
-      <h2>{result.placement_kept ? 'Placement kept' : result.passed ? 'Lesson passed' : 'Not passed yet'}</h2>
+      <h2>{resultHeading(result)}</h2>
       <p><Star size={16} /> Score: {result.score}/1000{result.passed && ` · ${'★'.repeat(result.stars)}`}{result.xp_awarded > 0 && ` · +${result.xp_awarded} XP`}</p>
       {result.unlocked_song_label && <p>{result.unlocked_song_label} unlocked</p>}
-      {result.placement_kept
-        ? <p>Your placement still counts toward the path.{result.next_unlocked && nextLesson && <> <button type="button" onClick={() => navigate(`/course/lessons/${nextLesson}`)}>Continue</button></>}</p>
-        : result.passed
-        ? result.next_unlocked && nextLesson && <>{!result.unlocked_song_label && <p>Next lesson unlocked.</p>}<button type="button" onClick={() => navigate(`/course/lessons/${nextLesson}`)}>Next lesson</button>{' '}</>
-        : <p>Score {result.pass_score} to unlock the next lesson.</p>}
+      {result.placement_kept && <p>Your placement still counts toward the path.</p>}
+      {!result.placement_kept && showsContinue(result) && !result.unlocked_song_label
+        && <p>{result.passed ? 'Next lesson unlocked.' : 'Your previous completion keeps the next lesson unlocked.'}</p>}
+      {showsPassHint(result) && <p>Score {result.pass_score} to unlock the next lesson.</p>}
+      {showsContinue(result) && continueTarget !== undefined && (() => {
+        const to = continueDestination(continueTarget);
+        return <><button type="button" onClick={() => navigate(to.href)}>{to.label}</button>{' '}</>;
+      })()}
       <button type="button" onClick={() => restartRun()}>Try again</button>{' '}
-      <button type="button" onClick={() => navigate('/course')}>Back to Section 1</button>
+      {!(showsContinue(result) && continueTarget === null) && <button type="button" onClick={() => navigate('/course')}>Back to Section 1</button>}
     </section>}
     {feedback && <p role="status" aria-live="polite">{feedback}</p>}
   </main>;

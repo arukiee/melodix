@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, RotateCcw, Volume2 } from 'lucide-react';
 import { courseApi, type InteractiveCourseLesson, type LessonCompleteResult } from '../api/course';
+import { continueDestination, showsContinue, type Destination } from '../services/lessonResult';
 import { FocusKeyboard } from '../components/Studio/FocusKeyboard';
 import { playNote, stopAll } from '../services/lessonAudio';
 import { noteFromName, type PianoNote } from '../services/pianoNotes';
@@ -34,7 +35,7 @@ function InteractiveCourseLesson() {
   const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState<LessonCompleteResult | null>(null);
-  const [nextLessonSlug, setNextLessonSlug] = useState<string | null>(null);
+  const [continueTarget, setContinueTarget] = useState<Destination | null | undefined>(undefined);
   usePracticeClock(!!lesson && step !== 'summary');
   const timer = useRef<number | undefined>(undefined);
   const promptAt = useRef<number | null>(null);
@@ -43,14 +44,11 @@ function InteractiveCourseLesson() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([courseApi.getLesson(lessonSlug || ''), courseApi.getPath()])
-      .then(([data, path]) => {
+    courseApi.getLesson(lessonSlug || '')
+      .then(data => {
         if (!active) return;
         setLesson(data);
         lessonStartedAt.current = performance.now();
-        const all = path.modules.flatMap(module => module.units.flatMap(unit => unit.lessons));
-        const index = all.findIndex(item => item.slug === data.slug);
-        setNextLessonSlug(all[index + 1]?.slug ?? null);
       })
       .catch((error: unknown) => {
         const response = (error as { response?: { status?: number; data?: { detail?: string } } })?.response;
@@ -188,13 +186,14 @@ function InteractiveCourseLesson() {
     setSaving(true);
     try {
       setResult(await courseApi.completeLesson(lesson.slug, undefined, Math.round((performance.now() - lessonStartedAt.current) / 1000)));
+      setContinueTarget(undefined);
+      courseApi.getPath().then(path => setContinueTarget(path.continue_target)).catch(() => setContinueTarget(null));
     } catch (error) {
       const detail = (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
       setFeedback(typeof detail === 'string' ? detail : 'Lesson progress could not be saved. Please try again.');
       setSaving(false);
     }
   };
-  const next = result?.next_lesson_slug || nextLessonSlug;
 
   if (loadError) return <p role="alert" style={{ color: '#ef4444' }}>{loadError}</p>;
   if (!lesson) return <p style={{ color: '#888' }}>Loading lesson...</p>;
@@ -222,9 +221,9 @@ function InteractiveCourseLesson() {
             <p>Score: {result.score}/1000{result.passed && ` · ${'★'.repeat(result.stars)}`}{result.xp_awarded > 0 && ` · +${result.xp_awarded} XP`}</p>
             {!result.passed && <p>Score {result.pass_score} to unlock the next lesson.</p>}
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-              {result.next_unlocked && next && <button type="button" onClick={() => navigate(`/course/lessons/${next}`, { replace: true })}>Next lesson</button>}
+              {showsContinue(result) && continueTarget !== undefined && <button type="button" onClick={() => navigate(continueDestination(continueTarget).href)}>{continueDestination(continueTarget).label}</button>}
               <button type="button" onClick={restart}>Try again</button>
-              <button type="button" onClick={() => navigate('/course')}>Back to course</button>
+              {!(showsContinue(result) && continueTarget === null) && <button type="button" onClick={() => navigate('/course')}>Back to course</button>}
             </div>
           </section> : <button type="button" disabled={saving} onClick={() => void complete()}>{saving ? 'Saving…' : 'Complete lesson'}</button>}
         </> : <>

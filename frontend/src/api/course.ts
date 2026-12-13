@@ -145,7 +145,7 @@ export interface RecommendedReview {
 }
 
 export interface LessonCompleteResult {
-  score: number; stars: number; passed: boolean; pass_score: number; xp_awarded: number;
+  status: 'available' | 'completed'; score: number; stars: number; passed: boolean; pass_score: number; xp_awarded: number;
   next_lesson_slug: string | null; next_unlocked: boolean; unlocked_song_label: string | null;
   placement_kept: boolean;
 }
