@@ -25,6 +25,10 @@ class PracticeNoteResult(Base):
     )
     user_id = Column(ConditionalUUID, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     exercise_id = Column(ConditionalUUID, nullable=True, index=True)
+    # The song note this result is for: gives bar, beat, hand and neighbours for song mistake patterns.
+    transcription_note_id = Column(
+        Integer, ForeignKey("transcription_notes.id", ondelete="SET NULL"), nullable=True, index=True,
+    )
     expected_pitch = Column(Integer, nullable=False)
     played_pitch = Column(Integer, nullable=True)
     result_type = Column(String(20), nullable=False)

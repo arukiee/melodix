@@ -1,5 +1,5 @@
 import { useNavigate, useParams, Link } from 'react-router-dom';
-import { ArrowLeft, Sparkles, Bookmark } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Button } from '../components/Button';
@@ -11,7 +11,6 @@ interface SongDetailData {
   title: string;
   composer?: string;
   artist?: string;
-  difficulty?: string;
   duration?: number;
   bpm?: number;
   thumbnail_url?: string;
@@ -64,7 +63,7 @@ export function SongDetails() {
         <Link to="/library" className={styles.backLink}>
           <ArrowLeft size={20} /> Back to Library
         </Link>
-        <div style={{ padding: '24px', color: 'var(--text-secondary)', background: 'var(--surface-color)', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
+        <div style={{ padding: '24px', color: 'var(--text-secondary)', background: 'var(--bg-card)', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
           {error || 'This song hasn’t been analyzed yet.'}
         </div>
       </motion.div>
@@ -73,13 +72,10 @@ export function SongDetails() {
 
   const songTitle = song.title;
   const composer = song.composer || song.artist || 'Unknown composer';
-  const durationText = song.duration ? `${Math.floor(song.duration / 60)} minutes` : 'Unknown time';
-  const bpmText = song.bpm ? `${song.bpm} BPM` : 'Tempo TBD';
+  const durationText = song.duration ? (song.duration < 60 ? `${song.duration} sec` : `${Math.floor(song.duration / 60)} min`) : null;
+  const bpmText = song.bpm ? `${song.bpm} BPM` : null;
   const artworkUrl = song.thumbnail_url || 'https://images.unsplash.com/photo-1520523839897-bd0b52f945a0?q=80&w=300&auto=format&fit=crop';
-  const skills = song.learning_objectives && song.learning_objectives.length > 0 ? song.learning_objectives : ['Technique', 'Rhythm', 'Expression'];
-  const aiPrediction = song.ai_coaching_focus && Object.keys(song.ai_coaching_focus).length > 0
-    ? JSON.stringify(song.ai_coaching_focus)
-    : `Perfect for your current skill level. Focus on expression and control in ${songTitle}.`;
+  const skills = song.learning_objectives ?? [];
 
   const handleStartPractice = () => {
     if (!songId) return;
@@ -109,46 +105,31 @@ export function SongDetails() {
               variant="primary" 
               onClick={handleStartPractice}
             >
-              Start Practice
+              Start learning
             </Button>
-            <button className={styles.favoriteBtn} aria-label="Add to favorites">
-              <Bookmark size={20} />
-            </button>
           </div>
 
           <div className={styles.metadataGrid}>
-            <div className={styles.metaItem}>
-              <span className={styles.metaLabel}>Difficulty</span>
-              <span className={styles.metaValue}>{song.difficulty || 'Beginner'}</span>
-            </div>
-            <div className={styles.metaItem}>
-              <span className={styles.metaLabel}>Est. Time</span>
+            {durationText && <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>Length</span>
               <span className={styles.metaValue}>{durationText}</span>
-            </div>
-            <div className={styles.metaItem}>
+            </div>}
+            {bpmText && <div className={styles.metaItem}>
               <span className={styles.metaLabel}>Tempo</span>
               <span className={styles.metaValue}>{bpmText}</span>
-            </div>
+            </div>}
           </div>
         </div>
       </div>
 
-      <div className={styles.aiPrediction}>
-        <Sparkles size={24} className={styles.aiIcon} />
-        <div>
-          <h3 className={styles.aiTitle}>AI Recommendation</h3>
-          <p className={styles.aiText}>{aiPrediction}</p>
-        </div>
-      </div>
-
-      <div className={styles.skillsSection}>
+      {skills.length > 0 && <div className={styles.skillsSection}>
         <h3 className={styles.skillsTitle}>Skills Required</h3>
         <div className={styles.skillsList}>
           {skills.map(skill => (
             <div key={skill} className={styles.skillBadge}>{skill}</div>
           ))}
         </div>
-      </div>
+      </div>}
     </motion.div>
   );
 }

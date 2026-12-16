@@ -79,8 +79,11 @@ export function FocusKeyboard({ notes, activeNote, wrongNote, onNotePlay, onPian
     return (
       <div className={styles.keyWrap} key={midi}>
         <button
+          type="button"
+          aria-label={`${note.name}${active?.midi === note.midi ? ', target note' : ''}${wrong?.midi === note.midi ? ', wrong key' : ''}`}
           className={`${styles.whiteKey} ${active?.midi === note.midi ? styles.target : ''} ${wrong?.midi === note.midi ? styles.wrong : ''} ${activeKeys.has(midi) ? styles.pressed : ''}`}
           onMouseDown={() => void playKey(note)}
+          onKeyDown={event => { if ((event.key === 'Enter' || event.key === ' ') && !event.repeat) { event.preventDefault(); event.stopPropagation(); void playKey(note); } }}
           onMouseUp={() => setActiveKeys(previous => new Set([...previous].filter(key => key !== midi)))}
           onMouseLeave={() => setActiveKeys(previous => new Set([...previous].filter(key => key !== midi)))}
           onTouchStart={event => { event.preventDefault(); void playKey(note); }}
@@ -91,7 +94,9 @@ export function FocusKeyboard({ notes, activeNote, wrongNote, onNotePlay, onPian
         </button>
         {blackNote && (
           <button
+            type="button"
             aria-label={blackNote.name}
+            onKeyDown={event => { if ((event.key === 'Enter' || event.key === ' ') && !event.repeat) { event.preventDefault(); event.stopPropagation(); void playKey(blackNote); } }}
             className={`${styles.blackKey} ${active?.midi === blackNote.midi ? styles.target : ''} ${wrong?.midi === blackNote.midi ? styles.wrong : ''}`}
             onMouseDown={() => void playKey(blackNote)}
             onMouseUp={() => setActiveKeys(previous => new Set([...previous].filter(key => key !== blackNote.midi)))}

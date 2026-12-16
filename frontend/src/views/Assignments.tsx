@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, CheckCircle2, Clock, Loader2, Music, Users, MessageSquare, Trash2, X } from 'lucide-react';
+import { Plus, CheckCircle2, Clock, Loader2, Music, Users, MessageSquare, Trash2, X, CalendarDays } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
@@ -195,7 +195,7 @@ export function Assignments() {
                   Phase {a.target_phase || 1}
                 </span>
                 {a.due_date && (
-                  <span>📅 Due: {new Date(a.due_date).toLocaleDateString()}</span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><CalendarDays size={14} />Due: {new Date(a.due_date).toLocaleDateString()}</span>
                 )}
               </div>
 

@@ -5,20 +5,16 @@ import { Login } from './views/Login';
 import { Dashboard } from './views/Dashboard';
 import { Studio } from './views/Studio';
 import { Library } from './views/Library';
-import { Practice } from './views/Practice';
 import { SongDetails } from './views/SongDetails';
 import { PracticeSummary } from './views/PracticeSummary';
 import { TeacherDashboard } from './views/TeacherDashboard';
 import { AIProcessing } from './views/AIProcessing';
-import { Learn } from './views/Learn';
-import { Splash } from './views/Splash';
 import { Profile } from './views/Profile';
 import { Progress } from './views/Progress';
 import { Upload } from './views/Upload';
 import { Signup } from './views/Signup';
 import { UserProvider, useUser, normalizeRole } from './context/UserContext';
 import { Onboarding } from './views/Onboarding';
-import { OnboardingModal } from './components/OnboardingModal';
 
 // New V3 Components
 import { Classes } from './views/Classes';
@@ -30,7 +26,6 @@ import { UploadLesson } from './views/UploadLesson';
 import { Assignments } from './views/Assignments';
 import { CreateAssignment } from './views/CreateAssignment';
 import { Friends } from './views/Friends';
-import { Leaderboards } from './views/Leaderboards';
 import { StudentClassrooms } from './views/StudentClassrooms';
 import { StudentClassDetail } from './views/StudentClassDetail';
 import { Course } from './views/Course';
@@ -88,7 +83,7 @@ function AppRoutes() {
   return (
     <>
       <Routes>
-        <Route path="/" element={<Splash />} />
+        <Route path="/" element={<Navigate to="/dashboard" />} />
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Signup />} />
         <Route path="/onboarding" element={isAuthenticated ? <Onboarding /> : <Navigate to="/login" />} />
@@ -98,8 +93,7 @@ function AppRoutes() {
         <Route path="/classes" element={<ProtectedRoute requiredRole="student"><Layout role="student"><StudentClassrooms /></Layout></ProtectedRoute>} />
         <Route path="/classes/:id" element={<ProtectedRoute requiredRole="student"><Layout role="student"><StudentClassDetail /></Layout></ProtectedRoute>} />
         <Route path="/library" element={<ProtectedRoute requiredRole="student"><Layout role="student"><Library /></Layout></ProtectedRoute>} />
-        <Route path="/practice" element={<ProtectedRoute requiredRole="student"><Layout role="student"><Practice /></Layout></ProtectedRoute>} />
-        <Route path="/learn" element={<ProtectedRoute requiredRole="student"><Layout role="student"><Learn /></Layout></ProtectedRoute>} />
+        <Route path="/practice" element={<Navigate to="/course" />} />
         <Route path="/course" element={<ProtectedRoute requiredRole="student"><Layout role="student"><Course /></Layout></ProtectedRoute>} />
         <Route path="/mistakes" element={<ProtectedRoute requiredRole="student"><Layout role="student"><MyMistakes /></Layout></ProtectedRoute>} />
         <Route path="/adaptive-practice" element={<ProtectedRoute requiredRole="student"><Layout role="student"><AdaptivePractice /></Layout></ProtectedRoute>} />
@@ -109,7 +103,6 @@ function AppRoutes() {
         <Route path="/practice-session" element={<ProtectedRoute requiredRole="student"><Layout role="student"><CourseLesson practiceSession /></Layout></ProtectedRoute>} />
         <Route path="/progress" element={<ProtectedRoute requiredRole="student"><Layout role="student"><Progress /></Layout></ProtectedRoute>} />
         <Route path="/friends" element={<ProtectedRoute requiredRole="student"><Layout role="student"><Friends /></Layout></ProtectedRoute>} />
-        <Route path="/leaderboards" element={<ProtectedRoute requiredRole="student"><Layout role="student"><Leaderboards /></Layout></ProtectedRoute>} />
         <Route path="/profile" element={<ProtectedRoute><Layout role={activeRole === 'teacher' || activeRole === 'admin' ? 'teacher' : 'student'}><Profile /></Layout></ProtectedRoute>} />
         <Route path="/song/:songId" element={<ProtectedRoute requiredRole="student"><Layout role="student"><SongDetails /></Layout></ProtectedRoute>} />
         <Route path="/upload" element={<ProtectedRoute requiredRole="student"><Layout role="student"><Upload /></Layout></ProtectedRoute>} />
@@ -133,7 +126,6 @@ function AppRoutes() {
 
         <Route path="*" element={<Navigate to="/" />} />
       </Routes>
-      <OnboardingModal />
     </>
   );
 }

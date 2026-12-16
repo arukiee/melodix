@@ -12,6 +12,8 @@ from app.api.deps import get_current_user
 from app.models.user import User
 from app.models.practice_session import PracticeSession
 from app.models.practice_note_result import PracticeNoteResult
+from app.models.transcription import Transcription
+from app.models.transcription_note import TranscriptionNote
 from app.services.student_summary import skill_mastery, weak_notes
 from app.api.course import _available, _path_and_lessons, _progress
 from app.services.music_engine.practice_scorer import (
@@ -57,6 +59,7 @@ class NoteResultIn(BaseModel):
     played_pitch: Optional[int] = None
     result_type: str = Field(pattern="^(correct|wrong_pitch|early|late|missed)$")
     timing_offset_ms: Optional[int] = None
+    transcription_note_id: Optional[int] = None
 
 
 @router.post("/adaptive")
@@ -110,6 +113,13 @@ def save_note_results(
     ).first()
     if session is None:
         raise HTTPException(status_code=404, detail="Practice session not found")
+    note_ids = {result.transcription_note_id for result in results} - {None}
+    if note_ids:
+        song_note_ids = {note_id for (note_id,) in db.query(TranscriptionNote.id).join(
+            Transcription, Transcription.id == TranscriptionNote.transcription_id,
+        ).filter(TranscriptionNote.id.in_(note_ids), Transcription.song_id == session.song_id)}
+        if note_ids - song_note_ids:
+            raise HTTPException(status_code=422, detail="A note result names a note that is not in this song.")
     db.add_all([
         PracticeNoteResult(
             practice_session_id=session.id,
@@ -119,6 +129,7 @@ def save_note_results(
             played_pitch=result.played_pitch,
             result_type=result.result_type,
             timing_offset_ms=result.timing_offset_ms,
+            transcription_note_id=result.transcription_note_id,
         )
         for result in results
     ])

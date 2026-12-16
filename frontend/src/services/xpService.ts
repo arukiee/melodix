@@ -8,7 +8,6 @@ export interface Achievement {
   id: string;
   title: string;
   description: string;
-  emoji: string;
   xpReward: number;
   unlockedAt?: string;
 }
@@ -18,14 +17,14 @@ const PROGRESS_REQUEST_TIMEOUT_MS = 10_000;
 try { localStorage.removeItem('melodix_xp_state'); } catch { /* storage unavailable */ }
 
 export const ACHIEVEMENTS: Achievement[] = [
-  { id: 'first_note', title: 'First Note!', description: 'Completed your very first lesson step', emoji: '🎵', xpReward: 50 },
-  { id: 'perfect_rhythm', title: 'Perfect Rhythm', description: 'Scored 100% on rhythm in a session', emoji: '🎯', xpReward: 100 },
-  { id: 'no_mistakes', title: 'No Mistakes', description: 'Completed a session with 0 pitch errors', emoji: '⭐', xpReward: 150 },
-  { id: 'streak_3', title: '3-Day Streak', description: 'Practiced 3 days in a row', emoji: '🔥', xpReward: 75 },
-  { id: 'streak_7', title: '7-Day Streak', description: 'Practiced 7 days in a row', emoji: '🔥🔥', xpReward: 200 },
-  { id: 'session_5', title: 'Committed', description: 'Completed 5 practice sessions', emoji: '💪', xpReward: 80 },
-  { id: 'session_20', title: 'Dedicated', description: 'Completed 20 practice sessions', emoji: '🏅', xpReward: 200 },
-  { id: 'score_90', title: 'High Achiever', description: 'Scored 90%+ in any session', emoji: '🌟', xpReward: 100 },
+  { id: 'first_note', title: 'First Note!', description: 'Completed your very first lesson step', xpReward: 50 },
+  { id: 'perfect_rhythm', title: 'Perfect Rhythm', description: 'Scored 100% on rhythm in a session', xpReward: 100 },
+  { id: 'no_mistakes', title: 'No Mistakes', description: 'Completed a session with 0 pitch errors', xpReward: 150 },
+  { id: 'streak_3', title: '3-Day Streak', description: 'Practiced 3 days in a row', xpReward: 75 },
+  { id: 'streak_7', title: '7-Day Streak', description: 'Practiced 7 days in a row', xpReward: 200 },
+  { id: 'session_5', title: 'Committed', description: 'Completed 5 practice sessions', xpReward: 80 },
+  { id: 'session_20', title: 'Dedicated', description: 'Completed 20 practice sessions', xpReward: 200 },
+  { id: 'score_90', title: 'High Achiever', description: 'Scored 90%+ in any session', xpReward: 100 },
 ];
 
 const LEVEL_THRESHOLDS = [0, 200, 500, 1000, 2000, 3500, 5000, Infinity];

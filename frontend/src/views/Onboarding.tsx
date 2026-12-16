@@ -1,397 +1,181 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ChevronRight, ArrowRight, Check, Loader2, Sparkles, BookOpen, Music, Target } from 'lucide-react';
+import { ChevronRight, ArrowRight, Loader2, Music } from 'lucide-react';
 import { Button } from '../components/Button';
-import { instrumentsApi, type Instrument } from '../api/instruments';
 import type { AccountType } from '../context/UserContext';
 import { useUser } from '../context/UserContext';
 import styles from './Onboarding.module.css';
 
-const steps = [
-  'Welcome',
-  'Account',
-  'Experience',
-  'Genres',
-  'Practice',
-  'Instrument',
-  'Assessment',
-  'Generating'
-];
+const NEVER_PLAYED = 'I’ve never played before';
+const NO_PIANO = 'I don’t have a piano or keyboard';
+
+const STUDENT_STEPS = ['account', 'experience', 'piano', 'genres', 'goal', 'placement'] as const;
+const TEACHER_STEPS = ['account', 'experience', 'genres', 'goal'] as const;
+type Step = typeof STUDENT_STEPS[number] | typeof TEACHER_STEPS[number];
+
+interface Choice { title: string; description?: string }
+
+function Options({ choices, selected, onSelect, multi = false, label }: {
+  choices: Choice[]; selected: string[]; onSelect: (title: string) => void; multi?: boolean; label: string;
+}) {
+  return <div role="group" aria-label={label} className={multi ? styles.optionsGridMulti : styles.optionsGrid}>
+    {choices.map(choice => {
+      const isSelected = selected.includes(choice.title);
+      return <button key={choice.title} type="button" aria-pressed={isSelected}
+        className={`${styles.optionCard} ${isSelected ? styles.selected : ''}`} onClick={() => onSelect(choice.title)}>
+        <span className={styles.optionTitle}>{isSelected ? '✓ ' : ''}{choice.title}</span>
+        {choice.description && <span className={styles.optionDescription}>{choice.description}</span>}
+      </button>;
+    })}
+  </div>;
+}
 
 export function Onboarding() {
   const navigate = useNavigate();
   const { profile, completeOnboarding } = useUser();
-  const [currentStep, setCurrentStep] = useState(0);
-
-  // If already onboarded, redirect away from onboarding
-  useEffect(() => {
-    if (profile.isOnboardingComplete) {
-      navigate(profile.role === 'TEACHER' ? '/teacher' : '/dashboard');
-    }
-  }, [profile.isOnboardingComplete, profile.role, navigate]);
-  
-  // Form State
+  const [index, setIndex] = useState(-1); // -1 = welcome screen
+  const [saving, setSaving] = useState(false);
   const [accountType, setAccountType] = useState<AccountType | null>(null);
   const [experience, setExperience] = useState<string | null>(null);
+  const [piano, setPiano] = useState<string | null>(null);
   const [genres, setGenres] = useState<string[]>([]);
-  const [practiceTime, setPracticeTime] = useState<string | null>(null);
-  const [instrument, setInstrument] = useState<string | null>(null);
-  const [instruments, setInstruments] = useState<Instrument[]>([]);
-  const [takeAssessment, setTakeAssessment] = useState<boolean | null>(null);
-
-  // Loading animation state
-  const [loadingStep, setLoadingStep] = useState(0);
-
-  // Fetch instruments from backend when component mounts, with fallback
-  useEffect(() => {
-    const defaultInstruments: Instrument[] = [
-      { id: 'piano', name: 'Grand Piano' },
-      { id: 'upright', name: 'Upright Piano' },
-      { id: 'digital', name: 'Digital Piano' },
-      { id: 'keyboard', name: 'MIDI Keyboard' },
-      { id: 'synth', name: 'Synthesizer' },
-    ];
-    const fetchInstruments = async () => {
-      try {
-        const data = await instrumentsApi.getInstruments();
-        setInstruments(data.length > 0 ? data : defaultInstruments);
-      } catch (err) {
-        console.warn('Instruments API unavailable, using defaults', err);
-        setInstruments(defaultInstruments);
-      }
-    };
-    fetchInstruments();
-  }, []);
-
-  const nextStep = () => {
-    if (currentStep < steps.length - 1) {
-      setCurrentStep(prev => prev + 1);
-    }
-  };
+  const [goal, setGoal] = useState<string | null>(null);
+  const [placement, setPlacement] = useState<boolean | null>(null);
 
   useEffect(() => {
-    if (currentStep === 7) {
-      const interval = setInterval(() => {
-        setLoadingStep(prev => {
-          if (prev >= 3) {
-            clearInterval(interval);
-            setTimeout(async () => {
-              await completeOnboarding(accountType || 'student', {
-                pianoExperience: experience || '',
-                favoriteGenres: genres,
-                dailyPracticeGoal: practiceTime || '',
-                defaultInstrument: instrument || 'Grand Piano',
-                metronomeVolume: 80,
-              });
-              navigate(accountType === 'teacher' ? '/teacher' : '/dashboard');
-            }, 1000);
-            return prev;
-          }
-          return prev + 1;
-        });
-      }, 1200);
-      return () => clearInterval(interval);
-    }
-  }, [currentStep, accountType, experience, genres, practiceTime, instrument, completeOnboarding, navigate]);
-
-  const toggleGenre = (genre: string) => {
-    setGenres(prev => 
-      prev.includes(genre) 
-        ? prev.filter(g => g !== genre)
-        : [...prev, genre]
-    );
-  };
+    if (profile.isOnboardingComplete && !saving) navigate(profile.role === 'TEACHER' ? '/teacher' : '/dashboard');
+  }, [profile.isOnboardingComplete, profile.role, navigate, saving]);
 
   const isTeacher = accountType === 'teacher';
+  // Placement is offered only to students who have played before; it is never required.
+  const steps: Step[] = isTeacher ? [...TEACHER_STEPS]
+    : STUDENT_STEPS.filter(step => step !== 'placement' || (experience !== null && experience !== NEVER_PLAYED));
+  const step = steps[index];
 
-  const renderWelcome = () => (
-    <motion.div
-      key="welcome"
-      initial={{ opacity: 0, x: 20 }}
-      animate={{ opacity: 1, x: 0 }}
-      exit={{ opacity: 0, x: -20 }}
-      className={styles.header}
-      style={{ marginTop: '48px' }}
-    >
-      <Music size={48} color="var(--accent-primary)" style={{ marginBottom: '24px' }} />
-      <h1 className={styles.title}>Welcome to Melodix</h1>
-      <Button variant="primary" onClick={nextStep} style={{ padding: '16px 32px', fontSize: '16px' }}>
-        Get Started <ArrowRight size={20} style={{ marginLeft: '8px' }} />
-      </Button>
-    </motion.div>
-  );
-
-  const renderAccountType = () => (
-    <motion.div
-      key="account"
-      initial={{ opacity: 0, x: 20 }}
-      animate={{ opacity: 1, x: 0 }}
-      exit={{ opacity: 0, x: -20 }}
-    >
-      <div className={styles.header}>
-        <h1 className={styles.title}>Choose Account Type</h1>
-      </div>
-      <div className={styles.optionsGrid}>
-        <div 
-          className={`${styles.optionCard} ${accountType === 'student' ? styles.selected : ''}`}
-          onClick={() => setAccountType('student')}
-        >
-          <div className={styles.optionTitle}>Student</div>
-          <div className={styles.optionDescription}>I want to learn piano with AI.</div>
-        </div>
-        <div 
-          className={`${styles.optionCard} ${accountType === 'teacher' ? styles.selected : ''}`}
-          onClick={() => setAccountType('teacher')}
-        >
-          <div className={styles.optionTitle}>Teacher</div>
-          <div className={styles.optionDescription}>I want to teach and manage students.</div>
-        </div>
-        <div 
-          className={`${styles.optionCard} ${accountType === 'both' ? styles.selected : ''}`}
-          onClick={() => setAccountType('both')}
-        >
-          <div className={styles.optionTitle}>Both</div>
-          <div className={styles.optionDescription}>I’ll be learning and teaching.</div>
-        </div>
-      </div>
-    </motion.div>
-  );
-
-  const renderExperience = () => {
-    const studentExp = ['I’ve never played before', 'Beginner', 'Intermediate', 'Advanced'];
-    const teacherExp = ['Beginner Students', 'Intermediate Students', 'Advanced Students', 'All Skill Levels'];
-    const options = isTeacher ? teacherExp : studentExp;
-
-    return (
-      <motion.div
-        key="experience"
-        initial={{ opacity: 0, x: 20 }}
-        animate={{ opacity: 1, x: 0 }}
-        exit={{ opacity: 0, x: -20 }}
-      >
-        <div className={styles.header}>
-          <h1 className={styles.title}>{isTeacher ? 'Target Student Level' : 'Your Experience'}</h1>
-        </div>
-        <div className={styles.optionsGrid}>
-          {options.map(exp => (
-            <div 
-              key={exp}
-              className={`${styles.optionCard} ${experience === exp ? styles.selected : ''}`}
-              onClick={() => setExperience(exp)}
-            >
-              <div className={styles.optionTitle}>{exp}</div>
-            </div>
-          ))}
-        </div>
-      </motion.div>
-    );
+  const finish = async () => {
+    setSaving(true);
+    const type = accountType || 'student';
+    await completeOnboarding(type, {
+      pianoExperience: experience || '',
+      favoriteGenres: genres,
+      dailyPracticeGoal: goal || '',
+      defaultInstrument: isTeacher ? '' : piano === NO_PIANO ? 'On-screen piano' : piano || '',
+      metronomeVolume: 80,
+    }, isTeacher ? {} : { piano_access: piano, uses_on_screen_piano: piano === NO_PIANO });
+    if (type === 'teacher') navigate('/teacher');
+    else if (placement) navigate('/course/placement');
+    else navigate('/dashboard');
   };
 
-  const renderGenres = () => {
-    const studentList = ['Classical', 'Pop', 'Anime', 'Movie Soundtracks', 'Game Music', 'Jazz', 'Worship', 'Original Songs'];
-    const teacherList = ['Classical Piano', 'Modern & Jazz', 'Sight Reading', 'Music Theory', 'Pop Accompaniment', 'Technique Drills'];
-    const genreList = isTeacher ? teacherList : studentList;
-
-    return (
-      <motion.div
-        key="genres"
-        initial={{ opacity: 0, x: 20 }}
-        animate={{ opacity: 1, x: 0 }}
-        exit={{ opacity: 0, x: -20 }}
-      >
-        <div className={styles.header}>
-          <h1 className={styles.title}>{isTeacher ? 'Teaching Focus' : 'What would you like to learn?'}</h1>
-        </div>
-        <div className={styles.optionsGridMulti}>
-          {genreList.map(genre => (
-            <div 
-              key={genre}
-              className={`${styles.optionCard} ${genres.includes(genre) ? styles.selected : ''}`}
-              onClick={() => toggleGenre(genre)}
-              style={{ alignItems: 'center', textAlign: 'center', padding: '16px' }}
-            >
-              <div className={styles.optionTitle}>{genre}</div>
-            </div>
-          ))}
-        </div>
-      </motion.div>
-    );
-  };
-
-  const renderPractice = () => {
-    const studentTimes = ['10 minutes', '20 minutes', '30 minutes', '45 minutes', '60+ minutes'];
-    const teacherSizes = ['1–5 Students', '5–15 Students', '15–30 Students', '30+ Students'];
-    const options = isTeacher ? teacherSizes : studentTimes;
-
-    return (
-      <motion.div
-        key="practice"
-        initial={{ opacity: 0, x: 20 }}
-        animate={{ opacity: 1, x: 0 }}
-        exit={{ opacity: 0, x: -20 }}
-      >
-        <div className={styles.header}>
-          <h1 className={styles.title}>{isTeacher ? 'Studio Roster Size' : 'Daily Goal'}</h1>
-        </div>
-        <div className={styles.optionsGrid}>
-          {options.map(time => (
-            <div 
-              key={time}
-              className={`${styles.optionCard} ${practiceTime === time ? styles.selected : ''}`}
-              onClick={() => setPracticeTime(time)}
-            >
-              <div className={styles.optionTitle}>{time}</div>
-            </div>
-          ))}
-        </div>
-      </motion.div>
-    );
-  };
-
-  const renderInstrument = () => {
-    // Determine which instruments to show based on role
-    const filtered = instruments.filter(() => true);
-    const options = isTeacher ? filtered : filtered;
-
-    return (
-      <motion.div
-        key="instrument"
-        initial={{ opacity: 0, x: 20 }}
-        animate={{ opacity: 1, x: 0 }}
-        exit={{ opacity: 0, x: -20 }}
-      >
-        <div className={styles.header}>
-          <h1 className={styles.title}>{isTeacher ? 'Studio Equipment' : 'Your Instrument'}</h1>
-        </div>
-        <div className={styles.optionsGrid}>
-          {options.map(inst => (
-            <div 
-              key={inst.id}
-              className={`${styles.optionCard} ${instrument === inst.name ? styles.selected : ''}`}
-              onClick={() => setInstrument(inst.name)}
-            >
-              <div className={styles.optionTitle}>{inst.name}</div>
-            </div>
-          ))}
-        </div>
-      </motion.div>
-    );
-  };
-
-  const renderAssessment = () => (
-    <motion.div
-      key="assessment"
-      initial={{ opacity: 0, x: 20 }}
-      animate={{ opacity: 1, x: 0 }}
-      exit={{ opacity: 0, x: -20 }}
-    >
-      <div className={styles.header}>
-        <Sparkles size={48} color="var(--accent-primary)" style={{ marginBottom: '24px' }} />
-        <h1 className={styles.title}>{isTeacher ? 'AI Teaching Diagnostics' : 'AI Skill Assessment'}</h1>
-      </div>
-      <div className={styles.optionsGrid}>
-        <div 
-          className={`${styles.optionCard} ${takeAssessment === true ? styles.selected : ''}`}
-          onClick={() => setTakeAssessment(true)}
-        >
-          <div className={styles.optionTitle}>{isTeacher ? 'Enable AI Assistant' : "Yes, let's do it"}</div>
-          <div className={styles.optionDescription}>
-            {isTeacher ? 'Automate rhythm diagnostics and assignment tracking.' : 'Play a short piece to calibrate your level.'}
-          </div>
-        </div>
-        <div 
-          className={`${styles.optionCard} ${takeAssessment === false ? styles.selected : ''}`}
-          onClick={() => setTakeAssessment(false)}
-        >
-          <div className={styles.optionTitle}>Skip for now</div>
-          <div className={styles.optionDescription}>
-            {isTeacher ? 'Use manual studio management.' : "We'll generate a default beginner roadmap."}
-          </div>
-        </div>
-      </div>
-    </motion.div>
-  );
-
-  const renderGenerating = () => (
-    <motion.div
-      key="generating"
-      initial={{ opacity: 0, scale: 0.95 }}
-      animate={{ opacity: 1, scale: 1 }}
-      className={styles.loadingScreen}
-    >
-      <Loader2 size={48} className="spin" color="var(--accent-primary)" />
-      <div>
-        <h1 className={styles.title} style={{ marginBottom: '8px' }}>Building your experience...</h1>
-      </div>
-      
-      <div className={styles.loadingList}>
-        <div className={`${styles.loadingItem} ${loadingStep >= 1 ? styles.completed : (loadingStep === 0 ? styles.active : '')}`}>
-          {loadingStep >= 1 ? <Check size={20} /> : <BookOpen size={20} />}
-          {isTeacher ? 'Configuring teacher studio dashboard' : 'Creating your lesson roadmap'}
-        </div>
-        <div className={`${styles.loadingItem} ${loadingStep >= 2 ? styles.completed : (loadingStep === 1 ? styles.active : '')}`}>
-          {loadingStep >= 2 ? <Check size={20} /> : <Target size={20} />}
-          {isTeacher ? 'Preparing student assignment tools' : 'Selecting initial exercises'}
-        </div>
-        <div className={`${styles.loadingItem} ${loadingStep >= 3 ? styles.completed : (loadingStep === 2 ? styles.active : '')}`}>
-          {loadingStep >= 3 ? <Check size={20} /> : <Sparkles size={20} />}
-          Preparing AI recommendations
-        </div>
-      </div>
-    </motion.div>
-  );
-
-  const canProceed = () => {
-    switch (currentStep) {
-      case 0: return true;
-      case 1: return accountType !== null;
-      case 2: return experience !== null;
-      case 3: return genres.length > 0;
-      case 4: return practiceTime !== null;
-      case 5: return instrument !== null;
-      case 6: return takeAssessment !== null;
+  const canProceed = (): boolean => {
+    switch (step) {
+      case 'account': return accountType !== null;
+      case 'experience': return experience !== null;
+      case 'piano': return piano !== null;
+      case 'genres': return genres.length > 0;
+      case 'goal': return goal !== null;
+      case 'placement': return placement !== null;
       default: return false;
+    }
+  };
+  const next = () => (index === steps.length - 1 ? void finish() : setIndex(value => value + 1));
+
+  const screen = (key: string, title: string, body: React.ReactNode, note?: string) => (
+    <motion.div key={key} initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}>
+      <div className={styles.header}>
+        <h1 className={styles.title}>{title}</h1>
+        {note && <p className={styles.optionDescription}>{note}</p>}
+      </div>
+      {body}
+    </motion.div>
+  );
+
+  const render = () => {
+    switch (step) {
+      case 'account': return screen('account', 'Choose account type', <Options label="Account type"
+        choices={[
+          { title: 'Student', description: 'I want to learn piano.' },
+          { title: 'Teacher', description: 'I want to teach and manage students.' },
+          { title: 'Both', description: 'I’ll be learning and teaching.' },
+        ]}
+        selected={accountType ? [accountType[0].toUpperCase() + accountType.slice(1)] : []}
+        onSelect={title => setAccountType(title.toLowerCase() as AccountType)} />);
+      case 'experience': return screen('experience', isTeacher ? 'Target student level' : 'Your piano experience', <Options label="Experience"
+        choices={(isTeacher
+          ? ['Beginner Students', 'Intermediate Students', 'Advanced Students', 'All Skill Levels'].map(title => ({ title }))
+          : [
+            { title: NEVER_PLAYED, description: 'Start from the very first note.' },
+            { title: 'Beginner', description: 'I know a few notes.' },
+            { title: 'Intermediate', description: 'I can play simple songs with both hands.' },
+            { title: 'Advanced', description: 'I can read sheet music.' },
+          ])}
+        selected={experience ? [experience] : []} onSelect={setExperience} />);
+      case 'piano': return screen('piano', 'Do you have a piano?', <Options label="Piano access"
+        choices={[
+          { title: 'I have an acoustic piano' },
+          { title: 'I have a keyboard or digital piano' },
+          { title: NO_PIANO, description: 'No problem. You can learn everything on the on-screen piano.' },
+        ]}
+        selected={piano ? [piano] : []} onSelect={setPiano} />,
+        'Every lesson uses the on-screen piano. Play it with your mouse, touch, or your computer keyboard.');
+      case 'genres': {
+        const list = isTeacher
+          ? ['Classical Piano', 'Modern & Jazz', 'Sight Reading', 'Music Theory', 'Pop Accompaniment', 'Technique Drills']
+          : ['Classical', 'Pop', 'Anime', 'Movie Soundtracks', 'Game Music', 'Jazz', 'Worship', 'Original Songs'];
+        return screen('genres', isTeacher ? 'Teaching focus' : 'What would you like to play?', <Options label="Genres" multi
+          choices={list.map(title => ({ title }))} selected={genres}
+          onSelect={title => setGenres(previous => previous.includes(title) ? previous.filter(item => item !== title) : [...previous, title])} />,
+          'Pick as many as you like.');
+      }
+      case 'goal': return screen('goal', isTeacher ? 'Studio roster size' : 'Daily practice goal', <Options label="Daily goal"
+        choices={(isTeacher ? ['1–5 Students', '5–15 Students', '15–30 Students', '30+ Students'] : ['10 minutes', '20 minutes', '30 minutes', '45 minutes', '60+ minutes']).map(title => ({ title }))}
+        selected={goal ? [goal] : []} onSelect={setGoal} />);
+      case 'placement': return screen('placement', 'Skip what you already know?', <Options label="Placement check"
+        choices={[
+          { title: 'Yes, take the note check', description: 'A short check of the notes and rhythms in Section 1. You start at the first one you miss.' },
+          { title: 'No, start from Unit 1', description: 'You can take the check later from the Course page.' },
+        ]}
+        selected={placement === null ? [] : [placement ? 'Yes, take the note check' : 'No, start from Unit 1']}
+        onSelect={title => setPlacement(title.startsWith('Yes'))} />);
+      default: return null;
     }
   };
 
   return (
     <div className={styles.container}>
       <div className={styles.glow} />
-      <div className={styles.card}>
-        
-        {currentStep > 0 && currentStep < 7 && (
-          <div className={styles.stepper} style={{ position: 'absolute', top: '32px', left: '50%', transform: 'translateX(-50%)' }}>
-            {Array.from({ length: 6 }).map((_, i) => (
-              <div key={i} className={`${styles.stepDot} ${currentStep === i + 1 ? styles.active : ''}`} />
-            ))}
+      <main className={styles.card}>
+        {index >= 0 && (
+          <div className={styles.stepper} style={{ position: 'absolute', top: '32px', left: '50%', transform: 'translateX(-50%)' }}
+            aria-label={`Step ${index + 1} of ${steps.length}`} role="img">
+            {steps.map((name, i) => <div key={name} className={`${styles.stepDot} ${index === i ? styles.active : ''}`} />)}
           </div>
         )}
-
         <div style={{ flex: 1 }}>
           <AnimatePresence mode="wait">
-            {currentStep === 0 && renderWelcome()}
-            {currentStep === 1 && renderAccountType()}
-            {currentStep === 2 && renderExperience()}
-            {currentStep === 3 && renderGenres()}
-            {currentStep === 4 && renderPractice()}
-            {currentStep === 5 && renderInstrument()}
-            {currentStep === 6 && renderAssessment()}
-            {currentStep === 7 && renderGenerating()}
+            {index < 0
+              ? <motion.div key="welcome" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}
+                  className={styles.header} style={{ marginTop: '48px' }}>
+                  <Music size={48} color="var(--accent-primary)" style={{ marginBottom: '24px' }} aria-hidden="true" />
+                  <h1 className={styles.title}>Welcome to Melodix</h1>
+                  <Button variant="primary" onClick={() => setIndex(0)} style={{ padding: '16px 32px', fontSize: '16px' }}>
+                    Get Started <ArrowRight size={20} style={{ marginLeft: '8px' }} />
+                  </Button>
+                </motion.div>
+              : render()}
           </AnimatePresence>
         </div>
-
-        {currentStep > 0 && currentStep < 7 && (
+        {index >= 0 && (
           <div className={styles.actions}>
-            <Button variant="ghost" onClick={() => setCurrentStep(prev => prev - 1)}>
-              Back
-            </Button>
-            <Button variant="primary" onClick={nextStep} disabled={!canProceed()}>
-              {currentStep === 6 ? 'Complete' : 'Continue'} <ChevronRight size={16} style={{ marginLeft: '4px' }} />
+            <Button variant="ghost" onClick={() => setIndex(value => value - 1)} disabled={saving}>Back</Button>
+            <Button variant="primary" onClick={next} disabled={!canProceed() || saving}>
+              {saving ? <><Loader2 size={16} className="spin" /> Saving…</> : index === steps.length - 1 ? 'Finish' : 'Continue'}
+              {!saving && <ChevronRight size={16} style={{ marginLeft: '4px' }} />}
             </Button>
           </div>
         )}
-      </div>
+      </main>
     </div>
   );
 }

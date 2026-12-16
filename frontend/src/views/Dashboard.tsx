@@ -1,59 +1,34 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Flame, BookOpen, Clock, Target, PlayCircle, Loader2, Layers } from 'lucide-react';
+import { Flame, Clock, Target, PlayCircle, Loader2, Layers } from 'lucide-react';
 import { Button } from '../components/Button';
 import { motion } from 'framer-motion';
 import { useUser } from '../context/UserContext';
-import { apiClient } from '../api/client';
 import { courseApi, type ContinueTarget } from '../api/course';
 import { xpService } from '../services/xpService';
 import { studentClassroomApi, type StudentAssignment } from '../api/classroom';
 import type { StudentStats } from '../types/progress';
 import styles from './Dashboard.module.css';
 
-interface CurriculumLesson {
-  id: string;
-  title: string;
-  slug: string;
-  description: string;
-  category: string;
-  difficulty: string;
-  genre: string;
-  estimated_duration: number;
-  display_order: number;
-  objectives: Array<{ id: string; title: string; description: string }>;
-}
-
 export function Dashboard() {
   const navigate = useNavigate();
   const { profile } = useUser();
   const userName = profile.firstName || profile.full_name?.split(' ')[0] || profile.email?.split('@')[0] || 'Musician';
-  const [curriculum, setCurriculum] = useState<CurriculumLesson[]>([]);
   const [stats, setStats] = useState<StudentStats | null>(null);
   const [statsError, setStatsError] = useState(false);
   const [assignments, setAssignments] = useState<StudentAssignment[]>([]);
-  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
-    const fetchCurriculum = async () => {
-      try {
-        const { data } = await apiClient.get('/lessons', { params: { page_size: 20 } });
-        setCurriculum(data.items || []);
-      } catch (err) {
-        console.error('Failed to fetch curriculum lessons:', err);
-        setLoadError('Dashboard data could not be loaded. Please try again.');
-      }
-    };
-    fetchCurriculum();
     xpService.fetchStats().then(setStats).catch(() => setStatsError(true));
     studentClassroomApi.getAssignments().then(setAssignments).catch(() => {});
   }, []);
 
   const [upNext, setUpNext] = useState<ContinueTarget | null>(null);
+  const [newLearner, setNewLearner] = useState(false);
   const [nextError, setNextError] = useState(false);
   const loadNext = () => {
     setNextError(false);
-    courseApi.getPath().then(path => setUpNext(path.continue_target)).catch(() => setNextError(true));
+    courseApi.getPath().then(path => { setUpNext(path.continue_target); setNewLearner(path.new_learner); }).catch(() => setNextError(true));
   };
   useEffect(loadNext, []);
 
@@ -76,9 +51,15 @@ export function Dashboard() {
             {nextError ? (
               <><p role="alert">Your course could not be loaded</p><Button onClick={loadNext}>Retry</Button></>
             ) : upNext ? (
-              <Button variant="primary" onClick={() => navigate(upNext.href)}>
-                <PlayCircle size={18} /> {upNext.label}
-              </Button>
+              <>
+                <Button variant="primary" onClick={() => navigate(upNext.href)}>
+                  <PlayCircle size={18} /> {newLearner ? upNext.label : 'Continue Learning'}
+                </Button>
+                {!newLearner && <p style={{ color: 'var(--text-secondary)', marginTop: 12 }}>Next: {upNext.label.replace(/^Continue: /, '')}</p>}
+                {stats && <p style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-secondary)', marginTop: 'auto' }}>
+                  <Flame size={18} color="var(--status-warning)" aria-hidden="true" /> {stats.streak} day streak · {stats.totalXp ?? 0} XP · Level {stats.level} {stats.levelTitle}
+                </p>}
+              </>
             ) : <Loader2 size={36} className="spin" aria-label="Loading course" />}
           </div>
         </div>
@@ -107,7 +88,7 @@ export function Dashboard() {
                       <circle cx="60" cy="60" r="54" fill="none" stroke="var(--bg-elevated)" strokeWidth="8" />
                       <circle cx="60" cy="60" r="54" fill="none" stroke="var(--accent-primary)" strokeWidth="8" strokeDasharray="339" strokeDashoffset={offset} strokeLinecap="round" style={{ transform: 'rotate(-90deg)', transformOrigin: '50% 50%', transition: 'stroke-dashoffset 0.6s ease' }} />
                     </svg>
-                    <div className={styles.goalText}>{mins}<span style={{ fontSize: '14px', color: 'var(--text-secondary)' }}>/{target}</span></div>
+                    <div className={styles.goalText}>{mins}<span style={{ fontSize: '14px', color: 'var(--text-secondary)' }}>/{target} min</span></div>
                   </>
                 );
               })()}
@@ -165,55 +146,6 @@ export function Dashboard() {
         </section>
       )}
 
-      {/* 3-Tier Curriculum Path Section */}
-      <section className={styles.section} style={{ marginTop: '48px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
-          <h2 className={styles.cardTitle} style={{ marginBottom: 0 }}>
-            <BookOpen size={20} color="var(--accent-primary)" style={{ marginRight: '8px' }} />
-            Structured Curriculum Progression{loadError ? '' : ` (${curriculum.length} Lessons)`}
-          </h2>
-          {stats && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--status-warning)', fontWeight: 600 }}>
-              <Flame size={20} /> {stats.streak} Day Streak • Level {stats.level} {stats.levelTitle}
-            </div>
-          )}
-        </div>
-
-        {curriculum.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: '48px 0', background: 'var(--surface-color)', borderRadius: 'var(--radius-card)' }}>
-            <p style={{ color: 'var(--text-secondary)' }}>{loadError ? 'Lessons could not be loaded.' : 'No lessons available. Please import a song first.'}</p>
-          </div>
-        ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '20px' }}>
-            {curriculum.map((lesson) => (
-              <div 
-                key={lesson.id}
-                className={styles.card}
-                onClick={() => navigate('/learn')}
-                style={{ cursor: 'pointer', transition: 'transform 0.2s ease', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}
-              >
-                <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                    <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--accent-primary)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                      Lesson #{lesson.display_order} • {lesson.category}
-                    </span>
-                    <span style={{ fontSize: '11px', fontWeight: 600, padding: '2px 8px', borderRadius: '10px', background: 'var(--bg-elevated)', color: 'var(--text-secondary)' }}>
-                      {lesson.difficulty}
-                    </span>
-                  </div>
-
-                  <h3 style={{ fontSize: '16px', fontWeight: 600, marginBottom: '8px' }}>{lesson.title}</h3>
-                </div>
-
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '12px', borderTop: '1px solid var(--border-color)', fontSize: '12px', color: 'var(--text-muted)' }}>
-                  <span>{lesson.estimated_duration} mins duration</span>
-                  <span style={{ color: 'var(--accent-primary)', fontWeight: 600 }}>Start Lesson →</span>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
     </motion.div>
   );
 }

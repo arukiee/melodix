@@ -103,8 +103,8 @@
 }
 
 .aiPrediction {
-  background: rgba(96, 165, 250, 0.1);
-  border: 1px solid rgba(96, 165, 250, 0.2);
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
   border-radius: var(--radius-card);
   padding: var(--space-24);
   display: flex;
@@ -113,7 +113,7 @@
 }
 
 .aiIcon {
-  color: var(--semantic-ai);
+  color: var(--accent-primary);
   flex-shrink: 0;
 }
 

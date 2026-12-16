@@ -84,7 +84,7 @@ interface UserContextType {
   updatePrivacy: (updates: Partial<UserProfile['privacy']>) => void;
   saveUserInfo: (fullName: string, avatarUrl?: string) => Promise<void>;
   saveProfile: (updates: Record<string, unknown>) => Promise<void>;
-  completeOnboarding: (accountType: AccountType, preferences: UserProfile['preferences']) => void;
+  completeOnboarding: (accountType: AccountType, preferences: UserProfile['preferences'], learning?: Record<string, unknown>) => Promise<void>;
   switchRole: (role: ActiveRole) => void;
   refreshUser: () => Promise<void>;
 }
@@ -210,7 +210,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
     }));
   };
 
-  const completeOnboarding = async (type: AccountType, preferences: UserProfile['preferences']) => {
+  const completeOnboarding = async (type: AccountType, preferences: UserProfile['preferences'], learning: Record<string, unknown> = {}) => {
     try {
       const role = type === 'teacher' ? 'TEACHER' : 'STUDENT';
       await apiClient.patch('/users/me', { role });
@@ -219,7 +219,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
         preferred_instrument: preferences.defaultInstrument,
         daily_practice_goal: parseInt(String(preferences.dailyPracticeGoal || '').replace(/\D/g, '')) || 30,
         preferred_genres: preferences.favoriteGenres,
-        learning_preferences: { account_type: type },
+        learning_preferences: { ...learning, account_type: type },
       });
       updateProfile({
         accountType: type,

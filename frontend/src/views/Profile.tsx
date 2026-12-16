@@ -1,17 +1,16 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { User, Settings, Shield, Bell, Check, Edit2, LogOut, Trash2, Camera, Link as LinkIcon, Music, Activity } from 'lucide-react';
+import { User, Settings, Check, Edit2, LogOut, Trash2, Camera, Link as LinkIcon, Music, Activity } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
-import { Toggle } from '../components/Toggle';
 import { useUser } from '../context/UserContext';
 import styles from './Profile.module.css';
 import { parseServerDate } from '../services/serverTime';
 
 export function Profile() {
-  const { profile, updateProfile, updatePreferences, updatePrivacy, saveUserInfo, saveProfile, logout } = useUser();
+  const { profile, updateProfile, updatePreferences, saveUserInfo, saveProfile, logout } = useUser();
   const navigate = useNavigate();
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -206,12 +205,12 @@ export function Profile() {
         </div>
       </section>
 
-      {/* 3. Connected Accounts */}
+      {/* 3. Sign-in */}
       <section className={styles.section}>
         <div className={styles.sectionHeader}>
           <h2 className={styles.sectionTitle}>
             <LinkIcon size={20} color="var(--accent-primary)" />
-            Connected Accounts
+            Sign-in
           </h2>
         </div>
         <div className={styles.accountBox} style={{ marginBottom: '16px' }}>
@@ -237,28 +236,6 @@ export function Profile() {
           )}
         </div>
 
-        <div className={styles.accountBox}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-            <div style={{ width: '40px', height: '40px', background: '#FFF', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#000', fontWeight: 'bold' }}>G</div>
-            <div>
-              <div style={{ fontWeight: 500, color: 'var(--text-primary)' }}>Google</div>
-              <div style={{ fontSize: 'var(--text-caption)', color: 'var(--text-secondary)' }}>
-                {profile.authProvider?.includes('GOOGLE') ? profile.email : 'Not connected'}
-              </div>
-            </div>
-          </div>
-          {profile.authProvider?.includes('GOOGLE') ? (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--status-success)', fontSize: 'var(--text-label)', fontWeight: 500 }}>
-              <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: 'var(--status-success)' }} />
-              Connected
-            </div>
-          ) : (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-muted)', fontSize: 'var(--text-label)', fontWeight: 500 }}>
-              <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: 'var(--text-muted)' }} />
-              Not linked
-            </div>
-          )}
-        </div>
       </section>
 
       {/* 4. Preferences */}
@@ -296,93 +273,6 @@ export function Profile() {
           )}
         </div>
 
-        <div>
-          <h3 style={{ fontSize: '14px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '16px' }}>Playback</h3>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div className={styles.infoBlock}>
-                <span className={styles.infoLabel}>Metronome Volume</span>
-                <span className={styles.infoValue}>{profile.preferences.metronomeVolume}%</span>
-              </div>
-              {isEditing && (
-                <input 
-                  type="range" 
-                  min="0" 
-                  max="100" 
-                  value={profile.preferences.metronomeVolume} 
-                  onChange={e => updatePreferences({ metronomeVolume: parseInt(e.target.value) })}
-                  style={{ width: '150px' }}
-                />
-              )}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 5. Privacy */}
-      <section className={styles.section}>
-        <div className={styles.sectionHeader}>
-          <h2 className={styles.sectionTitle}>
-            <Shield size={20} color="var(--accent-primary)" />
-            Privacy
-          </h2>
-        </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          <Toggle 
-            label="Show Practice Time" 
-            description="Allow friends and teachers to see your total practice hours."
-            checked={profile.privacy.showPracticeTime}
-            onChange={(checked) => updatePrivacy({ showPracticeTime: checked })}
-          />
-          <Toggle 
-            label="Show Streak" 
-            description="Display your current daily streak on your public profile."
-            checked={profile.privacy.showStreak}
-            onChange={(checked) => updatePrivacy({ showStreak: checked })}
-          />
-          <Toggle 
-            label="Appear on Leaderboards" 
-            description="Include your stats in weekly global and class leaderboards."
-            checked={profile.privacy.appearOnLeaderboards}
-            onChange={(checked) => updatePrivacy({ appearOnLeaderboards: checked })}
-          />
-          <Toggle 
-            label="Accept Friend Requests" 
-            description="Allow other students to send you friend requests."
-            checked={profile.privacy.acceptFriendRequests}
-            onChange={(checked) => updatePrivacy({ acceptFriendRequests: checked })}
-          />
-        </div>
-      </section>
-
-      {/* 6. Notifications */}
-      <section className={styles.section}>
-        <div className={styles.sectionHeader}>
-          <h2 className={styles.sectionTitle}>
-            <Bell size={20} color="var(--accent-primary)" />
-            Notifications
-          </h2>
-        </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          <Toggle 
-            label="Practice Reminders" 
-            description="Get notified if you haven't met your daily practice goal."
-            checked={true}
-            onChange={() => {}}
-          />
-          <Toggle 
-            label="Assignment Updates" 
-            description="Receive alerts when your teacher assigns new material."
-            checked={true}
-            onChange={() => {}}
-          />
-          <Toggle 
-            label="Teacher Feedback" 
-            description="Get notified when your teacher reviews your performance."
-            checked={true}
-            onChange={() => {}}
-          />
-        </div>
       </section>
 
       {/* 7. Danger Zone */}
@@ -406,7 +296,7 @@ export function Profile() {
           <div className={styles.dangerBox}>
             <div>
               <div style={{ fontWeight: 500, color: 'var(--text-primary)' }}>Reset Progress</div>
-              <div style={{ fontSize: 'var(--text-caption)', color: 'var(--text-secondary)' }}>Clear all learning history and AI assessment data.</div>
+              <div style={{ fontSize: 'var(--text-caption)', color: 'var(--text-secondary)' }}>Clear all learning history and assessment data.</div>
             </div>
             <Button variant="secondary" onClick={handleResetProgress} style={{ color: 'var(--status-error)', borderColor: 'rgba(239, 68, 68, 0.2)' }}>
               <Activity size={16} style={{ marginRight: '8px' }} />
@@ -418,7 +308,7 @@ export function Profile() {
               <div style={{ fontWeight: 500, color: 'var(--text-primary)' }}>Delete Account</div>
               <div style={{ fontSize: 'var(--text-caption)', color: 'var(--text-secondary)' }}>Permanently delete your account and all data.</div>
             </div>
-            <Button variant="primary" onClick={handleDeleteAccount} style={{ background: 'var(--status-error)', color: '#FFF' }}>
+            <Button variant="primary" onClick={handleDeleteAccount} style={{ background: 'var(--status-error)', color: 'var(--text-on-accent)' }}>
               <Trash2 size={16} style={{ marginRight: '8px' }} />
               Delete Account
             </Button>

@@ -138,8 +138,25 @@ export function ExerciseRenderer({ exercise, onComplete }: { exercise: Exercise;
   if (exercise.type === 'locate_note') return <div><StaffNote midi={targetMidi} /><p>Tap the note shown on the staff.</p>
     <FocusKeyboard notes={[]} midiRange={{ start: 60, end: 84 }} activeNote={flash && !wrong ? noteFromMidi(flash) : undefined} wrongNote={wrong && flash ? noteFromMidi(flash) : null} onNotePlay={() => undefined} onPianoNote={note => noteAnswer(note.midi)} /></div>;
 
-  if (exercise.type === 'note_match') return <div><StaffNote midi={targetMidi} /><p>Which note is shown?</p>
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 16 }}>{options.map((midi, index) => <button key={`${midi}-${index}`} onClick={() => noteAnswer(midi)} style={{ minWidth: 88, padding: '12px 20px', border: '1px solid var(--border-hover)', borderRadius: 12, background: 'var(--bg-elevated)', color: 'var(--text-primary)', fontSize: 16, fontWeight: 600 }}>{noteFromMidi(midi).name}</button>)}</div></div>;
+  if (exercise.type === 'note_match') {
+    // Letters first: beginners name C-G on the staff; octave numbers come later in the course.
+    const lettersOnly = !payload.show_octave;
+    const target = noteFromMidi(targetMidi);
+    const choices = lettersOnly
+      ? [0, 2, 4, 5, 7, 9, 11].map(step => targetMidi - (targetMidi % 12) + step)
+          .filter(midi => midi !== targetMidi).slice(0, 3).concat(targetMidi).sort((a, b) => a - b)
+      : options;
+    return <div><StaffNote midi={targetMidi} /><p>Which note is shown?</p>
+      <div role="group" aria-label="Note names" style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 16 }}>{choices.map((midi, index) => {
+        const name = noteFromMidi(midi).name;
+        const shown = lettersOnly ? name.replace(/\d+$/, '') : name;
+        const mark = flash === midi ? (midi === targetMidi ? ' ✓' : ' ✗') : '';
+        return <button key={`${midi}-${index}`} type="button" disabled={completed} onClick={() => noteAnswer(midi)}
+          aria-label={`${shown}${mark ? (midi === targetMidi ? ', correct' : ', wrong') : ''}`}
+          style={{ minWidth: 88, padding: '12px 20px', border: `2px solid ${mark ? (midi === targetMidi ? '#16a34a' : '#dc2626') : 'var(--border-hover)'}`, borderRadius: 12, background: 'var(--bg-elevated)', color: 'var(--text-primary)', fontSize: 16, fontWeight: 600 }}>{shown}{mark}</button>;
+      })}</div>
+      {completed && <p role="status">{wrong ? `Not quite. This note is ${lettersOnly ? target.name.replace(/\d+$/, '') : target.name}.` : 'Correct!'}</p>}</div>;
+  }
 
   if (exercise.type === 'rhythm_tap') return <div><h3>Tap this rhythm</h3><p style={{ fontSize: 30 }}>{pattern.map((beat, index) => <span key={index} style={{ marginRight: 14 }}>{beat === null ? '𝄽' : beat === 2 ? '𝅗𝅥' : beat === .5 ? '♪' : '♩'}</span>)}</p>
     {!started ? <button onClick={() => void startRhythm()}>Start metronome · {bpm} BPM</button> : <button onClick={tap}>Tap · {taps.length + 1}/{requiredTaps}</button>}</div>;
@@ -151,9 +168,12 @@ export function ExerciseRenderer({ exercise, onComplete }: { exercise: Exercise;
     <button onClick={() => { const correct = order.join(',') === [...notesToOrder].sort((a, b) => a - b).join(','); finish({ correct, score_delta: correct ? 1000 : 0, played_note: order.join(',') }); }}>Check order</button></div>;
 
   if (exercise.type === 'create_note') return <div><h3>Place a quarter note on {noteFromMidi(targetMidi).name}</h3>
-    <button draggable onDragStart={event => event.dataTransfer.setData('text/plain', 'quarter')}>♩ Quarter note</button>
-    <StaffNote midi={selected ?? undefined} onPlace={midi => { setSelected(midi); const correct = midi === targetMidi; finish({ correct, score_delta: correct ? 1000 : 0, played_note: noteFromMidi(midi).name }); }} />
-    <p>Drag the note onto the correct line or space.</p></div>;
+    <p>Click or tap a line or space, drag the note there, or use the arrow keys and Enter.</p>
+    <div style={{ marginBottom: 12 }}><span draggable onDragStart={event => event.dataTransfer.setData('text/plain', 'quarter')}
+      style={{ display: 'inline-block', padding: '6px 12px', borderRadius: 8, border: '1px solid var(--border-hover)', cursor: 'grab' }}>♩ Quarter note</span></div>
+    <StaffNote midi={selected ?? undefined} answer={selected === null ? undefined : targetMidi}
+      onPlace={midi => { setSelected(midi); const correct = midi === targetMidi; setWrong(!correct); finish({ correct, score_delta: correct ? 1000 : 0, played_note: noteFromMidi(midi).name }); }} />
+    {selected !== null && <p role="status">{selected === targetMidi ? '✓ Correct!' : `✗ That is ${noteFromMidi(selected).name}. ${noteFromMidi(targetMidi).name} goes where the green note is.`}</p>}</div>;
 
   return <p role="alert">Unsupported exercise type: {exercise.type}</p>;
 }

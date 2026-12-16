@@ -16,7 +16,7 @@
 
 .primary {
   background-color: var(--accent-primary);
-  color: #000000;
+  color: var(--text-on-accent);
 }
 
 .primary:hover {

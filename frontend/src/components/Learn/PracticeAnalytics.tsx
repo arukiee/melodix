@@ -203,7 +203,7 @@ export const PracticeAnalytics: React.FC = () => {
                   cursor: 'default',
                 }}
               >
-                <span style={{ fontSize: '1rem' }}>{a.emoji}</span>
+                <Award size={16} color="#f59e0b" aria-hidden="true" />
                 <span style={{ color: 'var(--text-secondary)' }}>{a.title}</span>
               </div>
             ))}

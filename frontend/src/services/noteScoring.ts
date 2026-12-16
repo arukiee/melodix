@@ -21,7 +21,64 @@ export interface NoteResult {
 export interface NoteScore {
   notes: NoteResult[];
   extraNotes: PlayedNote[];
+  /** Correct pitch and on time, out of all expected notes (drives XP and stars). */
   accuracy: number;
+  /** Right key pressed, whatever the timing. */
+  pitchAccuracy: number;
+  /** Of the right keys, how many landed inside the timing window. */
+  timingAccuracy: number;
+  /** Tempo-independent: do the gaps between notes keep the song's proportions? */
+  rhythmAccuracy: number;
+}
+
+const GAP_COST = 0.75; // a miss plus an extra (1.5) costs more than one wrong key (1)
+const CHORD_WINDOW_S = 0.05;
+
+/**
+ * Align played notes to the expected notes with dynamic time warping (an edit-distance DP that
+ * allows misses and extras), so one early or extra note cannot shift every later match.
+ */
+function alignNotes(expected: ExpectedNote[], played: PlayedNote[]): Array<[number | null, number | null]> {
+  const rows = expected.length;
+  const cols = played.length;
+  const cost = Array.from({ length: rows + 1 }, (_, i) => Array.from({ length: cols + 1 }, (_, j) => (i + j) * GAP_COST));
+  for (let i = 1; i <= rows; i += 1) {
+    for (let j = 1; j <= cols; j += 1) {
+      const pitchCost = expected[i - 1].pitch === played[j - 1].pitch ? 0 : 1;
+      const timeCost = 0.5 * Math.min(1, Math.abs(played[j - 1].time - expected[i - 1].startTime) / 2);
+      cost[i][j] = Math.min(cost[i - 1][j - 1] + pitchCost + timeCost, cost[i - 1][j] + GAP_COST, cost[i][j - 1] + GAP_COST);
+    }
+  }
+  const path: Array<[number | null, number | null]> = [];
+  let i = rows;
+  let j = cols;
+  while (i > 0 || j > 0) {
+    if (i > 0 && j > 0) {
+      const pitchCost = expected[i - 1].pitch === played[j - 1].pitch ? 0 : 1;
+      const timeCost = 0.5 * Math.min(1, Math.abs(played[j - 1].time - expected[i - 1].startTime) / 2);
+      if (Math.abs(cost[i][j] - (cost[i - 1][j - 1] + pitchCost + timeCost)) < 1e-9) {
+        path.push([i - 1, j - 1]); i -= 1; j -= 1; continue;
+      }
+    }
+    if (i > 0 && (j === 0 || Math.abs(cost[i][j] - (cost[i - 1][j] + GAP_COST)) < 1e-9)) {
+      path.push([i - 1, null]); i -= 1;
+    } else {
+      path.push([null, j - 1]); j -= 1;
+    }
+  }
+  return path.reverse();
+}
+
+/** Share of note-to-note gaps within 25% of the expected gap, after scaling to the player's own tempo. */
+function rhythmAccuracy(pairs: Array<[ExpectedNote, PlayedNote]>): number {
+  const gaps = pairs.slice(1)
+    .map(([target, note], k) => [target.startTime - pairs[k][0].startTime, note.time - pairs[k][1].time])
+    .filter(([expectedGap]) => expectedGap > CHORD_WINDOW_S);
+  if (!gaps.length) return pairs.length ? 1 : 0;
+  const ratios = gaps.map(([expectedGap, playedGap]) => playedGap / expectedGap).sort((a, b) => a - b);
+  const tempo = ratios[Math.floor(ratios.length / 2)];
+  if (!(tempo > 0)) return 0;
+  return gaps.filter(([expectedGap, playedGap]) => Math.abs(playedGap / (expectedGap * tempo) - 1) <= 0.25).length / gaps.length;
 }
 
 export function scoreNotes(
@@ -29,32 +86,42 @@ export function scoreNotes(
   played: PlayedNote[],
   toleranceMs = 150,
 ): NoteScore {
-  const available = played.map((note, index) => ({ ...note, index }));
-  const notes: NoteResult[] = expected.map((target) => {
-    const samePitch = available.filter((note) => note.pitch === target.pitch);
-    const candidate = (samePitch.length ? samePitch : available)
-      .sort((a, b) => Math.abs(a.time - target.startTime) - Math.abs(b.time - target.startTime))[0];
+  // Order chord tones by pitch so simultaneous notes line up whichever key went down first.
+  const order = expected.map((_, index) => index)
+    .sort((a, b) => expected[a].startTime - expected[b].startTime || expected[a].pitch - expected[b].pitch);
+  const sortedPlayed = [...played]
+    .sort((a, b) => Math.round(a.time / CHORD_WINDOW_S) - Math.round(b.time / CHORD_WINDOW_S) || a.pitch - b.pitch || a.time - b.time);
+  const sortedExpected = order.map(index => expected[index]);
 
-    if (!candidate) {
-      return { expectedPitch: target.pitch, playedPitch: null, result: 'missed', timingOffsetMs: null };
+  const notes: NoteResult[] = new Array(expected.length);
+  const extraNotes: PlayedNote[] = [];
+  const pitchPairs: Array<[ExpectedNote, PlayedNote]> = [];
+  for (const [e, p] of alignNotes(sortedExpected, sortedPlayed)) {
+    if (e === null) { extraNotes.push(sortedPlayed[p!]); continue; }
+    const target = sortedExpected[e];
+    const slot = order[e];
+    if (p === null) {
+      notes[slot] = { expectedPitch: target.pitch, playedPitch: null, result: 'missed', timingOffsetMs: null };
+      continue;
     }
-
-    available.splice(available.findIndex((note) => note.index === candidate.index), 1);
+    const candidate = sortedPlayed[p];
     const offsetMs = (candidate.time - target.startTime) * 1000;
-    if (candidate.pitch !== target.pitch) {
-      return { expectedPitch: target.pitch, playedPitch: candidate.pitch, result: 'wrong_pitch', timingOffsetMs: offsetMs };
+    let result: NoteResultType;
+    if (candidate.pitch !== target.pitch) result = 'wrong_pitch';
+    else {
+      pitchPairs.push([target, candidate]);
+      result = Math.abs(offsetMs) <= toleranceMs ? 'correct' : offsetMs < 0 ? 'early' : 'late';
     }
-    if (Math.abs(offsetMs) <= toleranceMs) {
-      return { expectedPitch: target.pitch, playedPitch: candidate.pitch, result: 'correct', timingOffsetMs: offsetMs };
-    }
-    return {
-      expectedPitch: target.pitch,
-      playedPitch: candidate.pitch,
-      result: offsetMs < 0 ? 'early' : 'late',
-      timingOffsetMs: offsetMs,
-    };
-  });
+    notes[slot] = { expectedPitch: target.pitch, playedPitch: candidate.pitch, result, timingOffsetMs: offsetMs };
+  }
 
   const correct = notes.filter((note) => note.result === 'correct').length;
-  return { notes, extraNotes: available, accuracy: expected.length ? correct / expected.length : 1 };
+  return {
+    notes,
+    extraNotes,
+    accuracy: expected.length ? correct / expected.length : 1,
+    pitchAccuracy: expected.length ? pitchPairs.length / expected.length : 1,
+    timingAccuracy: pitchPairs.length ? correct / pitchPairs.length : 0,
+    rhythmAccuracy: rhythmAccuracy(pitchPairs),
+  };
 }

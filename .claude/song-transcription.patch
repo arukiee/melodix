@@ -1,0 +1,566 @@
+diff --git a/backend/app/api/import_song.py b/backend/app/api/import_song.py
+index ab390c7..01bed03 100644
+--- a/backend/app/api/import_song.py
++++ b/backend/app/api/import_song.py
+@@ -1,11 +1,24 @@
++import hashlib
++import importlib.util
+ import logging
++import os
++import shutil
++import subprocess
++import tempfile
++from datetime import datetime, timezone
++
+ from fastapi import APIRouter, UploadFile, File, HTTPException
++from fastapi.concurrency import run_in_threadpool
+ from sqlalchemy.orm import Session
+ from fastapi import Depends
+ 
+ from app.api.deps import get_current_user
+ from app.core.database import get_db
++from app.models.audio_asset import AudioAsset
++from app.models.processing_job import ProcessingJob, ProcessingJobStage
+ from app.models.song import Song
++from app.models.transcription import Transcription
++from app.models.transcription_note import TranscriptionNote
+ from app.models.user import User
+ from app.schemas.import_schema import (
+     ImportPreviewResponse, ImportCommitResponse, ChordInfo, MissionInfo
+@@ -55,7 +68,7 @@ def _validate_upload(file_bytes: bytes, filename: str):
+         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+ 
+ 
+-async def _read_upload_file(file: UploadFile) -> bytes:
++async def _read_upload_file(file: UploadFile, max_bytes: int = MAX_FILE_SIZE_BYTES) -> bytes:
+     """Read a file in bounded chunks and reject oversize uploads before processing."""
+     chunks: list[bytes] = []
+     total_size = 0
+@@ -64,10 +77,11 @@ async def _read_upload_file(file: UploadFile) -> bytes:
+         if not chunk:
+             break
+         total_size += len(chunk)
+-        if total_size > MAX_FILE_SIZE_BYTES:
++        if total_size > max_bytes:
+             raise HTTPException(
+                 status_code=413,
+-                detail=f"File too large ({total_size / (1024 * 1024):.1f} MB). Maximum allowed: 5 MB."
++                detail=f"File too large ({total_size / (1024 * 1024):.1f} MB). "
++                       f"Maximum allowed: {max_bytes // (1024 * 1024)} MB."
+             )
+         chunks.append(chunk)
+     return b"".join(chunks)
+@@ -270,3 +284,154 @@ async def commit_import(
+         success=True, song_id=str(new_song.id),
+         message=f"Successfully imported: {title}"
+     )
++
++
++MAX_AUDIO_BYTES = 25 * 1024 * 1024  # about 3 minutes of MP3; transcription runs in the request
++
++
++def _transcribe_melody(audio_path: str, filename: str) -> tuple[list, float]:
++    """Audio -> (Demucs stem when installed) -> Basic Pitch -> one playable melody line.
++
++    Returns cleaned (start, end, pitch, velocity, confidence) events and the detected BPM.
++    """
++    import librosa
++    from basic_pitch.inference import predict
++    from app.services.music_engine.melody_processor import _tempo_grid, clean_melody_events
++    from app.services.music_engine.source_separator import choose_stem, separate_audio
++    from app.services.music_engine.transcription_service import TranscriptionService
++
++    separated_dir = None
++    path = audio_path
++    try:
++        if importlib.util.find_spec("demucs"):
++            separated_dir = tempfile.mkdtemp(prefix="melodix-stems-")
++            path = separate_audio(audio_path, separated_dir, choose_stem(filename))
++        # Same tuned thresholds as the Celery pipeline (TranscriptionService.transcribe).
++        model_output, _, note_events = predict(
++            path, onset_threshold=0.50, frame_threshold=0.30, minimum_note_length=50.0,
++            minimum_frequency=80.0, maximum_frequency=3000.0,
++        )
++        notes = TranscriptionService()._compute_note_confidence(note_events, model_output)
++        melody = clean_melody_events(notes, path)
++        y, sample_rate = librosa.load(path, sr=22050, mono=True)
++        bpm = round(15.0 / _tempo_grid(y, sample_rate))  # grid is one sixteenth note
++        return melody, bpm
++    finally:
++        if separated_dir:
++            shutil.rmtree(separated_dir, ignore_errors=True)
++
++
++@router.post(
++    "/audio",
++    response_model=ImportCommitResponse,
++    summary="Turn a song recording into a playable piano melody",
++    description="Transcribes an uploaded recording (MP3, WAV, FLAC, OGG, M4A) with Basic Pitch, "
++                "keeps one playable melody line, and saves it as a private song the uploader can "
++                "practice right away. Runs in the request: no MinIO or Celery needed.",
++    responses={
++        413: {"description": "File exceeds maximum size (25 MB)."},
++        415: {"description": "Not a supported audio file."},
++        422: {"description": "No playable melody was found in the recording."},
++        503: {"description": "Transcription dependencies are not installed."},
++    },
++)
++async def import_audio(
++    file: UploadFile = File(...),
++    db: Session = Depends(get_db),
++    current_user: User = Depends(get_current_user),
++):
++    from app.api.audio import _detect_format_from_bytes
++
++    content = await _read_upload_file(file, MAX_AUDIO_BYTES)
++    audio_format = _detect_format_from_bytes(content[:16])
++    if audio_format not in {"mp3", "wav", "flac", "ogg", "m4a"}:
++        raise HTTPException(status_code=415, detail="Upload an MP3, WAV, FLAC, OGG or M4A recording.")
++
++    file_hash = hashlib.sha256(content).hexdigest()
++    existing = db.query(AudioAsset).filter(AudioAsset.file_hash_sha256 == file_hash).first()
++    if existing:
++        if existing.user_id == current_user.id and existing.song_id:
++            return ImportCommitResponse(success=True, song_id=str(existing.song_id),
++                                        message="This recording was already transcribed.")
++        raise HTTPException(status_code=409, detail="This recording was already uploaded.")
++
++    filename = file.filename or "recording"
++    title = os.path.splitext(os.path.basename(filename))[0][:255] or "My recording"
++    work_dir = tempfile.mkdtemp(prefix="melodix-audio-")
++    try:
++        audio_path = os.path.join(work_dir, f"original.{audio_format}")
++        with open(audio_path, "wb") as handle:
++            handle.write(content)
++        if audio_format == "m4a":
++            # libsndfile cannot decode AAC; ffmpeg converts it when installed.
++            if not shutil.which("ffmpeg"):
++                raise HTTPException(status_code=415, detail="M4A needs ffmpeg installed. Upload an MP3 or WAV instead.")
++            wav_path = os.path.join(work_dir, "original.wav")
++            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", audio_path, wav_path],
++                           check=True, timeout=300)
++            audio_path = wav_path
++        melody, bpm = await run_in_threadpool(_transcribe_melody, audio_path, filename)
++    except ImportError as exc:
++        logger.error("Audio transcription dependencies missing", exc_info=exc)
++        raise HTTPException(status_code=503, detail="Transcription is not installed. Run: pip install basic-pitch librosa")
++    except HTTPException:
++        raise
++    except Exception as exc:
++        logger.error("Audio transcription failed", exc_info=exc)
++        raise HTTPException(status_code=422, detail="Could not read notes from this recording.")
++    finally:
++        shutil.rmtree(work_dir, ignore_errors=True)
++
++    if not melody:
++        raise HTTPException(status_code=422, detail="No playable melody was found in this recording.")
++
++    from app.services.music_engine.transcription_service import midi_to_note_name
++
++    song = Song(
++        title=title, composer="Unknown", difficulty="Level 1", bpm=bpm,
++        educational_category="Transcribed", learning_objectives=[], skills_required=[],
++        skills_reinforced=[], prerequisite_lesson_slugs=[], missions=[], sections=[], steps=[],
++        is_public=False, created_by=current_user.id,
++    )
++    db.add(song)
++    db.flush()
++    # The practice curriculum reads timed notes from the song's latest transcription
++    # (practice_session_service._get_song_notes), so store them there.
++    asset = AudioAsset(
++        user_id=current_user.id, song_id=song.id, source_type="USER_UPLOAD",
++        original_filename=filename[:512], file_hash_sha256=file_hash,
++        storage_path="not-stored", format=audio_format, file_size_bytes=len(content), is_valid=True,
++    )
++    db.add(asset)
++    db.flush()
++    now = datetime.now(timezone.utc)
++    job = ProcessingJob(
++        audio_asset_id=asset.id, user_id=current_user.id, song_id=song.id,
++        status=ProcessingJobStage.COMPLETED.value, progress_percent=100, pipeline_version="sync-1.0",
++        stage_log=[], started_at=now, completed_at=now,
++    )
++    db.add(job)
++    db.flush()
++    transcription = Transcription(
++        processing_job_id=job.id, audio_asset_id=asset.id, song_id=song.id,
++        model_name="basic-pitch+melody", model_version="0.4", note_count=len(melody),
++        duration_seconds=round(max(event[1] for event in melody), 3),
++    )
++    db.add(transcription)
++    db.flush()
++    for index, (start, end, pitch, velocity, confidence) in enumerate(melody):
++        db.add(TranscriptionNote(
++            transcription_id=transcription.id, sequence_index=index, midi_number=int(pitch),
++            note_name=midi_to_note_name(int(pitch)), start_time=round(float(start), 6),
++            end_time=round(float(end), 6), duration=round(float(end) - float(start), 6),
++            velocity=min(127, max(0, int(velocity))), confidence=round(float(confidence), 4),
++            hand="RIGHT",
++        ))
++    try:
++        db.commit()
++    except Exception:
++        db.rollback()
++        raise
++
++    return ImportCommitResponse(success=True, song_id=str(song.id),
++                                message=f"Transcribed {len(melody)} notes from {title}.")
+diff --git a/backend/tests/test_audio_import.py b/backend/tests/test_audio_import.py
+new file mode 100644
+index 0000000..5e1ca62
+--- /dev/null
++++ b/backend/tests/test_audio_import.py
+@@ -0,0 +1,55 @@
++import io
++import uuid
++import wave
++from unittest.mock import patch
++
++from fastapi.testclient import TestClient
++
++from app.factory import create_app
++
++
++def _wav_bytes() -> bytes:
++    buffer = io.BytesIO()
++    with wave.open(buffer, "wb") as handle:
++        handle.setnchannels(1)
++        handle.setsampwidth(2)
++        handle.setframerate(22050)
++        handle.writeframes(bytes(4096) + uuid.uuid4().bytes)  # unique hash per run
++    return buffer.getvalue()
++
++
++def test_audio_upload_becomes_a_practicable_song():
++    client = TestClient(create_app())
++    email = f"audio_{uuid.uuid4()}@example.com"
++    assert client.post("/auth/register", json={"email": email, "full_name": "Audio", "password": "password123"}).status_code == 200
++    token = client.post("/auth/login", data={"username": email, "password": "password123"}).json()["access_token"]
++    headers = {"Authorization": f"Bearer {token}"}
++    melody = [(0.0, 0.5, 60, 80, 0.9), (0.5, 1.0, 62, 80, 0.9), (1.0, 2.0, 64, 80, 0.9)]
++    audio = _wav_bytes()
++
++    with patch("app.api.import_song._transcribe_melody", return_value=(melody, 120)) as transcribe:
++        res = client.post("/api/v1/import/audio", headers=headers,
++                          files={"file": ("My Song.wav", io.BytesIO(audio), "audio/wav")})
++        assert res.status_code == 200, res.text
++        song_id = res.json()["song_id"]
++        again = client.post("/api/v1/import/audio", headers=headers,
++                            files={"file": ("My Song.wav", io.BytesIO(audio), "audio/wav")})
++        assert again.json()["song_id"] == song_id
++        assert transcribe.call_count == 1
++
++    practice = client.get(f"/api/v1/practice/songs/{song_id}", headers=headers)
++    assert practice.status_code == 200, practice.text
++    body = practice.json()
++    notes = [event["note"] for group in body.get("levels", []) + body.get("phases", [])
++             for mission in group["missions"] for event in mission.get("expectedEvents", [])]
++    assert {"C4", "D4", "E4"} <= set(notes)
++
++
++def test_audio_upload_rejects_non_audio():
++    client = TestClient(create_app())
++    email = f"audio_{uuid.uuid4()}@example.com"
++    client.post("/auth/register", json={"email": email, "full_name": "Audio", "password": "password123"})
++    token = client.post("/auth/login", data={"username": email, "password": "password123"}).json()["access_token"]
++    res = client.post("/api/v1/import/audio", headers={"Authorization": f"Bearer {token}"},
++                      files={"file": ("notes.txt", io.BytesIO(b"hello" * 100), "text/plain")})
++    assert res.status_code == 415
+diff --git a/frontend/package.json b/frontend/package.json
+index 42f432a..4e1ff12 100644
+--- a/frontend/package.json
++++ b/frontend/package.json
+@@ -13,6 +13,7 @@
+     "test:activity": "tsc --ignoreConfig --target ES2023 --lib ES2023,DOM --module NodeNext --moduleResolution NodeNext --outDir node_modules/.tmp/activity-tests --skipLibCheck --types node tests/practiceActivity.test.ts src/services/practiceActivity.ts && node --test node_modules/.tmp/activity-tests/tests/practiceActivity.test.js",
+     "test:time": "tsc --ignoreConfig --target ES2023 --lib ES2023,DOM --module NodeNext --moduleResolution NodeNext --outDir node_modules/.tmp/time-tests --skipLibCheck --types node tests/serverTime.test.ts src/services/serverTime.ts && node --test node_modules/.tmp/time-tests/tests/serverTime.test.js",
+     "test:result": "tsc --ignoreConfig --target ES2023 --lib ES2023,DOM --module NodeNext --moduleResolution NodeNext --outDir node_modules/.tmp/result-tests --skipLibCheck --types node tests/lessonResult.test.ts src/services/lessonResult.ts && node --test node_modules/.tmp/result-tests/tests/lessonResult.test.js",
++    "test:scoring": "tsc --ignoreConfig --ignoreDeprecations 6.0 --target ES2023 --lib ES2023,DOM --module commonjs --moduleResolution node --outDir node_modules/.tmp/scoring-tests --skipLibCheck --types node src/services/noteScoring.test.ts src/services/noteScoring.ts && node node_modules/.tmp/scoring-tests/noteScoring.test.js",
+     "test:songrun": "tsc --ignoreConfig --target ES2023 --lib ES2023,DOM --module NodeNext --moduleResolution NodeNext --outDir node_modules/.tmp/songrun-tests --skipLibCheck --types node tests/songRun.test.ts src/services/songRun.ts src/services/songScoring.ts && node --test node_modules/.tmp/songrun-tests/tests/songRun.test.js"
+   },
+   "dependencies": {
+diff --git a/frontend/src/api/audio.ts b/frontend/src/api/audio.ts
+index 99081de..ea7482e 100644
+--- a/frontend/src/api/audio.ts
++++ b/frontend/src/api/audio.ts
+@@ -59,6 +59,23 @@ export async function uploadAudio(file: File, songId?: string): Promise<{ audio_
+   }
+ }
+ 
++/** Turn an uploaded recording, MIDI or MusicXML file into a private song the learner can practice. */
++export async function importSongFile(file: File): Promise<{ song_id: string; message: string }> {
++  const formData = new FormData();
++  formData.append('file', file);
++  const isAudio = /\.(mp3|wav|flac|ogg|m4a)$/i.test(file.name);
++  try {
++    const { data } = await apiClient.post(isAudio ? '/api/v1/import/audio' : '/api/v1/import/commit', formData, {
++      headers: { 'Content-Type': 'multipart/form-data' },
++      timeout: 10 * 60 * 1000, // transcription runs in the request
++    });
++    if (!data.success || !data.song_id) throw new Error(data.message || 'Import failed');
++    return data;
++  } catch (error: any) {
++    throw new Error(error.response?.data?.detail || error.message || 'Import failed');
++  }
++}
++
+ export async function getAudioAssets(): Promise<AudioAsset[]> {
+   const { data } = await apiClient.get<AudioAsset[]>('/api/v1/audio');
+   return data;
+diff --git a/frontend/src/components/Studio/PerformModeWorkspace.tsx b/frontend/src/components/Studio/PerformModeWorkspace.tsx
+index 7f4b575..46b61fa 100644
+--- a/frontend/src/components/Studio/PerformModeWorkspace.tsx
++++ b/frontend/src/components/Studio/PerformModeWorkspace.tsx
+@@ -46,6 +46,7 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
+   const [inputMode, setInputMode] = useState<'keyboard' | 'microphone'>('keyboard');
+   const [feedback, setFeedback] = useState('Choose your input and start when ready.');
+   const [mistakeResults, setMistakeResults] = useState<NoteResult[]>([]);
++  const [breakdown, setBreakdown] = useState<{ pitch: number; timing: number; rhythm: number } | null>(null);
+   const [analysisError, setAnalysisError] = useState<string | null>(null);
+   const [analysisSaving, setAnalysisSaving] = useState(false);
+   const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
+@@ -109,6 +110,7 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
+     );
+     setCorrect(result.notes.filter(note => note.result === 'correct').length);
+     setMistakeResults(result.notes);
++    setBreakdown({ pitch: result.pitchAccuracy, timing: result.timingAccuracy, rhythm: result.rhythmAccuracy });
+     setIsComplete(true);
+     setFeedback('Performance complete.');
+     if (!isTargetedDrill) setPerformanceScore(Math.round(result.accuracy * 100));
+@@ -164,6 +166,7 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
+     controller.stopPlayback();
+     setCorrect(0);
+     setMistakeResults([]);
++    setBreakdown(null);
+     setAnalysisError(null);
+     setFeedback('Listen for the next note and play it in time.');
+     setAudioCaptureError(null);
+@@ -337,6 +340,11 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
+               {[
+                 { label: 'Accuracy', value: `${accuracy}%`, color: accuracy >= 85 ? '#22c55e' : '#f59e0b' },
+                 { label: 'Notes Hit', value: `${correct}/${events.length}`, color: '#60a5fa' },
++                ...(breakdown ? [
++                  { label: 'Right Keys', value: `${Math.round(breakdown.pitch * 100)}%`, color: '#60a5fa' },
++                  { label: 'On Time', value: `${Math.round(breakdown.timing * 100)}%`, color: '#60a5fa' },
++                  { label: 'Rhythm', value: `${Math.round(breakdown.rhythm * 100)}%`, color: '#60a5fa' },
++                ] : []),
+               ].map(({ label, value, color }) => (
+                 <div key={label} style={{
+                   background: 'var(--bg-card)',
+diff --git a/frontend/src/services/noteScoring.test.ts b/frontend/src/services/noteScoring.test.ts
+index 45b278f..d0edeb8 100644
+--- a/frontend/src/services/noteScoring.test.ts
++++ b/frontend/src/services/noteScoring.test.ts
+@@ -19,3 +19,16 @@ assert(
+   ).notes.every((note) => note.result === 'correct'),
+   'chord',
+ );
++
++// An early extra note must not push every later note out of place.
++const melody = [60, 62, 64, 65].map((pitch, index) => ({ pitch, startTime: index * 0.5, duration: 0.5 }));
++const withExtra = scoreNotes(melody, [{ pitch: 59, time: 0.1 }, ...melody.map(note => ({ pitch: note.pitch, time: note.startTime }))]);
++assert(withExtra.accuracy === 1 && withExtra.extraNotes.length === 1, 'extra note does not shift matches');
++
++// Playing the whole tune at half speed keeps the rhythm but loses the timing.
++const halfSpeed = scoreNotes(melody, melody.map(note => ({ pitch: note.pitch, time: 0.2 + note.startTime * 2 })));
++assert(halfSpeed.pitchAccuracy === 1 && halfSpeed.rhythmAccuracy === 1 && halfSpeed.accuracy < 1, 'tempo-independent rhythm');
++
++// Uneven gaps lower the rhythm score.
++const uneven = scoreNotes(melody, [0, 0.2, 1.2, 1.5].map((time, index) => ({ pitch: melody[index].pitch, time })));
++assert(uneven.rhythmAccuracy < 1, 'uneven rhythm');
+diff --git a/frontend/src/services/noteScoring.ts b/frontend/src/services/noteScoring.ts
+index 00aac39..cb7a529 100644
+--- a/frontend/src/services/noteScoring.ts
++++ b/frontend/src/services/noteScoring.ts
+@@ -21,7 +21,64 @@ export interface NoteResult {
+ export interface NoteScore {
+   notes: NoteResult[];
+   extraNotes: PlayedNote[];
++  /** Correct pitch and on time, out of all expected notes (drives XP and stars). */
+   accuracy: number;
++  /** Right key pressed, whatever the timing. */
++  pitchAccuracy: number;
++  /** Of the right keys, how many landed inside the timing window. */
++  timingAccuracy: number;
++  /** Tempo-independent: do the gaps between notes keep the song's proportions? */
++  rhythmAccuracy: number;
++}
++
++const GAP_COST = 0.75; // a miss plus an extra (1.5) costs more than one wrong key (1)
++const CHORD_WINDOW_S = 0.05;
++
++/**
++ * Align played notes to the expected notes with dynamic time warping (an edit-distance DP that
++ * allows misses and extras), so one early or extra note cannot shift every later match.
++ */
++function alignNotes(expected: ExpectedNote[], played: PlayedNote[]): Array<[number | null, number | null]> {
++  const rows = expected.length;
++  const cols = played.length;
++  const cost = Array.from({ length: rows + 1 }, (_, i) => Array.from({ length: cols + 1 }, (_, j) => (i + j) * GAP_COST));
++  for (let i = 1; i <= rows; i += 1) {
++    for (let j = 1; j <= cols; j += 1) {
++      const pitchCost = expected[i - 1].pitch === played[j - 1].pitch ? 0 : 1;
++      const timeCost = 0.5 * Math.min(1, Math.abs(played[j - 1].time - expected[i - 1].startTime) / 2);
++      cost[i][j] = Math.min(cost[i - 1][j - 1] + pitchCost + timeCost, cost[i - 1][j] + GAP_COST, cost[i][j - 1] + GAP_COST);
++    }
++  }
++  const path: Array<[number | null, number | null]> = [];
++  let i = rows;
++  let j = cols;
++  while (i > 0 || j > 0) {
++    if (i > 0 && j > 0) {
++      const pitchCost = expected[i - 1].pitch === played[j - 1].pitch ? 0 : 1;
++      const timeCost = 0.5 * Math.min(1, Math.abs(played[j - 1].time - expected[i - 1].startTime) / 2);
++      if (Math.abs(cost[i][j] - (cost[i - 1][j - 1] + pitchCost + timeCost)) < 1e-9) {
++        path.push([i - 1, j - 1]); i -= 1; j -= 1; continue;
++      }
++    }
++    if (i > 0 && (j === 0 || Math.abs(cost[i][j] - (cost[i - 1][j] + GAP_COST)) < 1e-9)) {
++      path.push([i - 1, null]); i -= 1;
++    } else {
++      path.push([null, j - 1]); j -= 1;
++    }
++  }
++  return path.reverse();
++}
++
++/** Share of note-to-note gaps within 25% of the expected gap, after scaling to the player's own tempo. */
++function rhythmAccuracy(pairs: Array<[ExpectedNote, PlayedNote]>): number {
++  const gaps = pairs.slice(1)
++    .map(([target, note], k) => [target.startTime - pairs[k][0].startTime, note.time - pairs[k][1].time])
++    .filter(([expectedGap]) => expectedGap > CHORD_WINDOW_S);
++  if (!gaps.length) return pairs.length ? 1 : 0;
++  const ratios = gaps.map(([expectedGap, playedGap]) => playedGap / expectedGap).sort((a, b) => a - b);
++  const tempo = ratios[Math.floor(ratios.length / 2)];
++  if (!(tempo > 0)) return 0;
++  return gaps.filter(([expectedGap, playedGap]) => Math.abs(playedGap / (expectedGap * tempo) - 1) <= 0.25).length / gaps.length;
+ }
+ 
+ export function scoreNotes(
+@@ -29,32 +86,42 @@ export function scoreNotes(
+   played: PlayedNote[],
+   toleranceMs = 150,
+ ): NoteScore {
+-  const available = played.map((note, index) => ({ ...note, index }));
+-  const notes: NoteResult[] = expected.map((target) => {
+-    const samePitch = available.filter((note) => note.pitch === target.pitch);
+-    const candidate = (samePitch.length ? samePitch : available)
+-      .sort((a, b) => Math.abs(a.time - target.startTime) - Math.abs(b.time - target.startTime))[0];
+-
+-    if (!candidate) {
+-      return { expectedPitch: target.pitch, playedPitch: null, result: 'missed', timingOffsetMs: null };
+-    }
++  // Order chord tones by pitch so simultaneous notes line up whichever key went down first.
++  const order = expected.map((_, index) => index)
++    .sort((a, b) => expected[a].startTime - expected[b].startTime || expected[a].pitch - expected[b].pitch);
++  const sortedPlayed = [...played]
++    .sort((a, b) => Math.round(a.time / CHORD_WINDOW_S) - Math.round(b.time / CHORD_WINDOW_S) || a.pitch - b.pitch || a.time - b.time);
++  const sortedExpected = order.map(index => expected[index]);
+ 
+-    available.splice(available.findIndex((note) => note.index === candidate.index), 1);
+-    const offsetMs = (candidate.time - target.startTime) * 1000;
+-    if (candidate.pitch !== target.pitch) {
+-      return { expectedPitch: target.pitch, playedPitch: candidate.pitch, result: 'wrong_pitch', timingOffsetMs: offsetMs };
++  const notes: NoteResult[] = new Array(expected.length);
++  const extraNotes: PlayedNote[] = [];
++  const pitchPairs: Array<[ExpectedNote, PlayedNote]> = [];
++  for (const [e, p] of alignNotes(sortedExpected, sortedPlayed)) {
++    if (e === null) { extraNotes.push(sortedPlayed[p!]); continue; }
++    const target = sortedExpected[e];
++    const slot = order[e];
++    if (p === null) {
++      notes[slot] = { expectedPitch: target.pitch, playedPitch: null, result: 'missed', timingOffsetMs: null };
++      continue;
+     }
+-    if (Math.abs(offsetMs) <= toleranceMs) {
+-      return { expectedPitch: target.pitch, playedPitch: candidate.pitch, result: 'correct', timingOffsetMs: offsetMs };
++    const candidate = sortedPlayed[p];
++    const offsetMs = (candidate.time - target.startTime) * 1000;
++    let result: NoteResultType;
++    if (candidate.pitch !== target.pitch) result = 'wrong_pitch';
++    else {
++      pitchPairs.push([target, candidate]);
++      result = Math.abs(offsetMs) <= toleranceMs ? 'correct' : offsetMs < 0 ? 'early' : 'late';
+     }
+-    return {
+-      expectedPitch: target.pitch,
+-      playedPitch: candidate.pitch,
+-      result: offsetMs < 0 ? 'early' : 'late',
+-      timingOffsetMs: offsetMs,
+-    };
+-  });
++    notes[slot] = { expectedPitch: target.pitch, playedPitch: candidate.pitch, result, timingOffsetMs: offsetMs };
++  }
+ 
+   const correct = notes.filter((note) => note.result === 'correct').length;
+-  return { notes, extraNotes: available, accuracy: expected.length ? correct / expected.length : 1 };
++  return {
++    notes,
++    extraNotes,
++    accuracy: expected.length ? correct / expected.length : 1,
++    pitchAccuracy: expected.length ? pitchPairs.length / expected.length : 1,
++    timingAccuracy: pitchPairs.length ? correct / pitchPairs.length : 0,
++    rhythmAccuracy: rhythmAccuracy(pitchPairs),
++  };
+ }
+diff --git a/frontend/src/views/Upload.tsx b/frontend/src/views/Upload.tsx
+index 548a17b..6bd6714 100644
+--- a/frontend/src/views/Upload.tsx
++++ b/frontend/src/views/Upload.tsx
+@@ -4,12 +4,13 @@ import { UploadCloud } from 'lucide-react';
+ import { motion } from 'framer-motion';
+ import { Button } from '../components/Button';
+ import styles from './Upload.module.css';
+-import { uploadAudio } from '../api/audio';
++import { importSongFile } from '../api/audio';
+ 
+ export function Upload() {
+   const navigate = useNavigate();
+   const [dragActive, setDragActive] = useState(false);
+   const [isUploading, setIsUploading] = useState(false);
++  const [error, setError] = useState<string | null>(null);
+ 
+   const handleDrag = (e: React.DragEvent) => {
+     e.preventDefault();
+@@ -39,11 +40,11 @@ export function Upload() {
+   const handleFileUpload = async (file: File) => {
+     try {
+       setIsUploading(true);
+-      const res = await uploadAudio(file);
+-      navigate(`/processing/${res.processing_job_id}`);
++      setError(null);
++      const res = await importSongFile(file);
++      navigate(`/studio/${res.song_id}`);
+     } catch (err) {
+-      console.error(err);
+-      alert('Upload failed. Check the console for details.');
++      setError(err instanceof Error ? err.message : 'Upload failed.');
+     } finally {
+       setIsUploading(false);
+     }
+@@ -69,18 +70,23 @@ export function Upload() {
+       >
+         <UploadCloud size={48} className={styles.uploadIcon} />
+         <h3 className={styles.uploadTitle}>Drag & drop your file here</h3>
+-        <p className={styles.uploadDesc}>Supports MIDI, MusicXML, PDF, and MP3</p>
++        <p className={styles.uploadDesc}>
++          {isUploading
++            ? 'Turning your song into piano notes. A recording can take a minute or two.'
++            : 'Upload a recording (MP3, WAV, M4A) or a MIDI / MusicXML file. We turn it into notes you can play.'}
++        </p>
+         
+         <input 
+           type="file" 
+           id="file-upload" 
+           style={{ display: 'none' }} 
+           onChange={handleFileInput}
+-          accept=".mid,.midi,.xml,.mxl,.pdf,.mp3,.wav,.flac,.ogg,.m4a"
++          accept=".mid,.midi,.xml,.musicxml,.mp3,.wav,.flac,.ogg,.m4a"
+         />
+         <Button variant="secondary" onClick={() => document.getElementById('file-upload')?.click()} disabled={isUploading}>
+-          {isUploading ? 'Uploading...' : 'Browse Files'}
++          {isUploading ? 'Transcribing…' : 'Browse Files'}
+         </Button>
++        {error && <p role="alert" className={styles.uploadDesc}>{error}</p>}
+       </div>
+ 
+     </motion.div>

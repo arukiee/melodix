@@ -7,8 +7,9 @@ Attempts to find a valid audio source for a song in order:
   2. YouTube audio download via yt-dlp — fallback for modern pop/rock songs
      that have a known YouTube URL stored on song.file_url
 
-Returns a ProcessingJob UUID if a source is found and the pipeline is queued,
-or None if no source could be located.
+Sources are converted in the request (no MinIO or Celery): a MIDI fills
+song.missions, audio is transcribed with Basic Pitch into a COMPLETED job.
+Returns that job's UUID for audio, or None (check song.missions for MIDI).
 """
 
 import uuid
@@ -66,10 +67,9 @@ class SourceDiscoveryService:
         Returns the ProcessingJob ID if successful, else None.
         """
         # ── Strategy 1: BitMidi ────────────────────────────────────────────
-        job_id = await SourceDiscoveryService._try_bitmidi(song, user_id, db)
-        if job_id:
-            logger.info(f"BitMidi source found for '{song.title}' → job {job_id}")
-            return job_id
+        if await SourceDiscoveryService._try_bitmidi(song, user_id, db):
+            logger.info(f"BitMidi MIDI applied to '{song.title}'")
+            return None
 
         # ── Strategy 2: YouTube audio via yt-dlp (Spotify-guided search & rank) ──────
         # First try a direct URL if the song already has one
@@ -80,7 +80,7 @@ class SourceDiscoveryService:
                 song, user_id, db, youtube_url
             )
             if job_id:
-                logger.info(f"YouTube audio queued for '{song.title}' → job {job_id}")
+                logger.info(f"YouTube audio transcribed for '{song.title}' → job {job_id}")
                 return job_id
 
         # Spotify metadata lookup (source of truth for title, artist, album, duration)
@@ -129,7 +129,7 @@ class SourceDiscoveryService:
                         song, user_id, db, candidate_url
                     )
                     if job_id:
-                        logger.info(f"YouTube audio queued for '{song.title}' using candidate {cand.id} → job {job_id}")
+                        logger.info(f"YouTube audio transcribed for '{song.title}' using candidate {cand.id} → job {job_id}")
                         return job_id
 
 
@@ -141,12 +141,22 @@ class SourceDiscoveryService:
     # ──────────────────────────────────────────────────────────────────────
 
     @staticmethod
+    def _title_matches(song: Song, candidate_title: str) -> bool:
+        """True when the candidate is this song's title, ignoring the artist's name, numbers and brackets."""
+        def words(text: str) -> list[str]:
+            return re.findall(r"[a-z']+", re.sub(r"\(.*?\)|\[.*?\]|(?i:\b(ft|feat)\..*)", "", text.lower()))
+        artist = set(words(f"{song.artist or ''} {song.composer or ''}"))
+        want = [w for w in words(song.title or "") if w not in artist]
+        got = [w for w in words(candidate_title) if w not in artist and w not in {"mid", "midi"}]
+        return bool(want) and got == want
+
+    @staticmethod
     async def _try_bitmidi(
         song: Song,
         user_id: uuid.UUID,
         db: Session,
-    ) -> Optional[uuid.UUID]:
-        """Search BitMidi for a MIDI file matching the song title."""
+    ) -> bool:
+        """Search BitMidi for this song's MIDI and turn it into missions. True if applied."""
         clean_title = re.sub(r'(?i)(\(.*?\)|\{.*?\}|\[.*?\]|ft\..*|feat\..*|-)', '', song.title).strip()
         query = f"{clean_title} {song.composer or ''}".strip()
         logger.info(f"BitMidi search: '{query}'")
@@ -154,39 +164,40 @@ class SourceDiscoveryService:
         bitmidi = search_engine.get_provider("BitMidi")
         if not bitmidi:
             logger.warning("BitMidi provider not registered — skipping.")
-            return None
+            return False
 
-        from app.schemas.search import SearchFilter
-        filters = SearchFilter(limit=1)
         try:
-            results = await bitmidi.search(query, filters=filters, db=db)
+            results = await bitmidi.search(query, filters=SearchFilter(limit=10), db=db)
         except Exception as e:
             logger.warning(f"BitMidi search error: {e}")
-            return None
+            return False
 
-        if not results:
-            return None
-
-        best_match = results[0]
+        best_match = next((r for r in results or [] if SourceDiscoveryService._title_matches(song, r.title)), None)
+        if not best_match:
+            return False
         logger.info(f"BitMidi match: {best_match.title} ({best_match.id})")
 
         try:
             raw_data = await bitmidi.get_raw_data(best_match.id)
             if not raw_data:
-                return None
+                return False
+            from app.api.import_song import _run_pipeline
+            parsed, _warnings, _chords, _events, missions, _measures = _run_pipeline(raw_data, "song.mid")
         except Exception as e:
-            logger.error(f"BitMidi raw data fetch failed: {e}")
-            return None
+            logger.error(f"BitMidi MIDI fetch/parse failed: {e}")
+            return False
+        if not missions:
+            return False
 
-        return SourceDiscoveryService._persist_asset_and_queue(
-            raw_data=raw_data,
-            audio_format="mid",
-            content_type="audio/midi",
-            original_filename=f"{best_match.title}.mid",
-            song=song,
-            user_id=user_id,
-            db=db,
-        )
+        song.bpm = parsed.get("bpm", 60)
+        song.key_signature = parsed.get("key_signature")
+        song.time_signature = parsed.get("time_signature")
+        song.missions = missions
+        song.sections = parsed.get("sections", [])
+        song.steps = parsed.get("steps", [])
+        song.adaptive_thresholds = parsed.get("adaptive_thresholds", {})
+        db.commit()
+        return True
 
     # ──────────────────────────────────────────────────────────────────────
     # Strategy 2: YouTube audio via yt-dlp
@@ -261,7 +272,7 @@ class SourceDiscoveryService:
         db: Session,
         youtube_url: str,
     ) -> Optional[uuid.UUID]:
-        """Download YouTube audio via yt-dlp, then persist and queue the asset.
+        """Download YouTube audio via yt-dlp and transcribe it into a COMPLETED job.
 
         Used by discover_and_analyze when a YouTube URL is available.
         """
@@ -275,8 +286,7 @@ class SourceDiscoveryService:
                 "--audio-quality", "0",
                 "--no-playlist",
                 "--no-warnings",
-                # Bypass SABR/JS challenge via TLS fingerprint impersonation.
-                "--impersonate", "chrome-131",
+                # No --impersonate: it needs curl_cffi, and current yt-dlp downloads without it.
                 # Ensure ffmpeg is found even if not on $PATH.
                 "--ffmpeg-location", SourceDiscoveryService._FFMPEG_LOCATION,
                 "--output", output_template,
@@ -317,121 +327,29 @@ class SourceDiscoveryService:
 
             audio_path = wav_files[0]
             raw_data = audio_path.read_bytes()
+            if not raw_data:
+                logger.error("Downloaded audio file is empty")
+                return None
+            logger.info(f"Downloaded {len(raw_data) / 1_048_576:.1f} MB from YouTube for '{song.title}'")
 
-        if not raw_data:
-            logger.error("Downloaded audio file is empty")
+            from fastapi.concurrency import run_in_threadpool
+            from app.api.import_song import _transcribe_melody, save_transcribed_melody
+            try:
+                melody, bpm = await run_in_threadpool(_transcribe_melody, str(audio_path), f"{song.title}.wav")
+            except Exception as e:
+                logger.error(f"Transcription of downloaded audio failed: {e}")
+                return None
+
+        if not melody:
+            logger.error(f"No playable melody found in downloaded audio for '{song.title}'")
             return None
-
-        logger.info(
-            f"Downloaded {len(raw_data) / 1_048_576:.1f} MB from YouTube for '{song.title}'"
+        song.bpm = bpm
+        return save_transcribed_melody(
+            db, song, user_id, melody, original_filename=f"{song.title}.wav",
+            file_hash=hashlib.sha256(raw_data).hexdigest(), audio_format="wav",
+            file_size_bytes=len(raw_data), source_type=AudioSourceType.USER_UPLOAD.value,
         )
 
-        audio_format = "wav"
-        content_type = "audio/wav"
-
-        return SourceDiscoveryService._persist_asset_and_queue(
-            raw_data=raw_data,
-            audio_format=audio_format,
-            content_type=content_type,
-            original_filename=f"{song.title}.{audio_format}",
-            song=song,
-            user_id=user_id,
-            db=db,
-        )
-
-
-    # ──────────────────────────────────────────────────────────────────────
-    # Shared: persist asset + queue Celery task
-    # ──────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _persist_asset_and_queue(
-        *,
-        raw_data: bytes,
-        audio_format: str,
-        content_type: str,
-        original_filename: str,
-        song: Song,
-        user_id: uuid.UUID,
-        db: Session,
-    ) -> Optional[uuid.UUID]:
-        """
-        Save audio bytes to MinIO, create AudioAsset + ProcessingJob records,
-        and dispatch the Celery transcription task.
-        """
-        file_hash = hashlib.sha256(raw_data).hexdigest()
-
-        # De-duplication check
-        existing_asset = db.query(AudioAsset).filter(
-            AudioAsset.file_hash_sha256 == file_hash,
-            AudioAsset.user_id == user_id,
-        ).first()
-
-        if existing_asset:
-            existing_job = (
-                db.query(ProcessingJob)
-                .filter(ProcessingJob.audio_asset_id == existing_asset.id)
-                .order_by(ProcessingJob.created_at.desc())
-                .first()
-            )
-            if existing_job:
-                # Re-dispatch if stuck
-                if existing_job.status in {
-                    ProcessingJobStage.QUEUED.value, ProcessingJobStage.FAILED.value,
-                    "queued", "failed", "QUEUED", "FAILED",
-                }:
-                    try:
-                        from app.tasks.transcribe_audio import process_audio_pipeline
-                        process_audio_pipeline.delay(str(existing_job.id))
-                    except Exception as e:
-                        logger.warning(f"Re-dispatch failed: {e}")
-                return existing_job.id
-
-        asset_id = uuid.uuid4()
-        storage_path = f"audio/{asset_id}/original.{audio_format}"
-
-        try:
-            from app.storage.minio_service import minio_service
-            minio_service.upload_bytes(storage_path, raw_data, content_type=content_type)
-        except Exception as e:
-            logger.error(f"MinIO upload failed: {e}")
-            return None
-
-        audio_asset = AudioAsset(
-            id=asset_id,
-            user_id=user_id,
-            song_id=song.id,
-            source_type=AudioSourceType.PUBLIC_DOMAIN.value,
-            original_filename=original_filename,
-            file_hash_sha256=file_hash,
-            storage_path=storage_path,
-            format=audio_format,
-            file_size_bytes=len(raw_data),
-            is_valid=False,
-        )
-        db.add(audio_asset)
-
-        job_id = uuid.uuid4()
-        processing_job = ProcessingJob(
-            id=job_id,
-            audio_asset_id=asset_id,
-            song_id=song.id,
-            user_id=user_id,
-            status=ProcessingJobStage.QUEUED.value,
-            progress_percent=0,
-            pipeline_version="1.0.0",
-            stage_log=[],
-        )
-        db.add(processing_job)
-        db.commit()
-
-        try:
-            from app.tasks.transcribe_audio import process_audio_pipeline
-            process_audio_pipeline.delay(str(job_id))
-        except Exception as e:
-            logger.warning(f"Celery dispatch failed (job saved, will retry): {e}")
-
-        return job_id
 
 def select_best_candidate(
     results: List[SearchResult],

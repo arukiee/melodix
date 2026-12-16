@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Search, Loader, Clock, X, Music } from 'lucide-react';
+import { Search, Loader, Clock, X, Music, AlertCircle } from 'lucide-react';
 import { searchApi, type SearchResult } from '../../api/search';
 import { SearchHistoryManager } from '../../services/SearchHistoryManager';
 import { SongDetailModal } from './SongDetailModal';
@@ -109,7 +109,7 @@ export const UniversalSearch: React.FC = () => {
       <form onSubmit={handleSubmit} style={{
         display: 'flex',
         alignItems: 'center',
-        background: 'var(--surface-color)',
+        background: 'var(--bg-card)',
         border: '1px solid var(--border-color)',
         borderRadius: 'var(--radius-button)',
         padding: '0 16px',
@@ -119,6 +119,7 @@ export const UniversalSearch: React.FC = () => {
       }}>
         <button
           type="submit"
+          aria-label="Search songs"
           style={{
             background: 'none',
             border: 'none',
@@ -150,7 +151,9 @@ export const UniversalSearch: React.FC = () => {
         />
         {loading && <Loader size={18} className="spin" color="var(--accent-primary)" />}
         {query && !loading && (
-          <X size={18} style={{ cursor: 'pointer', color: 'var(--text-secondary)' }} onClick={() => { setQuery(''); setResults([]); }} />
+          <button type="button" aria-label="Clear search" onClick={() => { setQuery(''); setResults([]); }} style={{ display: 'flex', padding: 0, border: 0, background: 'transparent', cursor: 'pointer' }}>
+            <X size={18} color="var(--text-secondary)" />
+          </button>
         )}
       </form>
 
@@ -160,10 +163,10 @@ export const UniversalSearch: React.FC = () => {
           top: '56px',
           left: 0,
           right: 0,
-          background: 'var(--surface-color)',
+          background: 'var(--bg-card)',
           border: '1px solid var(--border-color)',
           borderRadius: 'var(--radius-card)',
-          boxShadow: 'var(--shadow-lg)',
+          boxShadow: 'var(--shadow-premium)',
           zIndex: 100,
           maxHeight: '400px',
           overflowY: 'auto'
@@ -172,25 +175,28 @@ export const UniversalSearch: React.FC = () => {
             <div style={{ padding: '12px' }}>
               <h4 style={{ margin: '0 0 8px 8px', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Recent Searches</h4>
               {recentSearches.map(term => (
-                <div 
+                <button
+                  type="button"
                   key={term}
                   onClick={() => { setQuery(term); executeSearch(term); }}
                   style={{
                     display: 'flex', alignItems: 'center', padding: '10px',
-                    cursor: 'pointer', borderRadius: '4px', gap: '8px'
+                    cursor: 'pointer', borderRadius: '4px', gap: '8px',
+                    width: '100%', border: 0, background: 'transparent',
+                    color: 'var(--text-primary)', font: 'inherit', textAlign: 'left',
                   }}
                   className="hover-bg-light"
                 >
                   <Clock size={16} color="var(--text-secondary)" />
                   <span>{term}</span>
-                </div>
+                </button>
               ))}
             </div>
           )}
 
           {error && !loading && (
             <div style={{ padding: '16px 20px', color: '#f87171', background: 'rgba(239, 68, 68, 0.1)', borderRadius: '8px', margin: '12px', fontSize: '0.85rem', lineHeight: '1.4' }}>
-              ⚠️ {error}
+              <AlertCircle size={16} aria-hidden="true" /> {error}
             </div>
           )}
 
@@ -203,7 +209,8 @@ export const UniversalSearch: React.FC = () => {
           {results.length > 0 && (
             <div style={{ padding: '8px 0' }}>
               {results.map((res, index) => (
-                <div
+                <button
+                  type="button"
                   key={`${res.id}-${index}`}
                   onClick={() => {
                     setSelectedSong(res);
@@ -216,6 +223,14 @@ export const UniversalSearch: React.FC = () => {
                     padding: '10px 16px',
                     cursor: 'pointer',
                     borderBottom: '1px solid var(--border-color)',
+                    width: '100%',
+                    borderLeft: 0,
+                    borderRight: 0,
+                    borderTop: 0,
+                    background: 'transparent',
+                    color: 'var(--text-primary)',
+                    font: 'inherit',
+                    textAlign: 'left',
                   }}
                   className="hover-bg-light"
                 >
@@ -226,7 +241,7 @@ export const UniversalSearch: React.FC = () => {
                       style={{ width: '44px', height: '44px', objectFit: 'cover', borderRadius: '4px', flexShrink: 0 }}
                     />
                   ) : (
-                    <div style={{ width: '44px', height: '44px', background: 'var(--bg-color)', borderRadius: '4px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                    <div style={{ width: '44px', height: '44px', background: 'var(--bg-elevated)', borderRadius: '4px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                       <Music size={20} color="var(--text-secondary)" />
                     </div>
                   )}
@@ -244,7 +259,7 @@ export const UniversalSearch: React.FC = () => {
                       )}
                     </div>
                   </div>
-                </div>
+                </button>
               ))}
             </div>
           )}

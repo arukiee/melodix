@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type {
   PracticeMission, PracticePhase,
   LearningLevel, LyricAlignment, SongPhrase,
@@ -16,10 +16,10 @@ import styles from './Studio.module.css';
 // ── Mode tab type ──────────────────────────────────────────────────────────
 type GlobalMode = 'learn' | 'practice' | 'perform';
 
-const MODE_META: Record<GlobalMode, { label: string; emoji: string; color: string }> = {
-  learn:   { label: 'Learn',   emoji: '🟢', color: '#22c55e' },
-  practice:{ label: 'Practice',emoji: '🔵', color: '#3b82f6' },
-  perform: { label: 'Perform', emoji: '🟣', color: '#a855f7' },
+const MODE_META: Record<GlobalMode, { label: string; color: string }> = {
+  learn:   { label: 'Learn', color: '#22c55e' },
+  practice:{ label: 'Practice', color: '#3b82f6' },
+  perform: { label: 'Perform', color: '#a855f7' },
 };
 
 // ── Level-to-mode mapping ──────────────────────────────────────────────────
@@ -36,7 +36,7 @@ export function Studio() {
 
   // Raw API data
   const [curriculum,     setCurriculum]     = useState<PracticeSessionResponse | null>(null);
-  const [songTitle,      setSongTitle]      = useState('AI Curriculum Practice');
+  const [songTitle,      setSongTitle]      = useState('Course Practice');
   const [isJobMode,      setIsJobMode]      = useState(false);
   const [isLoading,      setIsLoading]      = useState(true);
   const [error,          setError]          = useState<string | null>(null);
@@ -54,9 +54,6 @@ export function Studio() {
   const lyricAlignment: LyricAlignment | null = curriculum?.lyricAlignment ?? null;
   const phrases:        SongPhrase[]     = curriculum?.phrases  ?? [];
   const legacyPhases:   PracticePhase[]  = curriculum?.phases   ?? [];
-
-  // Filter levels by current global mode
-  const visibleLevels = levels.filter(lv => lv.learningMode === globalMode);
 
   useEffect(() => {
     const fetchCurriculum = async () => {
@@ -94,6 +91,7 @@ export function Studio() {
         } else if (firstLevel?.missions?.[0]) {
           setActiveMission(firstLevel.missions[0]);
           setActiveLevel(firstLevel);
+          setGlobalMode(levelToMode(firstLevel.levelNumber));
         } else if ((curr.phases ?? [])[0]?.missions?.[0]) {
           // Fallback to legacy phases
           setActiveMission(curr.phases[0].missions[0]);
@@ -124,22 +122,15 @@ export function Studio() {
     fetchCurriculum();
   }, [routeId]);
 
-  // Switch global mode → select first mission in that mode
+  // Modes change how the selected mission is practiced, not which mission is selected.
   const handleModeSwitch = (mode: GlobalMode) => {
     setGlobalMode(mode);
-    const targetLevels = levels.filter(lv => lv.learningMode === mode);
-    const target = targetLevels
-      .flatMap(level => level.missions.map(mission => ({ level, mission })))
-      .find(({ mission }) => mission.status === 'available' || mission.status === 'in_progress');
-    if (target) {
-      setActiveMission(target.mission);
-      setActiveLevel(target.level);
-    }
   };
 
   const handleMissionSelect = (mission: PracticeMission, level: LearningLevel) => {
     setActiveMission(mission);
     setActiveLevel(level);
+    setGlobalMode(levelToMode(level.levelNumber));
   };
 
   const selectCurrentMission = (response: PracticeSessionResponse) => {
@@ -186,7 +177,7 @@ export function Studio() {
           phase: Number(searchParams.get('phase') || 1),
           accuracy: Math.max(0, Math.min(100, score ?? 0)),
         });
-        if (activeLevel?.learningMode === 'perform') {
+        if (globalMode === 'perform') {
           if (!recording) throw new Error('The performance recording is missing. Retry the performance to submit it.');
           await studentClassroomApi.submitAssignmentWithAudio(assignmentId, {
             practice_session_id: session.id,
@@ -208,7 +199,7 @@ export function Studio() {
       Boolean(curriculum?.current_mission_id && activeMission.id !== curriculum.current_mission_id);
     if (isReplay) {
       if (curriculum && !selectCurrentMission(curriculum)) {
-        alert('🎉 Congratulations! You have completed all levels!');
+        alert('Congratulations! You have completed all levels!');
       }
       completingMissionRef.current = false;
       return;
@@ -242,7 +233,7 @@ export function Studio() {
               mission.id === activeMission.id && mission.status === 'completed'
             ));
           const hasNextMission = selectCurrentMission(refreshed);
-          if (alreadyCompleted && !hasNextMission) alert('🎉 Congratulations! You have completed all levels!');
+          if (alreadyCompleted && !hasNextMission) alert('Congratulations! You have completed all levels!');
           if (!alreadyCompleted) {
             setProgressError(err.response?.data?.detail ?? 'Mission order changed. Your course position was refreshed.');
           }
@@ -257,7 +248,7 @@ export function Studio() {
     }
     const hasNextMission = selectCurrentMission(updated);
     if (!hasNextMission) {
-      alert('🎉 Congratulations! You have completed all levels!');
+      alert('Congratulations! You have completed all levels!');
     }
     completingMissionRef.current = false;
   };
@@ -283,7 +274,15 @@ export function Studio() {
   // ── Workspace renderer ─────────────────────────────────────────────────
   const renderWorkspace = () => {
     if (!activeMission || !routeId) return null;
-    const mode = activeLevel?.learningMode ?? 'practice';
+    if (!activeMission.expectedEvents?.length) {
+      return (
+        <div style={{ minHeight: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '12px', padding: '32px', textAlign: 'center', color: 'var(--text-secondary)' }}>
+          <h2 style={{ margin: 0, color: 'var(--text-primary)' }}>This lesson does not have piano notes yet.</h2>
+          <p style={{ margin: 0 }}>Melodix couldn't find a free source for this song. <Link to="/upload">Upload a recording or MIDI file</Link> of it and Melodix will turn it into piano notes.</p>
+        </div>
+      );
+    }
+    const mode = levels.length > 0 ? globalMode : activeLevel?.learningMode ?? 'practice';
 
     if (mode === 'learn') {
       return (
@@ -301,15 +300,15 @@ export function Studio() {
         <PerformModeWorkspace
           key={activeMission.id}
           mission={activeMission}
-          lyricAlignment={lyricAlignment}
           onComplete={handleMissionComplete}
+          onExit={() => navigate('/library')}
           scoreTarget={isJobMode ? { jobId: routeId } : { songId: routeId }}
           requiresAudio={Boolean(searchParams.get('assignmentId'))}
         />
       );
     }
 
-    // practice (levels 3–4)
+    // Practice mode
     return (
       <PracticeModeWorkspace
         key={activeMission.id}
@@ -332,19 +331,19 @@ export function Studio() {
         <div style={{
           width: '300px',
           borderRight: '1px solid var(--border-color)',
-          background: 'var(--bg-elevated, #111827)',
+          background: 'var(--bg-elevated)',
           overflowY: 'auto',
           display: 'flex',
           flexDirection: 'column',
           flexShrink: 0,
         }}>
           {/* Song title */}
-          <div style={{ padding: '20px', borderBottom: '1px solid var(--border-color, rgba(148,163,184,0.16))', background: '#111827' }}>
+          <div style={{ padding: '20px', borderBottom: '1px solid var(--border-color)', background: 'var(--bg-card)' }}>
             <h2 style={{ fontSize: '1rem', fontWeight: 700, margin: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {songTitle}
             </h2>
             <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', margin: '4px 0 0 0' }}>
-              {hasNewCurriculum ? '5-Step Progressive Curriculum' : 'Structured practice steps'}
+              Choose how you want to play this song.
             </p>
           </div>
 
@@ -361,7 +360,7 @@ export function Studio() {
                   <button
                     key={mode}
                     onClick={() => handleModeSwitch(mode)}
-                    title={`${m.emoji} ${m.label} Mode`}
+                    title={`${m.label} Mode`}
                     style={{
                       flex: 1,
                       padding: '10px 4px',
@@ -375,7 +374,7 @@ export function Studio() {
                       transition: 'all 0.15s ease',
                     }}
                   >
-                    {m.emoji} {m.label}
+                    {m.label}
                   </button>
                 );
               })}
@@ -385,22 +384,12 @@ export function Studio() {
           {/* ── Mission List ─────────────────────────────────────────── */}
           <div style={{ flex: 1, padding: '16px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
             {hasNewCurriculum ? (
-              visibleLevels.length === 0 ? (
-                <div style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', textAlign: 'center', marginTop: '20px' }}>
-                  No levels in this mode yet.
-                </div>
-              ) : (
-                visibleLevels.map(level => (
+              levels.map(level => (
                   <div key={level.id}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '8px' }}>
                       <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                        {level.title}
+                        Level {level.levelNumber} · {MODE_META[levelToMode(level.levelNumber)].label}
                       </span>
-                      {level.simplified && (
-                        <span style={{ fontSize: '0.65rem', background: 'rgba(234,179,8,0.15)', color: '#eab308', borderRadius: '4px', padding: '1px 5px' }}>
-                          simplified
-                        </span>
-                      )}
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                       {level.missions.map(mission => {
@@ -416,30 +405,19 @@ export function Studio() {
                               padding: '10px 12px',
                               borderRadius: '8px',
                               cursor: 'pointer',
-                              background: isActive ? MODE_META[globalMode].color : '#171d2b',
-                              color: isActive ? 'white' : 'var(--text-primary)',
-                              border: isActive ? `1px solid ${MODE_META[globalMode].color}` : '1px solid rgba(148,163,184,0.16)',
+                              background: isActive ? 'var(--bg-elevated)' : 'var(--bg-card)',
+                              color: 'var(--text-primary)',
+                              border: isActive ? `1px solid ${MODE_META[globalMode].color}` : '1px solid var(--border-color)',
                               transition: 'all 0.15s ease',
                             }}
                           >
                             <div style={{ fontWeight: 600, fontSize: '0.85rem' }}>{mission.title}</div>
-                            {mission.learningGoal && (
-                              <div style={{ fontSize: '0.73rem', opacity: isActive ? 0.85 : 0.55, marginTop: '3px', lineHeight: 1.3 }}>
-                                {mission.learningGoal.slice(0, 80)}{mission.learningGoal.length > 80 ? '…' : ''}
-                              </div>
-                            )}
-                            <div style={{ display: 'flex', gap: '8px', marginTop: '4px', fontSize: '0.65rem', opacity: 0.6 }}>
-                              {mission.progressionMode === 'wait' && <span>⏸ Wait-mode</span>}
-                              {mission.bpm && <span>♩ {mission.bpm.toFixed(0)} BPM</span>}
-                              {mission.xpReward && <span>⭐ {mission.xpReward} XP</span>}
-                            </div>
                           </button>
                         );
                       })}
                     </div>
                   </div>
                 ))
-              )
             ) : (
               // Fallback: legacy phases
               legacyPhases.map(phase => (
@@ -460,14 +438,13 @@ export function Studio() {
                           padding: '10px 12px',
                           borderRadius: '8px',
                           cursor: 'pointer',
-                          background: isActive ? '#2563eb' : '#171d2b',
-                          color: isActive ? 'white' : 'var(--text-primary)',
-                          border: isActive ? '1px solid #60a5fa' : '1px solid rgba(148,163,184,0.16)',
+                          background: isActive ? 'var(--bg-elevated)' : 'var(--bg-card)',
+                          color: 'var(--text-primary)',
+                          border: isActive ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)',
                           marginBottom: '6px',
                         }}
                       >
                         <div style={{ fontWeight: 600, fontSize: '0.85rem' }}>{mission.title}</div>
-                        <div style={{ fontSize: '0.73rem', opacity: 0.6, marginTop: '3px' }}>{mission.learningGoal}</div>
                       </button>
                     );
                   })}
@@ -483,8 +460,8 @@ export function Studio() {
               style={{
                 width: '100%',
                 padding: '10px',
-                background: '#171d2b',
-                border: '1px solid rgba(148,163,184,0.16)',
+                background: 'var(--bg-card)',
+                border: '1px solid var(--border-color)',
                 borderRadius: '8px',
                 color: 'var(--text-secondary)',
                 fontSize: '0.85rem',

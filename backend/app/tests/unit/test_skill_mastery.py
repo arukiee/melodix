@@ -121,7 +121,7 @@ def test_path_read_preserves_legacy_unlocks_and_uses_first_unfinished_lesson(stu
     db, user = student
     path = get_course(db, user)
     assert path["new_learner"] and not path["review_list"]
-    assert path["continue_target"] == {"href": "/course/lessons/s1-u1-drills", "label": "Continue: Unit 1 drills"}
+    assert path["continue_target"] == {"href": "/course/lessons/s1-u1-drills", "label": "Start Unit 1: Middle C"}
     assert db.query(CourseLessonProgress).count() == 0
     unit = path["modules"][0]["units"][0]
     assert [lesson["state"] for lesson in unit["lessons"]] == ["current", "locked"]

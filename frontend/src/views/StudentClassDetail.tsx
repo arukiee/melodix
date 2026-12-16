@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, BookOpen, Users, Clock, Play, Award } from 'lucide-react';
+import { ArrowLeft, BookOpen, Users, Clock, Play, Award, Target, CalendarDays, Star } from 'lucide-react';
 import { studentClassroomApi, type StudentClassroomDetail, type StudentAssignment } from '../api/classroom';
 import styles from './ClassDetail.module.css';
 
@@ -150,12 +150,12 @@ export function StudentClassDetail() {
                       display: 'flex', flexWrap: 'wrap', gap: '16px', fontSize: '12px', color: '#888',
                       marginBottom: '16px', padding: '10px 14px', background: 'rgba(0,0,0,0.2)', borderRadius: '8px'
                     }}>
-                      <div>🎯 Target: <span style={{ color: '#ddd' }}>{phaseNames[assignment.target_phase] || `Phase ${assignment.target_phase}`}</span></div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}><Target size={14} />Target: <span style={{ color: '#ddd' }}>{phaseNames[assignment.target_phase] || `Phase ${assignment.target_phase}`}</span></div>
                       {assignment.due_date && (
-                        <div>📅 Due: <span style={{ color: '#ddd' }}>{new Date(assignment.due_date).toLocaleDateString()}</span></div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}><CalendarDays size={14} />Due: <span style={{ color: '#ddd' }}>{new Date(assignment.due_date).toLocaleDateString()}</span></div>
                       )}
                       {assignment.best_accuracy !== null && assignment.best_accuracy !== undefined && (
-                        <div>⭐ Best Accuracy: <span style={{ color: '#22c55e', fontWeight: 'bold' }}>{Math.round(assignment.best_accuracy)}%</span></div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}><Star size={14} />Best Accuracy: <span style={{ color: '#22c55e', fontWeight: 'bold' }}>{Math.round(assignment.best_accuracy)}%</span></div>
                       )}
                     </div>
 

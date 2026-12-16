@@ -56,10 +56,11 @@ def _path_scores(
         for event in candidates:
             pitch = int(event[2])
             duration = max(0.0, float(event[1]) - float(event[0]))
-            # Basic Pitch confidence is useful but imperfect. Favor sustained,
-            # mid/high register candidates slightly without enforcing a range.
-            local = 2.0 * _scalar_confidence(event[4]) + min(duration, 1.0) * 0.25
-            local += min(max(pitch - 48, 0), 36) * 0.008
+            # Basic Pitch confidence is useful but imperfect. Favor mid/high register
+            # candidates (melody usually sits above held accompaniment) without
+            # enforcing a range; cap the sustain bonus so long chord tones don't win.
+            local = 2.0 * _scalar_confidence(event[4]) + min(duration, 0.5) * 0.25
+            local += min(max(pitch - 48, 0), 36) * 0.02
             if index == 0:
                 scores.append(local)
                 links.append(-1)
@@ -98,8 +99,20 @@ def clean_melody_events(
     """
     if not note_events:
         return []
+    if not is_midi:
+        # Basic Pitch often adds a short ghost an octave above each piano attack.
+        note_events = [
+            event for event in note_events
+            if not any(
+                int(event[2]) - int(other[2]) == 12
+                and abs(float(event[0]) - float(other[0])) < 0.05
+                and float(event[1]) - float(event[0]) < min(0.15, float(other[1]) - float(other[0]))
+                for other in note_events
+            )
+        ]
 
     y: np.ndarray | None = None
+    onsets: np.ndarray = np.array([])
     sample_rate: int = 22050
 
     if is_midi:
@@ -116,6 +129,7 @@ def clean_melody_events(
         import librosa
         y, sample_rate = librosa.load(audio_path, sr=22050, mono=True)
         grid = _tempo_grid(y, sample_rate)
+        onsets = librosa.onset.onset_detect(y=y, sr=sample_rate, units="time")
 
     boundaries = sorted({float(event[0]) for event in note_events} | {float(event[1]) for event in note_events})
     active_slices = [
@@ -125,12 +139,20 @@ def clean_melody_events(
     active_slices = [candidates for candidates in active_slices if candidates]
     path = _path_scores(active_slices)
     selected: list[tuple[float, float, int, int, float]] = []
+    sources: list[tuple[float, float, int, int, float]] = []
+    previous_event = None
 
     for (start, end), event in zip(
         [(left, right) for left, right in zip(boundaries, boundaries[1:])
          if any(note[0] < right and note[1] > left for note in note_events)],
         path,
     ):
+        # A note picked up after its onset is a held background note showing
+        # through a melody gap (e.g. a left-hand chord), not a melody note.
+        if event[0] < start - 0.15 and event is not previous_event:
+            previous_event = None
+            continue
+        previous_event = event
         pitch = int(event[2])
 
         # pYIN assumes one dominant fundamental. Applying it to polyphonic
@@ -144,10 +166,16 @@ def clean_melody_events(
                 pitch = max(0, min(127, pyin_midi))
 
         selected.append((start, end, pitch, int(event[3]), _scalar_confidence(event[4])))
+        sources.append(event)
 
     merged: list[tuple[float, float, int, int, float]] = []
-    for start, end, pitch, velocity, confidence in selected:
-        if merged and merged[-1][2] == pitch and abs(merged[-1][1] - start) < 0.05:
+    for index, (start, end, pitch, velocity, confidence) in enumerate(selected):
+        # Join slices of one note, and same-pitch fragments with no audible attack
+        # (sung notes); a fragment that starts on an attack is a repeated note.
+        if merged and merged[-1][2] == pitch and (
+            sources[index] is sources[index - 1]
+            or (not is_midi and abs(merged[-1][1] - start) < 0.05 and not np.any(np.abs(onsets - start) < 0.05))
+        ):
             previous = merged[-1]
             merged[-1] = (previous[0], end, pitch, max(previous[3], velocity), max(previous[4], confidence))
         else:
@@ -161,7 +189,96 @@ def clean_melody_events(
             quantized_start = quantized[-1][1]
         if quantized_end > quantized_start:
             quantized.append((quantized_start, quantized_end, pitch, velocity, confidence))
-    return quantized
+    return fit_piano_range(quantized if is_midi else snap_to_key(quantized))
+
+
+def quantize_to_beats(
+    events: list[tuple[float, float, int, int, float]],
+    beat_times,
+    divisions: int = 4,
+) -> list[tuple[float, float, int, int, float]]:
+    """Snap notes to subdivisions of the tracked beats, so tempo drift does not smear the grid."""
+    beats = np.asarray(beat_times, dtype=float)
+    if not events or len(beats) < 2:
+        return events  # shortcut: no beat found (e.g. a cappella intro only), notes stay unquantized
+    step = float(np.median(np.diff(beats)))
+    last_end = max(event[1] for event in events)
+    before = beats[0] - step * np.arange(int(beats[0] // step), 0, -1)
+    after = beats[-1] + step * np.arange(1, int(max(0.0, last_end - beats[-1]) // step) + 2)
+    full = np.concatenate([before, beats, after])
+    grid = np.concatenate([np.linspace(a, b, divisions, endpoint=False) for a, b in zip(full, full[1:])] + [full[-1:]])
+    snapped = []
+    previous_end = 0
+    for start, end, pitch, velocity, confidence in events:
+        first = int(np.abs(grid - start).argmin())
+        last = int(np.abs(grid - end).argmin())
+        if first < previous_end:
+            first = previous_end
+            if last <= first:
+                continue  # swallowed by the previous note
+        last = min(max(last, first + 1), len(grid) - 1)
+        if last <= first:
+            continue
+        snapped.append((round(float(grid[first]), 6), round(float(grid[last]), 6), pitch, velocity, confidence))
+        previous_end = last
+    return snapped
+
+
+_MAJOR_SCALE = (0, 2, 4, 5, 7, 9, 11)
+_MINOR_SCALE = (0, 2, 3, 5, 7, 8, 10)
+
+
+def snap_to_key(
+    events: list[tuple[float, float, int, int, float]],
+    max_duration: float = 0.25,
+) -> list[tuple[float, float, int, int, float]]:
+    """Detect the key and move short out-of-key notes (usually pitch-tracking slips) to a neighbouring scale note."""
+    from app.services.music_engine.key_detector import KeyDetector
+
+    weights = np.zeros(12)
+    for start, end, pitch, _, _ in events:
+        weights[pitch % 12] += end - start
+    if not events or weights.std() == 0:
+        return events
+    detector = KeyDetector()
+    _, root, scale = max(
+        (float(np.corrcoef(np.roll(weights, -root), profile)[0, 1]), root, scale)
+        for root in range(12)
+        for profile, scale in ((detector.major_profile, _MAJOR_SCALE), (detector.minor_profile, _MINOR_SCALE))
+    )
+    in_key = {(root + step) % 12 for step in scale}
+    snapped = []
+    for start, end, pitch, velocity, confidence in events:
+        if pitch % 12 not in in_key and end - start < max_duration:
+            # Every note outside a major/minor scale has scale notes on both sides; take the one nearer the last note.
+            previous = snapped[-1][2] if snapped else pitch
+            pitch = min((pitch - 1, pitch + 1), key=lambda p: (p % 12 not in in_key, abs(p - previous)))
+        snapped.append((start, end, pitch, velocity, confidence))
+    return snapped
+
+
+def fit_piano_range(
+    events: list[tuple[float, float, int, int, float]],
+    low: int = 60,
+    high: int = 84,
+) -> list[tuple[float, float, int, int, float]]:
+    """Drop bass leaking in under the tune, then move the tune by octaves into C4-C6 (right hand)."""
+    if not events:
+        return []
+    floor = float(np.median([event[2] for event in events])) - 12
+    events = [event for event in events if event[2] >= floor]
+    pitches = np.array([event[2] for event in events])
+    # Whole-melody octave shift that fits the most notes; smallest shift wins ties.
+    shift = max(range(-36, 37, 12), key=lambda s: (np.mean((pitches + s >= low) & (pitches + s <= high)), -abs(s)))
+    fitted = []
+    for start, end, pitch, velocity, confidence in events:
+        pitch += shift
+        while pitch < low:
+            pitch += 12
+        while pitch > high:
+            pitch -= 12
+        fitted.append((start, end, pitch, velocity, confidence))
+    return fitted
 
 
 def melody_payload(events: list[tuple[float, float, int, int, float]]) -> list[dict[str, Any]]:

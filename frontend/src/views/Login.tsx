@@ -105,7 +105,7 @@ export function Login() {
             <Music size={32} color="var(--text-primary)" />
             Melodix
           </div>
-          <h2 className={styles.brandTagline}>Learn piano with AI.</h2>
+          <h2 className={styles.brandTagline}>Learn piano at your own pace.</h2>
           
           <div className={styles.brandFeatures}>
             <div className={styles.featureItem}>
@@ -114,7 +114,7 @@ export function Login() {
             </div>
             <div className={styles.featureItem}>
               <Check size={20} className={styles.featureIcon} />
-              <span>Real-time AI feedback</span>
+              <span>Real-time feedback</span>
             </div>
             <div className={styles.featureItem}>
               <Check size={20} className={styles.featureIcon} />

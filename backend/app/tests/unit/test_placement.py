@@ -118,7 +118,12 @@ def test_placement_answers_never_score_a_run_and_retake_after_a_run_is_refused(l
     assert row.best_score == 667 and row.completed_at is not None
     node = get_course(db, user)["modules"][0]["units"][0]["lessons"][0]
     assert node["state"] == "passed" and not node["placed"] and node["stars"] == 1
-    with pytest.raises(HTTPException, match="finishing a lesson run") as refused:
+    assert start_placement(db, user)["rounds"]  # a Unit 1 run keeps placement open
+    later = db.query(CurriculumLesson).filter_by(slug="s1-u2-drills").one()
+    db.query(CourseLessonProgress).filter_by(user_id=user.id, lesson_id=later.id).update(
+        {"completed_at": datetime.now(timezone.utc)})
+    db.commit()
+    with pytest.raises(HTTPException, match="after Unit 1") as refused:
         start_placement(db, user)
     assert refused.value.status_code == 409
 
@@ -134,13 +139,12 @@ def test_failed_run_keeps_placement_without_a_completion(learner):
     assert student_summary(db, user.id, 0)["completed_lessons"] == 0
 
 
-def test_real_drill_answers_disable_the_initial_offer(learner):
+def test_unit_one_drill_answers_keep_the_offer(learner):
     db, user = learner
     lesson = db.query(CurriculumLesson).filter_by(slug="s1-u1-drills").one()
     submit_course_attempt(CourseAttemptIn(exercise_id=lesson.exercises[0].id, answer_given="C4", input_source="on_screen"), db, user)
-    assert not get_course(db, user)["placement_available"]
-    with pytest.raises(HTTPException, match="before starting lessons"):
-        start_placement(db, user)
+    assert get_course(db, user)["placement_available"]
+    assert start_placement(db, user)["rounds"]
 
 
 def test_placement_records_alone_do_not_change_stats_xp_quests_or_streak(learner):

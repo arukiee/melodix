@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Sparkles, Check, AlertCircle } from 'lucide-react';
+import { Music, Check, AlertCircle } from 'lucide-react';
 import { motion } from 'framer-motion';
 import styles from './AIProcessing.module.css';
 import { getPipelineStatus } from '../api/audio';
@@ -25,7 +25,7 @@ const STAGE_LABELS: Record<string, string> = {
   'queued': 'Waiting in queue...',
   'validating': 'Validating audio format...',
   'preprocessing': 'Preprocessing audio...',
-  'transcribing': 'Transcribing with Basic Pitch...',
+  'transcribing': 'Transcribing audio...',
   'validating_notes': 'Validating notes and cleaning noise...',
   'analyzing_rhythm': 'Detecting BPM and rhythm...',
   'analyzing_chords': 'Identifying chords...',
@@ -103,14 +103,14 @@ export function AIProcessing() {
           animate={{ rotate: currentStage === 'completed' || error ? 0 : 360 }}
           transition={{ duration: 10, repeat: Infinity, ease: "linear" }}
         >
-          {error ? <AlertCircle size={32} color="#ef4444" /> : <Sparkles size={32} />}
+          {error ? <AlertCircle size={32} color="#ef4444" /> : <Music size={32} />}
         </motion.div>
         
         <h2 className={styles.title}>
-          {error ? 'Processing Failed' : 'Processing with AI'}
+          {error ? 'Processing failed' : 'Preparing your song'}
         </h2>
         <p className={styles.subtitle}>
-          {error ? error : STAGE_LABELS[currentStage] || 'Our engine is transcribing your upload.'}
+          {error ? error : STAGE_LABELS[currentStage] || 'Transcribing your upload.'}
         </p>
         
         {!error && (
@@ -128,7 +128,7 @@ export function AIProcessing() {
                 return (
                   <div key={step} className={`${styles.step} ${isActive ? styles.active : ''} ${isCompleted ? styles.completed : ''}`}>
                     <div className={styles.stepIcon}>
-                      {isCompleted ? <Check size={14} /> : (isActive ? <Sparkles size={12} /> : null)}
+                      {isCompleted ? <Check size={14} /> : (isActive ? <Music size={12} /> : null)}
                     </div>
                     <span>{STAGE_LABELS[step]}</span>
                   </div>

@@ -19,7 +19,8 @@ const cardStyle: React.CSSProperties = {
   padding: '20px',
 };
 
-export function Practice() {
+/** Teacher assignments and unfinished songs, shown on the Course page (Practice was merged into Course). */
+export function PracticeSection() {
   const navigate = useNavigate();
   const [assignments, setAssignments] = useState<StudentAssignment[]>([]);
   const [songs, setSongs] = useState<SongProgress[]>([]);
@@ -45,10 +46,7 @@ export function Practice() {
     .sort((a, b) => (b.lastPlayedAt || '').localeCompare(a.lastPlayedAt || ''));
 
   return (
-    <main style={{ maxWidth: 1100, margin: '0 auto', padding: '48px 32px' }}>
-      <header style={{ marginBottom: 32 }}>
-        <h1 style={{ fontSize: 'var(--text-hero)', margin: '0 0 8px' }}>Practice</h1>
-      </header>
+    <section aria-label="Practice" style={{ marginTop: 36 }}>
 
       {error && <p role="alert" style={{ color: '#ef4444' }}>Practice items could not be loaded. Please refresh and try again.</p>}
       {loading ? <p style={{ color: 'var(--text-secondary)' }}>Loading your practice...</p> : <>
@@ -98,6 +96,6 @@ export function Practice() {
           </div>}
         </section>
       </>}
-    </main>
+    </section>
   );
 }

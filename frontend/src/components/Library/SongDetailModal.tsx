@@ -1,28 +1,22 @@
 import React, { useState } from 'react';
-import { X, Play, Loader, Music, Check, X as XIcon, AlertCircle } from 'lucide-react';
+import { X, Play, Loader, Music, AlertCircle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { searchApi, type SearchResult } from '../../api/search';
-import { importSong, uploadAudio } from '../../api/audio';
 
 interface Props {
   song: SearchResult;
   onClose: () => void;
 }
 
-type Difficulty = 'EASY' | 'MEDIUM' | 'HARD' | 'EXPERT';
-
 export const SongDetailModal: React.FC<Props> = ({ song, onClose }) => {
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [difficulty, setDifficulty] = useState<Difficulty>('MEDIUM');
-  
   const navigate = useNavigate();
 
   const handleImport = async () => {
     setImporting(true);
     setError(null);
     try {
-      // Send Spotify track selection to backend
       const res = await searchApi.selectTrack(song);
       if (!res.success || !res.song_id) {
         throw new Error(res.message || "Failed to select song");
@@ -33,7 +27,7 @@ export const SongDetailModal: React.FC<Props> = ({ song, onClose }) => {
       if (res.processing_job_id) {
         navigate(`/processing/${res.processing_job_id}`);
       } else {
-        navigate(`/song/${songId}?diff=${difficulty.toLowerCase()}`);
+        navigate(`/song/${songId}`);
       }
       onClose();
     } catch (err: any) {
@@ -43,32 +37,6 @@ export const SongDetailModal: React.FC<Props> = ({ song, onClose }) => {
     }
   };
 
-  const [pendingUploadSongId, setPendingUploadSongId] = useState<string | null>(null);
-
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (!e.target.files || e.target.files.length === 0 || !pendingUploadSongId) return;
-    
-    const file = e.target.files[0];
-    setImporting(true);
-    setError(null);
-    try {
-      const res = await uploadAudio(file, pendingUploadSongId);
-      // Route to the processing tracker!
-      navigate(`/processing/${res.processing_job_id}`);
-      onClose();
-    } catch (err: any) {
-      setError(err.message || "Failed to upload file");
-    } finally {
-      setImporting(false);
-    }
-  };
-
-  // True pipeline states
-  const hasChords = song.hasChords;
-  const hasMidi = song.hasMidi;
-  const hasAudio = false; 
-  const hasTranscription = false;
-
   return (
     <div style={{
       position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
@@ -77,11 +45,11 @@ export const SongDetailModal: React.FC<Props> = ({ song, onClose }) => {
       zIndex: 1000, padding: '20px'
     }}>
       <div style={{
-        background: 'var(--surface-color)',
+        background: 'var(--bg-card)',
         borderRadius: '12px',
         width: '100%',
         maxWidth: '460px',
-        boxShadow: 'var(--shadow-xl)',
+        boxShadow: 'var(--shadow-premium)',
         display: 'flex',
         flexDirection: 'column',
         overflow: 'hidden',
@@ -89,7 +57,7 @@ export const SongDetailModal: React.FC<Props> = ({ song, onClose }) => {
       }}>
         {/* Header */}
         <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <h2 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 600 }}>Song Details</h2>
+          <h2 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 600 }}>Choose a song</h2>
           <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)' }}>
             <X size={20} />
           </button>
@@ -101,7 +69,7 @@ export const SongDetailModal: React.FC<Props> = ({ song, onClose }) => {
             {song.thumbnailUrl ? (
               <img src={song.thumbnailUrl} alt={song.title} style={{ width: '80px', height: '80px', objectFit: 'cover', borderRadius: '8px' }} />
             ) : (
-              <div style={{ width: '80px', height: '80px', background: 'var(--bg-color)', borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <div style={{ width: '80px', height: '80px', background: 'var(--bg-elevated)', borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <Music size={32} color="var(--text-secondary)" />
               </div>
             )}
@@ -113,7 +81,7 @@ export const SongDetailModal: React.FC<Props> = ({ song, onClose }) => {
                 {song.artist}
               </p>
               <div style={{ display: 'flex', gap: '8px', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                <span>{song.duration ? `${Math.floor(song.duration / 60)}:${(song.duration % 60).toString().padStart(2, '0')}` : 'Unknown duration'}</span>
+                {song.duration ? <span>{`${Math.floor(song.duration / 60)}:${(song.duration % 60).toString().padStart(2, '0')}`}</span> : null}
                 {song.album && (
                   <>
                     <span>•</span>
@@ -124,85 +92,22 @@ export const SongDetailModal: React.FC<Props> = ({ song, onClose }) => {
             </div>
           </div>
 
-          <hr style={{ border: 'none', borderTop: '1px solid var(--border-color)', margin: '0 0 24px 0' }} />
-
-          {/* Sources */}
-          <div style={{ marginBottom: '24px' }}>
-            <h4 style={{ margin: '0 0 12px 0', fontSize: '1rem', fontWeight: 600 }}>Available source</h4>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              <SourceItem label="Chords" available={hasChords} />
-              <SourceItem label="Piano transcription" available={hasTranscription} />
-              <SourceItem label="MIDI" available={hasMidi} />
-              <SourceItem label="Audio" available={hasAudio} />
-            </div>
-          </div>
-
-          {/* Difficulty Selection */}
-          <div style={{ marginBottom: '32px' }}>
-            <h4 style={{ margin: '0 0 12px 0', fontSize: '1rem', fontWeight: 600 }}>Difficulty</h4>
-            <div style={{ display: 'flex', gap: '12px' }}>
-              {(['EASY', 'MEDIUM', 'HARD', 'EXPERT'] as Difficulty[]).map(level => (
-                <label key={level} style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '0.9rem' }}>
-                  <input 
-                    type="radio" 
-                    name="difficulty" 
-                    value={level} 
-                    checked={difficulty === level}
-                    onChange={(e) => setDifficulty(e.target.value as Difficulty)}
-                    style={{ accentColor: 'var(--accent-primary)' }}
-                  />
-                  {level.charAt(0) + level.slice(1).toLowerCase()}
-                </label>
-              ))}
-            </div>
-          </div>
-
-          {/* Error Banner & Upload Box */}
+          {/* Error Banner */}
           {error && (
-            <div style={{ padding: '16px', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#ef4444', borderRadius: '8px', marginBottom: '20px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', lineHeight: 1.4 }}>
-                <AlertCircle size={18} style={{ flexShrink: 0, marginTop: '2px' }} />
-                <span style={{ fontSize: '0.9rem' }}>{error}</span>
-              </div>
-              
-              {pendingUploadSongId && (
-                <div style={{ marginTop: '8px' }}>
-                  <label 
-                    style={{ 
-                      display: 'inline-block', 
-                      background: 'var(--bg-card)', 
-                      padding: '10px 16px', 
-                      borderRadius: '6px', 
-                      cursor: 'pointer',
-                      border: '1px solid var(--border-color)',
-                      color: 'var(--text-primary)',
-                      fontSize: '0.9rem',
-                      fontWeight: 500
-                    }}
-                  >
-                    Select fallback Audio or MIDI file to analyze
-                    <input 
-                      type="file" 
-                      accept=".wav,.mp3,.flac,.mid,.midi" 
-                      style={{ display: 'none' }} 
-                      onChange={handleFileUpload}
-                      disabled={importing}
-                    />
-                  </label>
-                </div>
-              )}
+            <div role="alert" style={{ padding: '16px', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#ef4444', borderRadius: '8px', marginBottom: '20px', display: 'flex', alignItems: 'flex-start', gap: '8px', lineHeight: 1.4 }}>
+              <AlertCircle size={18} style={{ flexShrink: 0, marginTop: '2px' }} />
+              <span style={{ fontSize: '0.9rem' }}>{error}</span>
             </div>
           )}
 
-          {!pendingUploadSongId && (
-            <button
-              onClick={handleImport}
-              disabled={importing}
-              style={{
+          <button
+            onClick={handleImport}
+            disabled={importing}
+            style={{
                 width: '100%',
                 padding: '14px',
                 background: 'var(--accent-primary)',
-                color: 'white',
+                color: 'var(--text-on-accent)',
                 border: 'none',
                 borderRadius: '8px',
                 fontSize: '1rem',
@@ -214,21 +119,13 @@ export const SongDetailModal: React.FC<Props> = ({ song, onClose }) => {
                 gap: '8px',
                 transition: 'opacity 0.2s ease',
                 opacity: importing ? 0.7 : 1
-              }}
-            >
-              {importing ? <Loader size={20} className="spin" /> : <Play size={20} />}
-              {importing ? 'Finding best source...' : 'Analyze & Create Learning Plan'}
-            </button>
-          )}
+            }}
+          >
+            {importing ? <Loader size={20} className="spin" /> : <Play size={20} />}
+            {importing ? 'Turning the song into piano notes (can take a minute or two)...' : 'Use this song'}
+          </button>
         </div>
       </div>
     </div>
   );
 };
-
-const SourceItem = ({ label, available }: { label: string, available: boolean }) => (
-  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: available ? 'var(--text-primary)' : 'var(--text-muted)' }}>
-    {available ? <Check size={16} color="#10b981" /> : <XIcon size={16} />}
-    <span style={{ fontSize: '0.95rem' }}>{label}</span>
-  </div>
-);

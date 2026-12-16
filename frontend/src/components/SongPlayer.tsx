@@ -1,8 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as Tone from 'tone';
 import { FocusKeyboard } from './Studio/FocusKeyboard';
-import { noteFromMidi } from '../services/pianoNotes';
-import { scoreSong, type SongNoteResult, type SongScore } from '../services/songScoring';
+import { noteFromMidi, type PianoNote } from '../services/pianoNotes';
+import type { SongScore } from '../services/songScoring';
+import { createRun, expireNotes, noteResults, playTimed, playWaiting, runScore, type NoteOutcome, type SongRun } from '../services/songRun';
+
+export type SongNoteResults = Array<{ outcome: Exclude<NoteOutcome, 'pending'>; played?: string }>;
+import { playNote, stopAll, unlockAudio } from '../services/lessonAudio';
 import { pingPracticeActivity } from '../services/practiceActivity';
 
 export interface CourseSong {
@@ -13,112 +17,179 @@ export interface CourseSong {
   golden_midi: Array<{ midi: number; start_ms: number; duration_ms: number }>;
 }
 
+type Mode = 'standard' | 'slow' | 'wait';
+type Phase = 'idle' | 'listening' | 'countin' | 'playing' | 'done';
+
+const MODES: Array<{ id: Mode; label: string; hint: string }> = [
+  { id: 'standard', label: 'Standard', hint: 'Full tempo. This run counts toward passing.' },
+  { id: 'slow', label: 'Slow', hint: 'Two-thirds speed, for practice.' },
+  { id: 'wait', label: 'Wait for me', hint: 'The song waits for each right key, for practice.' },
+];
+const TOLERANCES = [{ ms: 100, label: 'Strict' }, { ms: 150, label: 'Normal' }, { ms: 250, label: 'Relaxed' }];
+const SLOW_FACTOR = 1.5;
+const letter = (midi: number) => noteFromMidi(midi).name.replace(/\d+$/, '');
+const MARK: Record<NoteOutcome, string> = { pending: '', correct: '✓', early: '✓ early', late: '✓ late', wrong: '✗', missed: '✗ missed' };
+
 export function SongPlayer({ song, onScore }: {
   song: CourseSong;
-  onScore: (score: SongScore) => void;
+  /** Called once per Standard run; practice runs (Slow, Wait) are scored on screen only. */
+  onScore: (score: SongScore, notes: SongNoteResults) => void;
 }) {
-  const [started, setStarted] = useState(false);
-  const [midiStatus, setMidiStatus] = useState('');
-  const [handledCount, setHandledCount] = useState(0);
+  const [mode, setMode] = useState<Mode>('standard');
+  const [tolerance, setTolerance] = useState(150);
+  const [phase, setPhase] = useState<Phase>('idle');
+  const [countIn, setCountIn] = useState(0);
+  const [, setTick] = useState(0);
+  const [feedback, setFeedback] = useState('');
+  const [flash, setFlash] = useState<PianoNote | null>(null);
+  const [practiceScore, setPracticeScore] = useState<SongScore | null>(null);
+  const run = useRef<SongRun>(createRun([]));
   const startTime = useRef(0);
-  const pointer = useRef(0);
-  const results = useRef<Array<SongNoteResult | undefined>>([]);
   const timers = useRef<number[]>([]);
-  const completed = useRef(false);
-  const finishing = useRef(false);
-  const startedRef = useRef(false);
   const synth = useRef<Tone.Synth | null>(null);
-  const midiAccess = useRef<MIDIAccess | null>(null);
-  const playInputRef = useRef<(midi: number) => void>(() => undefined);
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
 
-  const finishIfReady = async () => {
-    if (completed.current || finishing.current || results.current.some(result => result === undefined)) return;
-    finishing.current = true;
-    completed.current = true;
-    setStarted(false); startedRef.current = false;
-    Tone.Transport.stop(); Tone.Transport.cancel();
-    onScore(scoreSong(results.current as SongNoteResult[]));
-  };
+  const factor = mode === 'slow' ? SLOW_FACTOR : 1;
+  const notes = useMemo(() => song.golden_midi.map(note => ({ ...note, start_ms: note.start_ms * factor, duration_ms: note.duration_ms * factor })), [song, factor]);
+  const beatMs = (60000 / song.bpm) * factor;
+  const rerender = () => setTick(value => value + 1);
 
-  const record = (index: number, result: SongNoteResult) => {
-    if (results.current[index]) return;
-    results.current[index] = result;
-    setHandledCount(count => count + 1);
-    void finishIfReady();
-  };
+  const clearTimers = () => { timers.current.forEach(window.clearTimeout); timers.current.forEach(window.clearInterval); timers.current = []; };
+  const stopTransport = () => { Tone.Transport.stop(); Tone.Transport.cancel(); };
 
-  const playInput = (midi: number) => {
-    if (!startedRef.current || completed.current) return;
-    const now = performance.now() - startTime.current;
-    while (pointer.current < song.golden_midi.length && now > song.golden_midi[pointer.current].start_ms + 150) {
-      const missedIndex = pointer.current++;
-      window.clearTimeout(timers.current[missedIndex]);
-      record(missedIndex, { pitch_match: false, timing_match: false, missed: true });
+  const finished = useRef(false);
+  const finish = () => {
+    if (finished.current) return;
+    finished.current = true;
+    clearTimers(); stopTransport();
+    setPhase('done');
+    const score = runScore(run.current);
+    if (modeRef.current === 'standard') {
+      onScore(score, noteResults(run.current).map(({ outcome, played }) => played === undefined ? { outcome } : { outcome, played: noteFromMidi(played).name }));
     }
-    const index = pointer.current;
-    const target = song.golden_midi[index];
-    if (!target || now < target.start_ms - 150 || Math.abs(now - target.start_ms) > 150) return;
-    pointer.current += 1;
-    window.clearTimeout(timers.current[index]);
-    record(index, { pitch_match: midi === target.midi, timing_match: Math.abs(now - target.start_ms) <= 100 });
+    else setPracticeScore(score);
   };
-  playInputRef.current = playInput;
+  const finishRef = useRef(finish);
+  finishRef.current = finish;
 
-  const startSong = async () => {
-    if (startedRef.current || !song.golden_midi.length) return;
+  const listenFirst = () => {
+    if (phase !== 'idle' && phase !== 'done') return;
+    unlockAudio(); clearTimers();
+    setPhase('listening');
+    notes.forEach(note => timers.current.push(window.setTimeout(() => playNote(noteFromMidi(note.midi)), note.start_ms)));
+    const last = notes[notes.length - 1];
+    timers.current.push(window.setTimeout(() => setPhase('idle'), (last ? last.start_ms + last.duration_ms : 0) + 300));
+  };
+
+  const start = async () => {
+    if (!notes.length) return;
+    clearTimers(); stopAll();
+    run.current = createRun(notes);
+    finished.current = false;
+    setPracticeScore(null); setFeedback(''); setFlash(null);
+    if (mode === 'wait') { setPhase('playing'); rerender(); return; }
     await Tone.start();
-    Tone.Transport.stop(); Tone.Transport.cancel(); Tone.Transport.position = 0; Tone.Transport.bpm.value = song.bpm;
+    stopTransport(); Tone.Transport.position = 0; Tone.Transport.bpm.value = song.bpm / factor;
     synth.current ??= new Tone.Synth().toDestination();
     Tone.Transport.scheduleRepeat(time => synth.current?.triggerAttackRelease('C6', '32n', time), '4n');
-    Tone.Transport.start('+0.5');
-    startTime.current = performance.now() + 500;
-    pointer.current = 0; completed.current = false; finishing.current = false; results.current = Array(song.golden_midi.length);
-    setHandledCount(0); setStarted(true); startedRef.current = true;
-    timers.current = song.golden_midi.map((note, index) => window.setTimeout(() => {
-      if (!results.current[index]) {
-        if (pointer.current === index) pointer.current += 1;
-        record(index, { pitch_match: false, timing_match: false, missed: true });
+    Tone.Transport.start('+0.05');
+    const beats = Math.max(1, song.time_signature?.numerator || 4);
+    startTime.current = performance.now() + 50 + beats * beatMs;
+    setPhase('countin'); setCountIn(beats);
+    for (let beat = 1; beat < beats; beat += 1) timers.current.push(window.setTimeout(() => setCountIn(beats - beat), 50 + beat * beatMs));
+    timers.current.push(window.setTimeout(() => setPhase('playing'), 50 + beats * beatMs));
+    timers.current.push(window.setInterval(() => {
+      const before = run.current.outcomes.filter(outcome => outcome === 'missed').length;
+      expireNotes(run.current, performance.now() - startTime.current, tolerance);
+      const missed = run.current.outcomes.filter(outcome => outcome === 'missed').length;
+      if (missed > before) {
+        const index = run.current.outcomes.lastIndexOf('missed');
+        setFeedback(`Missed: the note was ${letter(notes[index].midi)}.`);
       }
-    }, 500 + note.start_ms + 150));
+      if (run.current.done) finishRef.current();
+      else if (missed > before) rerender();
+    }, 50));
+    rerender();
   };
 
-  const connectMidi = async () => {
-    if (!navigator.requestMIDIAccess) { setMidiStatus('Web MIDI is not available in this browser.'); return; }
-    try {
-      const access = await navigator.requestMIDIAccess();
-      midiAccess.current = access;
-      access.inputs.forEach(input => {
-        input.onmidimessage = event => {
-          const data = event.data;
-          if (!data) return;
-          const [status, midi, velocity] = data;
-          const command = status & 0xf0;
-          if (command === 0x90 && velocity > 0) {
-            pingPracticeActivity();
-            playInputRef.current(midi);
-            synth.current?.triggerAttackRelease(noteFromMidi(midi).name, '8n');
-          } else if (command === 0x80 || (command === 0x90 && velocity === 0)) synth.current?.triggerRelease();
-        };
-      });
-      setMidiStatus(`Connected ${access.inputs.size} MIDI input${access.inputs.size === 1 ? '' : 's'}.`);
-    } catch { setMidiStatus('MIDI access was not granted.'); }
+  const playKey = (note: PianoNote) => {
+    if (phase !== 'playing' && phase !== 'countin') return;
+    pingPracticeActivity();
+    const current = run.current;
+    const result = mode === 'wait'
+      ? playWaiting(current, note.midi)
+      : playTimed(current, note.midi, performance.now() - startTime.current, tolerance);
+    if (!result) return;
+    const target = result.index >= 0 ? notes[result.index] : null;
+    const messages: Record<string, string> = {
+      correct: 'Correct!',
+      early: 'Too early',
+      late: 'A little late',
+      wrong: target ? `That was ${letter(note.midi)}. The note is ${letter(target.midi)}.` : 'Not that key.',
+    };
+    setFeedback(result.index === -1 ? 'Too early: wait for the beat.' : messages[result.outcome] ?? '');
+    setFlash(result.outcome === 'wrong' ? note : null);
+    if (current.done) finishRef.current();
+    rerender();
   };
 
   useEffect(() => () => {
-    timers.current.forEach(window.clearTimeout);
-    startedRef.current = false;
-    midiAccess.current?.inputs.forEach(input => { input.onmidimessage = null; });
-    Tone.Transport.stop(); Tone.Transport.cancel();
+    clearTimers(); stopTransport(); stopAll();
     synth.current?.dispose(); synth.current = null;
   }, []);
 
-  return <section style={{ display: 'grid', gap: 14 }}>
-    <p>Play the notes in time. {handledCount}/{song.golden_midi.length} notes checked.</p>
-    <div style={{ display: 'flex', gap: 8 }}>
-      <button type="button" disabled={started} onClick={() => void startSong()}>{started ? 'Song playing' : 'Start song'}</button>
-      <button type="button" onClick={() => void connectMidi()}>Connect MIDI keyboard</button>
+  const current = run.current.notes.length ? notes[run.current.pointer] : notes[0];
+  const busy = phase === 'listening' || phase === 'countin' || phase === 'playing';
+  const counted = run.current.results.filter(result => result !== undefined).length;
+
+  return <section style={{ display: 'grid', gap: 14 }} aria-label="Song player">
+    <ol aria-label="Song notes" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, listStyle: 'none', padding: 0, margin: 0 }}>
+      {notes.map((note, index) => {
+        const outcome: NoteOutcome = run.current.notes.length ? run.current.outcomes[index] : 'pending';
+        const isCurrent = busy && index === run.current.pointer;
+        const good = outcome === 'correct' || outcome === 'early' || outcome === 'late';
+        const bad = outcome === 'wrong' || outcome === 'missed';
+        return <li key={index} aria-current={isCurrent ? 'step' : undefined}
+          aria-label={`Note ${index + 1}: ${letter(note.midi)}, ${Math.round(note.duration_ms / beatMs * 2) / 2} beats${outcome !== 'pending' ? `, ${outcome}` : ''}`}
+          style={{
+            minWidth: 44, padding: '8px 10px', borderRadius: 8, textAlign: 'center', fontWeight: 700,
+            border: `2px solid ${isCurrent ? 'var(--accent-primary)' : good ? '#22c55e' : bad ? '#ef4444' : 'var(--border-color)'}`,
+            background: isCurrent ? 'var(--bg-elevated)' : 'var(--bg-card)', opacity: outcome === 'pending' && !isCurrent && busy ? 0.75 : 1,
+          }}>
+          <div>{letter(note.midi)}</div>
+          <div style={{ fontSize: 11, fontWeight: 400, color: 'var(--text-secondary)' }}>{MARK[outcome] || `${Math.round(note.duration_ms / beatMs * 2) / 2} beat${Math.round(note.duration_ms / beatMs * 2) / 2 === 1 ? '' : 's'}`}</div>
+        </li>;
+      })}
+    </ol>
+
+    <fieldset disabled={busy} style={{ display: 'flex', flexWrap: 'wrap', gap: 16, border: 0, padding: 0, margin: 0 }}>
+      <label>Mode{' '}
+        <select value={mode} onChange={event => { setMode(event.target.value as Mode); setPhase('idle'); setPracticeScore(null); run.current = createRun([]); }}>
+          {MODES.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+        </select>
+      </label>
+      {mode !== 'wait' && <label>Timing{' '}
+        <select value={tolerance} onChange={event => setTolerance(Number(event.target.value))}>
+          {TOLERANCES.map(option => <option key={option.ms} value={option.ms}>{option.label} (±{option.ms} ms)</option>)}
+        </select>
+      </label>}
+    </fieldset>
+    <p style={{ margin: 0, color: 'var(--text-secondary)' }}>{MODES.find(option => option.id === mode)?.hint}</p>
+
+    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+      <button type="button" disabled={busy} onClick={listenFirst}>{phase === 'listening' ? 'Playing the melody…' : 'Listen first'}</button>
+      <button type="button" disabled={busy} onClick={() => void start()}>{phase === 'done' ? 'Play again' : 'Start song'}</button>
     </div>
-    {midiStatus && <p role="status">{midiStatus}</p>}
-    <FocusKeyboard notes={[]} midiRange={{ start: 60, end: 84 }} onNotePlay={() => undefined} onPianoNote={note => playInput(note.midi)} />
+
+    <p role="status" aria-live="polite" style={{ margin: 0, minHeight: 24, fontWeight: 600 }}>
+      {phase === 'countin' ? `Get ready… ${countIn}` : feedback || (phase === 'playing' ? `${counted}/${notes.length} notes played` : '')}
+    </p>
+    {practiceScore && <p role="status">Practice score: {practiceScore.score}/1000. Switch to Standard when you are ready to pass.</p>}
+
+    <FocusKeyboard notes={[]} midiRange={{ start: 60, end: 84 }}
+      activeNote={busy && current ? noteFromMidi(current.midi) : undefined}
+      wrongNote={flash}
+      onNotePlay={() => undefined} onPianoNote={playKey} />
   </section>;
 }

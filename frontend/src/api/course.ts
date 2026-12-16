@@ -73,6 +73,7 @@ export interface CoursePath {
   review_list: RecommendedReview[];
   new_learner: boolean;
   placement_available: boolean;
+  song_suggestions?: Array<{ song_id: string; title: string; difficulty?: string; notes: string[]; missing_notes: string[]; ready: boolean }>;
 }
 
 export interface InteractiveCourseLesson {
@@ -89,6 +90,7 @@ export interface InteractiveCourseLesson {
   exercises?: Array<{ id: string; order_index: number; type: string; payload: Record<string, unknown> }>;
   song?: { id: string; title: string; bpm: number; time_signature: { numerator: number; denominator: number }; golden_midi: Array<{ midi: number; start_ms: number; duration_ms: number }> } | null;
   stars?: number;
+  scoring?: { pass_score: number; star_scores: number[]; max_score: number };
 }
 
 export interface GamificationState {
@@ -175,8 +177,13 @@ export const courseApi = {
     });
     return response.data;
   },
-  completeLesson: async (lessonId: string, score?: number, durationSeconds?: number): Promise<LessonCompleteResult> => {
-    const response = await apiClient.post(`/api/v1/course/lessons/${lessonId}/complete`, { score, duration_seconds: durationSeconds });
+  coach: async (lessonSlug: string): Promise<{ message: string; source: 'ollama' | 'rules' }> => {
+    const response = await apiClient.post(`/api/v1/course/lessons/${lessonSlug}/coach`);
+    return response.data;
+  },
+  completeLesson: async (lessonId: string, score?: number, durationSeconds?: number,
+    noteResults?: Array<{ outcome: string; played?: string }>): Promise<LessonCompleteResult> => {
+    const response = await apiClient.post(`/api/v1/course/lessons/${lessonId}/complete`, { score, duration_seconds: durationSeconds, note_results: noteResults });
     return response.data;
   },
   submitAttempt: async (payload: {

@@ -1,9 +1,8 @@
 import React, { useState } from 'react';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
-import { Music, Home, Play, Compass, BarChart2, User, Users, FileText, ChevronDown, BookOpen, Layers, Search, Settings } from 'lucide-react';
+import { Music, Home, Compass, BarChart2, User, Users, FileText, ChevronDown, BookOpen, Layers, Search, Settings } from 'lucide-react';
 import { useUser } from '../context/UserContext';
 import { AccessibilityPanel } from './AccessibilityPanel';
-import { MicMidiHUD } from './MicMidiHUD';
 import { UniversalSearch } from './Library/UniversalSearch';
 import styles from './Layout.module.css';
 
@@ -26,11 +25,9 @@ export function Layout({ children, role = 'student' }: LayoutProps) {
     { name: 'Home', path: '/dashboard', icon: <Home size={20} /> },
     { name: 'Classes', path: '/classes', icon: <Layers size={20} /> },
     { name: 'Library', path: '/library', icon: <Music size={20} /> },
-    { name: 'Practice', path: '/practice', icon: <Play size={20} /> },
     { name: 'Course', path: '/course', icon: <Compass size={20} /> },
     { name: 'Progress', path: '/progress', icon: <BarChart2 size={20} /> },
     { name: 'Friends', path: '/friends', icon: <Users size={20} /> },
-    { name: 'Leaderboards', path: '/leaderboards', icon: <Layers size={20} /> },
     { name: 'Profile', path: '/profile', icon: <User size={20} /> },
   ];
 
@@ -90,7 +87,7 @@ export function Layout({ children, role = 'student' }: LayoutProps) {
                 className={styles.roleSwitcherBtn}
                 onClick={() => setShowRoleMenu(!showRoleMenu)}
               >
-                {currentRole === 'student' ? '🧑‍🎓 Student' : '👨‍🏫 Teacher'}
+                {currentRole === 'student' ? 'Student' : 'Teacher'}
                 <ChevronDown size={16} />
               </button>
               
@@ -100,13 +97,13 @@ export function Layout({ children, role = 'student' }: LayoutProps) {
                     className={`${styles.roleMenuItem} ${currentRole === 'student' ? styles.activeRole : ''}`}
                     onClick={() => handleRoleSwitch('student')}
                   >
-                    🧑‍🎓 Student
+                    Student
                   </div>
                   <div 
                     className={`${styles.roleMenuItem} ${currentRole === 'teacher' ? styles.activeRole : ''}`}
                     onClick={() => handleRoleSwitch('teacher')}
                   >
-                    👨‍🏫 Teacher
+                    Teacher
                   </div>
                 </div>
               )}
@@ -157,7 +154,6 @@ export function Layout({ children, role = 'student' }: LayoutProps) {
         isOpen={showAccessibility} 
         onClose={() => setShowAccessibility(false)} 
       />
-      {currentRole === 'student' && <MicMidiHUD />}
     </div>
   );
 }

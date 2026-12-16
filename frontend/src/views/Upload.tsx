@@ -1,16 +1,16 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { UploadCloud, Link } from 'lucide-react';
+import { UploadCloud } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { Button } from '../components/Button';
 import styles from './Upload.module.css';
-import { uploadAudio } from '../api/audio';
+import { importSongFile } from '../api/audio';
 
 export function Upload() {
   const navigate = useNavigate();
   const [dragActive, setDragActive] = useState(false);
-  const [youtubeUrl, setYoutubeUrl] = useState('');
   const [isUploading, setIsUploading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const handleDrag = (e: React.DragEvent) => {
     e.preventDefault();
@@ -40,19 +40,13 @@ export function Upload() {
   const handleFileUpload = async (file: File) => {
     try {
       setIsUploading(true);
-      const res = await uploadAudio(file);
-      navigate(`/processing/${res.processing_job_id}`);
+      setError(null);
+      const res = await importSongFile(file);
+      navigate(`/studio/${res.song_id}`);
     } catch (err) {
-      console.error(err);
-      alert('Upload failed. Check the console for details.');
+      setError(err instanceof Error ? err.message : 'Upload failed.');
     } finally {
       setIsUploading(false);
-    }
-  };
-
-  const handleYoutubeSubmit = () => {
-    if (youtubeUrl) {
-      navigate('/processing');
     }
   };
 
@@ -76,36 +70,25 @@ export function Upload() {
       >
         <UploadCloud size={48} className={styles.uploadIcon} />
         <h3 className={styles.uploadTitle}>Drag & drop your file here</h3>
-        <p className={styles.uploadDesc}>Supports MIDI, MusicXML, PDF, and MP3</p>
+        <p className={styles.uploadDesc}>
+          {isUploading
+            ? 'Turning your song into piano notes. A recording can take a minute or two.'
+            : 'Upload a recording (MP3, WAV, M4A) or a MIDI / MusicXML file. We turn it into notes you can play.'}
+        </p>
         
         <input 
           type="file" 
           id="file-upload" 
           style={{ display: 'none' }} 
           onChange={handleFileInput}
-          accept=".mid,.midi,.xml,.mxl,.pdf,.mp3,.wav,.flac,.ogg,.m4a"
+          accept=".mid,.midi,.xml,.musicxml,.mp3,.wav,.flac,.ogg,.m4a"
         />
         <Button variant="secondary" onClick={() => document.getElementById('file-upload')?.click()} disabled={isUploading}>
-          {isUploading ? 'Uploading...' : 'Browse Files'}
+          {isUploading ? 'Transcribing…' : 'Browse Files'}
         </Button>
+        {error && <p role="alert" className={styles.uploadDesc}>{error}</p>}
       </div>
 
-      <div className={styles.divider}>Or</div>
-
-      <div className={styles.youtubeInput}>
-        <input 
-          type="text" 
-          className={styles.inputField} 
-          placeholder="Paste a YouTube URL to transcribe..." 
-          value={youtubeUrl}
-          onChange={(e) => setYoutubeUrl(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && handleYoutubeSubmit()}
-        />
-        <Button variant="primary" onClick={handleYoutubeSubmit} disabled={!youtubeUrl}>
-          <Link size={18} style={{ marginRight: '8px' }} />
-          Transcribe
-        </Button>
-      </div>
     </motion.div>
   );
 }

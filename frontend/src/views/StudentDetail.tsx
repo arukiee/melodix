@@ -119,8 +119,8 @@ export function StudentDetail() {
 
       {student.struggling && (
         <div className={styles.card} role="status" style={{ marginBottom: '24px', borderColor: 'var(--status-warning)' }}>
-          <strong>Struggling (overall accuracy):</strong> {student.accuracyPercent}% correct across {student.accuracyAnswers} answers in the last 30 days.
-          <p><strong>Notes due for review:</strong> {student.weakNotes.length ? student.weakNotes.join(', ') : 'None right now. Each note needs at least five answers to qualify.'}</p>
+          <strong>Low overall accuracy:</strong> {student.accuracyPercent}% correct across {student.accuracyAnswers} answers in the last 30 days.
+          <p><strong>Individual skills due for review:</strong> {student.weakNotes.length ? student.weakNotes.join(', ') : 'None right now. Each skill needs at least five answers to qualify.'}</p>
         </div>
       )}
 
@@ -191,7 +191,7 @@ export function StudentDetail() {
           </section>
 
           <section className={styles.section}>
-            <h2 className={styles.sectionTitle}>AI Analytics Breakdown</h2>
+            <h2 className={styles.sectionTitle}>Analytics breakdown</h2>
             <div className={styles.card}>
               <div className={styles.emptyState}>
                 <p>No analytics have been recorded for this student yet.</p>

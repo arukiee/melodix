@@ -285,7 +285,7 @@ export function ClassDetail() {
                       >
                         <div style={{
                           width: '32px', height: '32px', borderRadius: '50%',
-                          background: 'var(--accent-primary)', color: '#fff',
+                          background: 'var(--accent-primary)', color: 'var(--text-on-accent)',
                           display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700
                         }}>
                           {m.avatar}
@@ -298,7 +298,7 @@ export function ClassDetail() {
 
                       <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
                         <div style={{ textAlign: 'right', fontSize: '12px', color: '#888' }}>
-                          <div><strong style={{ color: m.statusColor }}>{m.status}</strong>{m.struggling && <> · Struggling{m.weakNotes?.length ? ` (${m.weakNotes.join(', ')})` : ' (overall accuracy; no notes due)'}</>}</div>
+                          <div><strong style={{ color: m.statusColor }}>{m.status}</strong>{m.struggling && <> · Low overall accuracy{m.weakNotes?.length ? ` · Skills due: ${m.weakNotes.join(', ')}` : ' · No individual skills due for review'}</>}</div>
                           <div>Acc: <strong>{m.accuracy}</strong></div>
                           <div>Last active: {m.lastActive}</div>
                         </div>

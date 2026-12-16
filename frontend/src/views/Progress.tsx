@@ -7,7 +7,7 @@ import { PracticeAnalytics } from '../components/Learn/PracticeAnalytics';
 import { xpService } from '../services/xpService';
 import type { StudentStats, SongProgress } from '../types/progress';
 import { MASTERY_CONFIG } from '../types/progress';
-import { courseApi, type ProgressMistakes } from '../api/course';
+import { courseApi, type CoursePath, type ProgressMistakes } from '../api/course';
 import styles from './Progress.module.css';
 
 const PHASE_LABELS: Record<number, { title: string; color: string }> = {
@@ -24,6 +24,7 @@ export function Progress() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [playingSongId, setPlayingSongId] = useState<string | null>(null);
   const [mistakes, setMistakes] = useState<ProgressMistakes | null>(null);
+  const [course, setCourse] = useState<CoursePath | null>(null);
   const [adaptiveError, setAdaptiveError] = useState('');
   const [startingAdaptive, setStartingAdaptive] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -76,6 +77,7 @@ export function Progress() {
   useEffect(() => () => stopPreview(), []);
 
   useEffect(() => { courseApi.getProgressMistakes().then(setMistakes).catch(() => undefined); }, []);
+  useEffect(() => { courseApi.getPath().then(setCourse).catch(() => undefined); }, []);
 
   const startAdaptive = async () => {
     setStartingAdaptive(true); setAdaptiveError('');
@@ -139,7 +141,7 @@ export function Progress() {
     >
       <header className={styles.header} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '16px', marginBottom: '32px' }}>
         <div>
-          <h1 className={styles.title}>Student Progress & Mastery</h1>
+          <h1 className={styles.title}>Your progress</h1>
         </div>
 
         {/* Hero Level & Stats Pill */}
@@ -165,27 +167,34 @@ export function Progress() {
           <div style={{ height: '36px', width: '1px', background: 'var(--border-color)' }} />
           <div>
             <div style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Streak</div>
-            <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#ef4444' }}>🔥 {streak} days</div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '1.1rem', fontWeight: 800, color: '#ef4444' }}><Flame size={18} /> {streak} day{streak === 1 ? '' : 's'}</div>
           </div>
           <div style={{ height: '36px', width: '1px', background: 'var(--border-color)' }} />
           <div>
             <div style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Mastered</div>
-            <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#10b981' }}>🏆 {stats?.songsMastered ?? 0} songs</div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '1.1rem', fontWeight: 800, color: '#10b981' }}><Trophy size={18} /> {stats?.songsMastered ?? 0} songs</div>
           </div>
         </div>
       </header>
 
-      <section style={{ padding: 20, marginBottom: 28, borderRadius: 14, background: 'var(--bg-card)', border: '1px solid var(--border-color)' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
-          <h2 style={{ margin: '0 0 8px' }}>Your mistakes</h2>
-          <Button variant="primary" disabled={startingAdaptive} onClick={() => void startAdaptive()}>{startingAdaptive ? 'Building practice...' : 'Practice your weak notes'}</Button>
-        </div>
-        {adaptiveError && <p role="status" style={{ color: 'var(--text-secondary)' }}>{adaptiveError}</p>}
-        {!mistakes || (!mistakes.notes.length && !mistakes.recent_sessions.length) ? <p style={{ color: 'var(--text-secondary)' }}>Finish a few lessons to see note patterns and targeted practice here.</p> : <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 18, marginTop: 18 }}>
-          <div><strong>Weakest notes</strong>{mistakes.weakest_notes.length ? mistakes.weakest_notes.slice(0, 5).map(item => <p key={item.note} style={{ margin: '8px 0', color: 'var(--text-secondary)' }}>{item.note} · {Math.round(item.strength * 100)}% strength · {Math.round(item.accuracy * 100)}% recent accuracy ({item.attempts} answers)</p>) : <p style={{ color: 'var(--text-secondary)' }}>No notes are due for review.</p>}</div>
-          <div><strong>Common confusions</strong>{mistakes.confusions.length ? mistakes.confusions.slice(0, 5).map(item => <p key={`${item.target}-${item.played}`} style={{ margin: '8px 0', color: 'var(--text-secondary)' }}>Target {item.target}, played {item.played} · {item.count}×</p>) : <p style={{ color: 'var(--text-secondary)' }}>Confusions appear as you practice.</p>}</div>
-          <div><strong>Recent session trend</strong>{mistakes.recent_sessions.length ? mistakes.recent_sessions.map((item, index) => <p key={item.session_id} style={{ margin: '8px 0', color: 'var(--text-secondary)' }}>Session {index + 1} · {Math.round(item.accuracy * 100)}% ({item.attempts} notes)</p>) : <p style={{ color: 'var(--text-secondary)' }}>Session trends appear after note practice.</p>}</div>
-        </div>}
+      <section aria-label="Course progress" style={{ padding: 20, marginBottom: 28, borderRadius: 14, background: 'var(--bg-card)', border: '1px solid var(--border-color)' }}>
+        <h2 style={{ margin: '0 0 12px' }}>Course</h2>
+        {!course ? <p role="status" style={{ color: 'var(--text-secondary)' }}>Loading your course…</p> : <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: 8 }}>
+          {course.modules.flatMap(module => module.units).map(unit => {
+            const states = unit.lessons.map(lesson => lesson.state);
+            const status = states.every(state => state === 'passed' || state === 'completed') ? 'Passed'
+              : states.some(state => state === 'passed' || state === 'completed') ? 'In Progress'
+              : states.includes('available') || states.includes('current') ? 'Available' : 'Locked';
+            const stars = unit.lessons.reduce((sum, lesson) => sum + (lesson.stars ?? 0), 0);
+            return <li key={unit.id} style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+              <strong style={{ flex: 1 }}>{unit.title}</strong>
+              <span>{status}</span>
+              <span>{unit.passed_count}/{unit.lessons.length} lessons passed</span>
+              {stars > 0 && <span aria-label={`${stars} stars`}>{'★'.repeat(stars)}</span>}
+            </li>;
+          })}
+        </ul>}
+        {course && <p style={{ marginTop: 12 }}><Button variant="primary" onClick={() => navigate(course.continue_target.href)}>{course.continue_target.label}</Button></p>}
       </section>
 
       {/* Level progress bar */}
@@ -210,10 +219,10 @@ export function Progress() {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
           <div>
             <h2 style={{ fontSize: '1.3rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Trophy size={22} color="#f59e0b" /> Song Learning & Phase Mastery
+              <Trophy size={22} color="#f59e0b" /> Songs
             </h2>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', marginTop: '4px' }}>
-              Requires ≥{MASTERY_CONFIG.minSessions} sessions with ≥{MASTERY_CONFIG.accuracyThreshold}% rolling accuracy
+              A song stage counts as mastered after {MASTERY_CONFIG.minSessions} practice sessions averaging {MASTERY_CONFIG.accuracyThreshold}% accuracy or better.
             </p>
           </div>
         </div>
@@ -392,12 +401,25 @@ export function Progress() {
         )}
       </section>
 
+      <section style={{ padding: 20, marginBottom: 28, borderRadius: 14, background: 'var(--bg-card)', border: '1px solid var(--border-color)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+          <h2 style={{ margin: '0 0 8px' }}>Mistakes from lessons and songs</h2>
+          <Button variant="primary" disabled={startingAdaptive} onClick={() => void startAdaptive()}>{startingAdaptive ? 'Building practice...' : 'Practice your weak notes'}</Button>
+        </div>
+        {adaptiveError && <p role="status" style={{ color: 'var(--text-secondary)' }}>{adaptiveError}</p>}
+        {!mistakes || (!mistakes.notes.length && !mistakes.recent_sessions.length) ? <p style={{ color: 'var(--text-secondary)' }}>Finish a few lessons to see note patterns and targeted practice here.</p> : <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 18, marginTop: 18 }}>
+          <div><strong>Weakest notes</strong>{mistakes.weakest_notes.length ? mistakes.weakest_notes.slice(0, 5).map(item => <p key={item.note} style={{ margin: '8px 0', color: 'var(--text-secondary)' }}>{item.note} · {Math.round(item.strength * 100)}% strength · {Math.round(item.accuracy * 100)}% recent accuracy ({item.attempts} answers)</p>) : <p style={{ color: 'var(--text-secondary)' }}>No notes are due for review.</p>}</div>
+          <div><strong>Common confusions</strong>{mistakes.confusions.length ? mistakes.confusions.slice(0, 5).map(item => <p key={`${item.target}-${item.played}`} style={{ margin: '8px 0', color: 'var(--text-secondary)' }}>Target {item.target}, played {item.played} · {item.count}×</p>) : <p style={{ color: 'var(--text-secondary)' }}>Confusions appear as you practice.</p>}</div>
+          <div><strong>Recent session trend</strong>{mistakes.recent_sessions.length ? mistakes.recent_sessions.map((item, index) => <p key={item.session_id} style={{ margin: '8px 0', color: 'var(--text-secondary)' }}>Session {index + 1} · {Math.round(item.accuracy * 100)}% ({item.attempts} notes)</p>) : <p style={{ color: 'var(--text-secondary)' }}>Session trends appear after note practice.</p>}</div>
+        </div>}
+      </section>
+
       {/* Analytics breakdown */}
       <PracticeAnalytics />
 
       {stats.totalSessions === 0 && (
         <div style={{ textAlign: 'center', marginTop: '32px' }}>
-          <Button variant="primary" onClick={() => navigate('/learn')} style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+          <Button variant="primary" onClick={() => navigate('/course')} style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
             <Play size={16} /> Start Piano Journey
           </Button>
         </div>

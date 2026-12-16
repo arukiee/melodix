@@ -87,11 +87,11 @@ export const LearnModeWorkspace: React.FC<LearnModeWorkspaceProps> = ({ mission,
   const score = Math.max(60, 100 - (wrongCount * 5));
 
   return (
-    <main style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '28px', padding: '24px 28px 36px', background: 'var(--bg-primary, #0f0f23)', color: 'var(--text-primary, #fff)', fontFamily: 'Inter, system-ui, sans-serif' }}>
+    <main style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '24px', padding: '24px 28px 36px', background: 'var(--bg-primary, #0f0f23)', color: 'var(--text-primary, #fff)', fontFamily: 'Inter, system-ui, sans-serif' }}>
       <NoteRunway events={events} playedCount={previewActiveIndex !== null ? previewActiveIndex + 1 : noteIndex} onExit={() => navigate('/library')} />
       <header style={{ textAlign: 'center' }}>
-        <p style={{ margin: 0, color: 'var(--text-secondary, #9ca3af)', fontSize: '0.75rem', letterSpacing: '0.14em', textTransform: 'uppercase' }}>Guided lesson</p>
-        <h1 style={{ margin: '8px 0 0', fontSize: 'clamp(1.5rem, 4vw, 2.4rem)' }}>Play the following notes</h1>
+        <p style={{ margin: 0, color: 'var(--text-secondary, #9ca3af)', fontSize: '0.75rem', letterSpacing: '0.14em', textTransform: 'uppercase' }}>Learn</p>
+        <h1 style={{ margin: '8px 0 0', fontSize: 'clamp(1.5rem, 4vw, 2.4rem)' }}>{mission.title}</h1>
         <div style={{ marginTop: '12px' }}>
           <button
             onClick={isPlayingMelody ? stopMelody : () => void playMelody()}
@@ -100,13 +100,13 @@ export const LearnModeWorkspace: React.FC<LearnModeWorkspaceProps> = ({ mission,
               borderRadius: '8px',
               border: '1px solid var(--accent-primary)',
               background: isPlayingMelody ? 'var(--accent-primary)' : 'rgba(34, 197, 94, 0.15)',
-              color: '#fff',
+              color: isPlayingMelody ? 'var(--text-on-accent)' : '#fff',
               cursor: 'pointer',
               fontSize: '0.85rem',
               fontWeight: 600,
             }}
           >
-            {isPlayingMelody ? '⏹ Stop Listening' : '🎧 Listen to Melody'}
+            {isPlayingMelody ? 'Stop listening' : 'Listen to melody'}
           </button>
         </div>
       </header>

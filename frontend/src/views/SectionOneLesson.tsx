@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Flame, Star } from 'lucide-react';
 import { courseApi, runRefusal, type InteractiveCourseLesson, type LessonCompleteResult } from '../api/course';
 import { ExerciseRenderer, type ExerciseResult } from '../components/ExerciseRenderer';
-import { SongPlayer } from '../components/SongPlayer';
+import { SongPlayer, type SongNoteResults } from '../components/SongPlayer';
+import { UnitIntro } from '../components/UnitIntro';
 import type { SongScore } from '../services/songScoring';
 import { useGamification } from '../hooks/useGamification';
 import { usePracticeClock } from '../hooks/usePracticeClock';
@@ -21,12 +22,18 @@ export function SectionOneLesson() {
   const [canSkipExercise, setCanSkipExercise] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [songScore, setSongScore] = useState<SongScore | null>(null);
+  const [songNotes, setSongNotes] = useState<SongNoteResults | undefined>();
+  const [coach, setCoach] = useState<string | null>(null);
+  const [awaitNext, setAwaitNext] = useState(false);
+  const [introDone, setIntroDone] = useState(false);
   const [complete, setComplete] = useState(false);
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState<LessonCompleteResult | null>(null);
   // undefined while the path loads after a save; null if it could not be loaded.
   const [continueTarget, setContinueTarget] = useState<Destination | null | undefined>(undefined);
   const [runNotice, setRunNotice] = useState('');
+  const [answers, setAnswers] = useState({ correct: 0, wrong: 0 });
+  const [saveError, setSaveError] = useState('');
   const exercises = useMemo(() => lesson?.exercises ?? [], [lesson]);
   const exercise = exercises[index];
   usePracticeClock(!!lesson && !complete);
@@ -65,7 +72,15 @@ export function SectionOneLesson() {
         return;
       }
       setCanSkipExercise(false);
-      setFeedback(answer.is_correct ? 'Correct!' : 'Not quite. Keep learning the pattern.');
+      setAnswers(value => answer.is_correct ? { ...value, correct: value.correct + 1 } : { ...value, wrong: value.wrong + 1 });
+      if (!answer.is_correct) {
+        // Wrong answers wait for the learner, so the correction on screen can be read before moving on.
+        setFeedback('Not quite. Look at the correction, then continue.');
+        setAwaitNext(true);
+        setBusy(false);
+        return;
+      }
+      setFeedback('Correct!');
       window.setTimeout(() => {
         continueToNextExercise();
         setBusy(false);
@@ -80,28 +95,44 @@ export function SectionOneLesson() {
   const restartRun = (message = '') => {
     setIndex(0); setRetryKey(value => value + 1); setCanSkipExercise(false);
     setSongScore(null); setComplete(false); setResult(null); setSaving(false); setFeedback(''); setRunNotice(message);
+    setAnswers({ correct: 0, wrong: 0 }); setSaveError(''); setCoach(null); setAwaitNext(false);
     lessonStartedAt.current = performance.now();
   };
 
-  const completeLesson = async () => {
-    if (!lesson || saving) return;
-    setSaving(true);
+  const savingRef = useRef(false);
+  const completeLesson = useCallback(async () => {
+    if (!lesson || savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true); setSaveError('');
     try {
       // Drill scores are computed by the server from this run's answers; only the song score is sent.
-      const saved = await courseApi.completeLesson(lesson.slug, songScore?.score, Math.round((performance.now() - lessonStartedAt.current) / 1000));
+      // XP is awarded by the server on first pass and new stars only, so a retried save cannot double it.
+      const saved = await courseApi.completeLesson(lesson.slug, songScore?.score, Math.round((performance.now() - lessonStartedAt.current) / 1000), songNotes);
       setResult(saved);
       setContinueTarget(undefined);
+      setCoach(null);
+      // Coach text is phrased from the saved run; if Ollama is offline the server returns its rule-based text.
+      courseApi.coach(lesson.slug).then(reply => setCoach(reply.message)).catch(() => setCoach(''));
       courseApi.getPath().then(path => setContinueTarget(path.continue_target)).catch(() => setContinueTarget(null));
       setFeedback(''); setRunNotice('');
       await refreshGame();
     } catch (error) {
       const refusal = runRefusal(error);
-      if (refusal) { restartRun(refusal.message); return; }
+      if (refusal) { savingRef.current = false; restartRun(refusal.message); return; }
       const response = (error as { response?: { data?: { detail?: string } } })?.response;
-      setFeedback(typeof response?.data?.detail === 'string' ? response.data.detail : 'Lesson progress could not be saved.');
+      setSaveError(typeof response?.data?.detail === 'string' ? response.data.detail : 'Your result could not be saved. Check your connection and try again.');
+    } finally {
+      savingRef.current = false;
       setSaving(false);
     }
-  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lesson, songScore, songNotes]);
+
+  // Save automatically when the last exercise or the song ends.
+  useEffect(() => {
+    if (complete && !result && !saveError) void completeLesson();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [complete]);
 
   if (!lesson) return <p role="status">{feedback || 'Loading lesson...'}</p>;
   if (!game && !gameError) return <p role="status">Loading your progress…</p>;
@@ -115,26 +146,38 @@ export function SectionOneLesson() {
       </div>
       {gameError && <p role="status">{gameError} <button type="button" onClick={() => void refreshGame()}>Retry</button></p>}
       <h1>{lesson.title}</h1><p>{lesson.learning_goal}</p>
+      {lesson.scoring && !result && <p style={{ color: 'var(--text-secondary)' }}>
+        Passing score: {lesson.scoring.pass_score}/{lesson.scoring.max_score} · Three stars: {lesson.scoring.star_scores[2]}/{lesson.scoring.max_score} · Maximum: {lesson.scoring.max_score}/{lesson.scoring.max_score}
+      </p>}
       {runNotice && <p role="alert" style={{ color: '#fbbf24' }}>{runNotice}</p>}
     </header>
 
     {isSong && lesson.song ? <>
-      {!complete && songScore === null && <SongPlayer song={lesson.song} onScore={score => { setSongScore(score); setComplete(true); }} />}
-      {songScore && <p role="status">Song score: {songScore.score}/1000 · Pitch hits {songScore.pitch_hits}, timing hits {songScore.timing_hits}, misses {songScore.misses}.</p>}
-    </> : !complete && exercise ? <>
+      {!complete && songScore === null && <SongPlayer song={lesson.song} onScore={(score, notes) => { setSongScore(score); setSongNotes(notes); setComplete(true); }} />}
+    </> : !complete && !introDone && index === 0 ? <UnitIntro unit={Number(/^s1-u(\d+)-/.exec(lesson.slug)?.[1] ?? 0)} onStart={() => { setIntroDone(true); lessonStartedAt.current = performance.now(); }} />
+    : !complete && exercise ? <>
       <p>Exercise {index + 1} of {exercises.length}</p>
       <ExerciseRenderer key={`${exercise.id}-${retryKey}`} exercise={{ ...exercise, payload: exercise.payload }} onComplete={result => void answerExercise(result)} />
       {canSkipExercise && <button type="button" disabled={busy} onClick={continueToNextExercise}>Continue anyway</button>}
+      {awaitNext && <button type="button" autoFocus onClick={() => { setAwaitNext(false); continueToNextExercise(); }}>Continue</button>}
     </> : null}
 
     {complete && !result && <section style={{ marginTop: 24, padding: 20, background: 'var(--bg-card)', borderRadius: 12 }}>
       <h2>{isSong ? 'Song complete' : 'Drills complete'}</h2>
-      {isSong ? <p><Star size={16} /> Score: {songScore?.score}/1000</p> : <p>Save to see your score for this run.</p>}
-      <button type="button" disabled={saving} onClick={() => void completeLesson()}>{saving ? 'Saving…' : 'Complete lesson'}</button>
+      {saveError
+        ? <><p role="alert">{saveError}</p><button type="button" disabled={saving} onClick={() => void completeLesson()}>Try saving again</button></>
+        : <p role="status">Saving your result…</p>}
     </section>}
     {result && <section aria-label="Lesson result" style={{ marginTop: 24, padding: 20, background: 'var(--bg-card)', borderRadius: 12 }}>
       <h2>{resultHeading(result)}</h2>
       <p><Star size={16} /> Score: {result.score}/1000{result.passed && ` · ${'★'.repeat(result.stars)}`}{result.xp_awarded > 0 && ` · +${result.xp_awarded} XP`}</p>
+      {isSong && songScore
+        ? <p>Correct notes: {songScore.pitch_hits} · On time: {songScore.timing_hits} · Wrong notes: {songScore.pitch_misses} · Missed: {songScore.misses}</p>
+        : <p>Correct answers: {answers.correct} · Mistakes: {answers.wrong}</p>}
+      <section aria-label="Coach feedback" aria-live="polite" style={{ margin: '12px 0', padding: 12, borderRadius: 10, border: '1px solid var(--border-color)' }}>
+        <h3 style={{ margin: '0 0 6px', fontSize: 15 }}>Coach</h3>
+        <p style={{ margin: 0 }}>{coach === null ? 'Looking at your run…' : coach || 'Feedback is not available right now. Your score is saved.'}</p>
+      </section>
       {result.unlocked_song_label && <p>{result.unlocked_song_label} unlocked</p>}
       {result.placement_kept && <p>Your placement still counts toward the path.</p>}
       {!result.placement_kept && showsContinue(result) && !result.unlocked_song_label

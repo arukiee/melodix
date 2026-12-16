@@ -9,7 +9,7 @@ from app.core.mastery_config import SKILL_MIN_ANSWERS
 from app.models.course_lesson import CourseLessonAttempt
 from app.models.practice_note_result import PracticeNoteResult
 from app.models.user import User
-from app.services.exercise_mastery import pitch_name
+from app.services.exercise_mastery import note_name_to_midi, pitch_name
 from app.services.student_summary import skill_mastery, weak_notes
 
 router = APIRouter(prefix="/progress", tags=["progress"])
@@ -30,7 +30,8 @@ def note_mistakes(db: Session, user_id):
         target = attempt.target_note.upper()
         totals[target][0] += 1
         totals[target][1] += int(attempt.correct)
-        if not attempt.correct and attempt.played_note:
+        # Song rows store early/late/missed in played_note; only a real wrong key is a confusion.
+        if not attempt.correct and attempt.played_note and note_name_to_midi(attempt.played_note) is not None:
             confusions[(target, attempt.played_note.upper())] += 1
     note_results = db.query(PracticeNoteResult).filter_by(user_id=user_id).order_by(PracticeNoteResult.created_at.asc()).all()
     session_buckets: dict[str, list[int]] = defaultdict(lambda: [0, 0])

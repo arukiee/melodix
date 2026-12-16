@@ -301,7 +301,7 @@ async def import_song(
     if source_info["source_type"] == "NONE":
         # 2. Attempt Automatic Source Discovery
         job_id = await SourceDiscoveryService.discover_and_analyze(song, current_user.id, db)
-        if not job_id:
+        if not job_id and not song.missions:  # a BitMidi MIDI fills missions without a job
             raise HTTPException(
                 status_code=400, 
                 detail="No valid MIDI or Audio source found for this song. Please upload a source first."
@@ -346,5 +346,5 @@ async def import_song(
     return {
         "status": "success",
         "message": "Song source resolved and queued for analysis.",
-        "processing_job_id": str(job_id)
+        "processing_job_id": str(job_id) if job_id else None
     }

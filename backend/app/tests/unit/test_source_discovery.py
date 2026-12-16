@@ -2,9 +2,9 @@
 Unit tests for SourceDiscoveryService.
 
 Tests:
-  - BitMidi discovery success (downloads MIDI file, persists asset, queues job).
-  - BitMidi returns no results, falls back to YouTube URL download via yt-dlp,
-    mocking the subprocess execution and file system output.
+  - BitMidi discovery success (matching MIDI fills song.missions, YouTube skipped).
+  - BitMidi has no matching title, falls back to a yt-dlp download that is
+    transcribed in the request (subprocess and transcription mocked).
 """
 
 from __future__ import annotations
@@ -46,23 +46,23 @@ async def test_discover_and_analyze_bitmidi_success():
 
     # Mock BitMidi provider
     mock_provider = AsyncMock()
-    mock_provider.search.return_value = [DummySearchResult("bitmidi-123", "Ode to Joy")]
+    mock_provider.search.return_value = [
+        DummySearchResult("bitmidi-999", "Ode to Joyful Noise"),  # different title: must be skipped
+        DummySearchResult("bitmidi-123", "Ode to Joy"),
+    ]
     mock_provider.get_raw_data.return_value = b"mock-midi-data-bytes"
+    missions = [{"expectedNotes": ["E4", "E4", "F4"]}]
 
-    # Mock search_engine.get_provider
     with patch("app.services.orchestrator.source_discovery.search_engine.get_provider", return_value=mock_provider), \
-         patch("app.storage.minio_service.minio_service", create=True) as mock_minio, \
-         patch("app.tasks.transcribe_audio.process_audio_pipeline.delay") as mock_celery_delay:
+         patch("app.api.import_song._run_pipeline", return_value=({"bpm": 90}, [], [], [], missions, 1)), \
+         patch("asyncio.create_subprocess_exec") as mock_exec:
 
         job_id = await SourceDiscoveryService.discover_and_analyze(song, user_id, db_mock)
 
-        assert job_id is not None
-        assert mock_provider.search.called
-        assert mock_provider.get_raw_data.called
-        mock_minio.upload_bytes.assert_called_once()
-        mock_celery_delay.assert_called_once_with(str(job_id))
-
-        assert db_mock.add.call_count == 2 # 1 AudioAsset + 1 ProcessingJob
+        assert job_id is None  # MIDI needs no job: notes live in song.missions
+        assert song.missions == missions and song.bpm == 90
+        mock_provider.get_raw_data.assert_called_once_with("bitmidi-123")
+        assert not mock_exec.called
         db_mock.commit.assert_called_once()
 
 
@@ -82,7 +82,7 @@ async def test_discover_and_analyze_youtube_fallback_success():
 
     # BitMidi returns no results
     mock_provider = AsyncMock()
-    mock_provider.search.return_value = []
+    mock_provider.search.return_value = [DummySearchResult("bitmidi-1", "Perfect Strangers")]
 
     # Mock subprocess call to simulate successful yt-dlp download
     mock_proc = AsyncMock()
@@ -107,16 +107,18 @@ async def test_discover_and_analyze_youtube_fallback_success():
         def __exit__(self, exc_type, exc_val, exc_tb):
             self.temp_dir.__exit__(exc_type, exc_val, exc_tb)
 
+    job = uuid.uuid4()
+    melody = [(0.0, 0.5, 60, 80, 0.9)]
     with patch("app.services.orchestrator.source_discovery.search_engine.get_provider", return_value=mock_provider), \
          patch("asyncio.create_subprocess_exec", return_value=mock_proc) as mock_exec, \
          patch("tempfile.TemporaryDirectory", MockTemporaryDirectory), \
-         patch("app.storage.minio_service.minio_service", create=True) as mock_minio, \
-         patch("app.tasks.transcribe_audio.process_audio_pipeline.delay") as mock_celery_delay:
+         patch("app.api.import_song._transcribe_melody", return_value=(melody, 100)) as mock_transcribe, \
+         patch("app.api.import_song.save_transcribed_melody", return_value=job) as mock_save:
 
         job_id = await SourceDiscoveryService.discover_and_analyze(song, user_id, db_mock)
 
-        assert job_id is not None
-        assert mock_provider.search.called
+        assert job_id == job
+        assert not mock_provider.get_raw_data.called  # "Perfect Strangers" is not "Perfect"
         assert mock_exec.called
         # Production installs yt-dlp as a console script (the same command used
         # by Docker and the local virtualenv), so invoke that supported entry
@@ -125,12 +127,7 @@ async def test_discover_and_analyze_youtube_fallback_success():
         assert args[0] == "yt-dlp"
         assert "https://www.youtube.com/watch?v=2Vv-BfVoq4g" in args
 
-        mock_minio.upload_bytes.assert_called_once()
-        # Verify it uploaded WAV
-        upload_args = mock_minio.upload_bytes.call_args[1]
-        assert upload_args.get("content_type") == "audio/wav"
-
-        mock_celery_delay.assert_called_once_with(str(job_id))
-
-        assert db_mock.add.call_count == 2
-        db_mock.commit.assert_called_once()
+        assert mock_transcribe.called
+        assert mock_save.call_args.args[3] == melody
+        assert mock_save.call_args.kwargs["audio_format"] == "wav"
+        assert song.bpm == 100

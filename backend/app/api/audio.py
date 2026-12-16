@@ -160,7 +160,8 @@ async def upload_audio(
             song_uuid = uuid.UUID(song_id)
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid song ID.") from exc
-        if not db.query(Song).filter(Song.id == song_uuid).first():
+        # Uploads may only attach to the uploader's own songs, never to shared catalog songs.
+        if not db.query(Song).filter(Song.id == song_uuid, Song.created_by == current_user.id).first():
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Song not found.")
 
     # ── 3. Compute SHA-256 hash ───────────────────────────────────────────
@@ -289,7 +290,8 @@ async def list_audio_assets(
     assets = db.query(AudioAsset).filter(
         AudioAsset.user_id == current_user.id,
     ).order_by(AudioAsset.created_at.desc()).all()
-    return [asset for asset in assets if not _is_deleted(asset)]
+    # "not-stored" assets only record where a transcription came from; there is no file to play.
+    return [asset for asset in assets if not _is_deleted(asset) and asset.storage_path != "not-stored"]
 
 
 @router.get(
@@ -305,7 +307,7 @@ async def stream_audio_asset(
         AudioAsset.id == audio_asset_id,
         AudioAsset.user_id == current_user.id,
     ).first()
-    if not asset or _is_deleted(asset):
+    if not asset or _is_deleted(asset) or asset.storage_path == "not-stored":
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Audio asset not found.")
 
     try:

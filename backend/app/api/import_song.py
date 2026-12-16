@@ -1,11 +1,24 @@
+import hashlib
+import importlib.util
 import logging
+import os
+import shutil
+import subprocess
+import tempfile
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, UploadFile, File, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 from fastapi import Depends
 
 from app.api.deps import get_current_user
 from app.core.database import get_db
+from app.models.audio_asset import AudioAsset
+from app.models.processing_job import ProcessingJob, ProcessingJobStage
 from app.models.song import Song
+from app.models.transcription import Transcription
+from app.models.transcription_note import TranscriptionNote
 from app.models.user import User
 from app.schemas.import_schema import (
     ImportPreviewResponse, ImportCommitResponse, ChordInfo, MissionInfo
@@ -55,7 +68,7 @@ def _validate_upload(file_bytes: bytes, filename: str):
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
 
 
-async def _read_upload_file(file: UploadFile) -> bytes:
+async def _read_upload_file(file: UploadFile, max_bytes: int = MAX_FILE_SIZE_BYTES) -> bytes:
     """Read a file in bounded chunks and reject oversize uploads before processing."""
     chunks: list[bytes] = []
     total_size = 0
@@ -64,10 +77,11 @@ async def _read_upload_file(file: UploadFile) -> bytes:
         if not chunk:
             break
         total_size += len(chunk)
-        if total_size > MAX_FILE_SIZE_BYTES:
+        if total_size > max_bytes:
             raise HTTPException(
                 status_code=413,
-                detail=f"File too large ({total_size / (1024 * 1024):.1f} MB). Maximum allowed: 5 MB."
+                detail=f"File too large ({total_size / (1024 * 1024):.1f} MB). "
+                       f"Maximum allowed: {max_bytes // (1024 * 1024)} MB."
             )
         chunks.append(chunk)
     return b"".join(chunks)
@@ -214,9 +228,11 @@ async def commit_import(
     composer = parsed.get("composer") or "Unknown"
 
     # Check for existing song
+    # Only the importer's own copy is updated; imports never overwrite catalog songs.
     existing = db.query(Song).filter(
         Song.title == title,
-        Song.composer == composer
+        Song.composer == composer,
+        Song.created_by == current_user.id,
     ).first()
 
     if existing:
@@ -252,7 +268,9 @@ async def commit_import(
         missions=missions,
         sections=parsed.get("sections", []),
         steps=parsed.get("steps", []),
-        adaptive_thresholds=parsed.get("adaptive_thresholds", {})
+        adaptive_thresholds=parsed.get("adaptive_thresholds", {}),
+        is_public=False,
+        created_by=current_user.id,
     )
     db.add(new_song)
     try:
@@ -266,3 +284,192 @@ async def commit_import(
         success=True, song_id=str(new_song.id),
         message=f"Successfully imported: {title}"
     )
+
+
+MAX_AUDIO_BYTES = 25 * 1024 * 1024  # about 3 minutes of MP3; transcription runs in the request
+
+
+def _transcribe_melody(audio_path: str, filename: str) -> tuple[list, float]:
+    """Audio -> vocal pitch (Demucs + torchcrepe on a beat grid when installed, else Basic Pitch) -> one playable melody line.
+
+    Returns cleaned (start, end, pitch, velocity, confidence) events and the detected BPM.
+    """
+    import librosa
+    import numpy as np
+    from app.services.music_engine.melody_processor import _tempo_grid, clean_melody_events
+    from app.services.music_engine.source_separator import choose_stem, separate_audio
+    from app.services.music_engine.transcription_service import TranscriptionService
+
+    separated_dir = None
+    path = audio_path
+    try:
+        if importlib.util.find_spec("demucs") and importlib.util.find_spec("torchcrepe"):
+            # Track the singer's pitch on the vocal stem, so bass and chords never compete.
+            from app.services.music_engine.melody_extractor import (
+                pitch_curve_to_notes, select_melody_stem, separate_stems, track_melody,
+            )
+            from app.services.music_engine.melody_processor import fit_piano_range, quantize_to_beats, snap_to_key
+
+            stem_path, _, _ = select_melody_stem(separate_stems(audio_path))
+            # A gap over 30 ms is a new syllable, so it stays a new note; pitch steps are never merged.
+            notes = [
+                (n["onset"], n["onset"] + n["duration"], n["midi"], n["velocity"], n["velocity"] / 127)
+                for n in pitch_curve_to_notes(track_melody(stem_path), max_gap=0.03, max_semitone_diff=0)
+            ]
+            # Beats come from the full mix: drums and bass carry the pulse, the voice does not.
+            y, sample_rate = librosa.load(audio_path, sr=22050, mono=True)
+            tempo, beats = librosa.beat.beat_track(y=y, sr=sample_rate, units="time")
+            melody = fit_piano_range(snap_to_key(quantize_to_beats(notes, beats)))
+            bpm = round(60.0 / float(np.median(np.diff(beats)))) if len(beats) > 1 else round(float(np.asarray(tempo).reshape(-1)[0]))
+            return melody, bpm
+        else:
+            if importlib.util.find_spec("demucs"):
+                separated_dir = tempfile.mkdtemp(prefix="melodix-stems-")
+                path = separate_audio(audio_path, separated_dir, choose_stem(filename))
+            from basic_pitch.inference import predict
+
+            # Same tuned thresholds as the Celery pipeline (TranscriptionService.transcribe).
+            model_output, _, note_events = predict(
+                path, onset_threshold=0.50, frame_threshold=0.30, minimum_note_length=50.0,
+                minimum_frequency=80.0, maximum_frequency=3000.0,
+            )
+            notes = TranscriptionService()._compute_note_confidence(note_events, model_output)
+        melody = clean_melody_events(notes, path)
+        y, sample_rate = librosa.load(path, sr=22050, mono=True)
+        bpm = round(15.0 / _tempo_grid(y, sample_rate))  # grid is one sixteenth note
+        return melody, bpm
+    finally:
+        if separated_dir:
+            shutil.rmtree(separated_dir, ignore_errors=True)
+
+
+def save_transcribed_melody(
+    db: Session, song: Song, user_id, melody: list, *, original_filename: str, file_hash: str,
+    audio_format: str, file_size_bytes: int, source_type: str,
+):
+    """Store a transcribed melody as a COMPLETED job + transcription on `song` and commit.
+
+    Returns the ProcessingJob id.
+    """
+    from app.services.music_engine.transcription_service import midi_to_note_name
+
+    # The practice curriculum reads timed notes from the song's latest transcription
+    # (practice_session_service._get_song_notes), so store them there.
+    asset = AudioAsset(
+        user_id=user_id, song_id=song.id, source_type=source_type,
+        original_filename=original_filename[:512], file_hash_sha256=file_hash,
+        storage_path="not-stored", format=audio_format, file_size_bytes=file_size_bytes, is_valid=True,
+    )
+    db.add(asset)
+    db.flush()
+    now = datetime.now(timezone.utc)
+    job = ProcessingJob(
+        audio_asset_id=asset.id, user_id=user_id, song_id=song.id,
+        status=ProcessingJobStage.COMPLETED.value, progress_percent=100, pipeline_version="sync-1.0",
+        stage_log=[], started_at=now, completed_at=now,
+    )
+    db.add(job)
+    db.flush()
+    transcription = Transcription(
+        processing_job_id=job.id, audio_asset_id=asset.id, song_id=song.id,
+        model_name="basic-pitch+melody", model_version="0.4", note_count=len(melody),
+        duration_seconds=round(max(event[1] for event in melody), 3),
+    )
+    db.add(transcription)
+    db.flush()
+    for index, (start, end, pitch, velocity, confidence) in enumerate(melody):
+        db.add(TranscriptionNote(
+            transcription_id=transcription.id, sequence_index=index, midi_number=int(pitch),
+            note_name=midi_to_note_name(int(pitch)), start_time=round(float(start), 6),
+            end_time=round(float(end), 6), duration=round(float(end) - float(start), 6),
+            velocity=min(127, max(0, int(velocity))), confidence=round(float(confidence), 4),
+            hand="RIGHT",
+        ))
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return job.id
+
+
+
+@router.post(
+    "/audio",
+    response_model=ImportCommitResponse,
+    summary="Turn a song recording into a playable piano melody",
+    description="Transcribes an uploaded recording (MP3, WAV, FLAC, OGG, M4A) with Basic Pitch, "
+                "keeps one playable melody line, and saves it as a private song the uploader can "
+                "practice right away. Runs in the request: no MinIO or Celery needed.",
+    responses={
+        413: {"description": "File exceeds maximum size (25 MB)."},
+        415: {"description": "Not a supported audio file."},
+        422: {"description": "No playable melody was found in the recording."},
+        503: {"description": "Transcription dependencies are not installed."},
+    },
+)
+async def import_audio(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    from app.api.audio import _detect_format_from_bytes
+
+    content = await _read_upload_file(file, MAX_AUDIO_BYTES)
+    audio_format = _detect_format_from_bytes(content[:16])
+    if audio_format not in {"mp3", "wav", "flac", "ogg", "m4a"}:
+        raise HTTPException(status_code=415, detail="Upload an MP3, WAV, FLAC, OGG or M4A recording.")
+
+    file_hash = hashlib.sha256(content).hexdigest()
+    existing = db.query(AudioAsset).filter(AudioAsset.file_hash_sha256 == file_hash).first()
+    if existing:
+        if existing.user_id == current_user.id and existing.song_id:
+            return ImportCommitResponse(success=True, song_id=str(existing.song_id),
+                                        message="This recording was already transcribed.")
+        raise HTTPException(status_code=409, detail="This recording was already uploaded.")
+
+    filename = file.filename or "recording"
+    title = os.path.splitext(os.path.basename(filename))[0][:255] or "My recording"
+    work_dir = tempfile.mkdtemp(prefix="melodix-audio-")
+    try:
+        audio_path = os.path.join(work_dir, f"original.{audio_format}")
+        with open(audio_path, "wb") as handle:
+            handle.write(content)
+        if audio_format == "m4a":
+            # libsndfile cannot decode AAC; ffmpeg converts it when installed.
+            if not shutil.which("ffmpeg"):
+                raise HTTPException(status_code=415, detail="M4A needs ffmpeg installed. Upload an MP3 or WAV instead.")
+            wav_path = os.path.join(work_dir, "original.wav")
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", audio_path, wav_path],
+                           check=True, timeout=300)
+            audio_path = wav_path
+        melody, bpm = await run_in_threadpool(_transcribe_melody, audio_path, filename)
+    except ImportError as exc:
+        logger.error("Audio transcription dependencies missing", exc_info=exc)
+        raise HTTPException(status_code=503, detail="Transcription is not installed. Run: pip install basic-pitch librosa")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.error("Audio transcription failed", exc_info=exc)
+        raise HTTPException(status_code=422, detail="Could not read notes from this recording.")
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
+
+    if not melody:
+        raise HTTPException(status_code=422, detail="No playable melody was found in this recording.")
+
+    song = Song(
+        title=title, composer="Unknown", difficulty="Level 1", bpm=bpm,
+        educational_category="Transcribed", learning_objectives=[], skills_required=[],
+        skills_reinforced=[], prerequisite_lesson_slugs=[], missions=[], sections=[], steps=[],
+        is_public=False, created_by=current_user.id,
+    )
+    db.add(song)
+    db.flush()
+    save_transcribed_melody(
+        db, song, current_user.id, melody, original_filename=filename, file_hash=file_hash,
+        audio_format=audio_format, file_size_bytes=len(content), source_type="USER_UPLOAD",
+    )
+
+    return ImportCommitResponse(success=True, song_id=str(song.id),
+                                message=f"Transcribed {len(melody)} notes from {title}.")

@@ -49,10 +49,10 @@ class TestSpotifyEndpoints(unittest.TestCase):
         self.assertNotIn("channel", str(item).lower())
         self.assertNotIn("video", str(item).lower())
 
+    @patch("app.services.music_engine.practice_session_service._get_song_notes", side_effect=[[], ["C4"]])
     @patch("app.services.orchestrator.source_discovery.SourceDiscoveryService.discover_and_analyze")
-    def test_select_spotify_track(self, mock_discover):
-        mock_job_id = uuid.uuid4()
-        mock_discover.return_value = mock_job_id
+    def test_select_spotify_track(self, mock_discover, _notes):
+        mock_discover.return_value = uuid.uuid4()
 
         payload = {
             "spotify_track_id": "1301WleyT98MSxVHPZCA6M",
@@ -68,12 +68,20 @@ class TestSpotifyEndpoints(unittest.TestCase):
         data = response.json()
         self.assertTrue(data["success"])
         self.assertIsNotNone(data["song_id"])
-        self.assertEqual(data["processing_job_id"], str(mock_job_id))
+        self.assertIsNone(data["processing_job_id"])  # converted in the request; client opens the song
         
         # Confirm payload contains ZERO YouTube metadata
         self.assertNotIn("youtube", str(data).lower())
         self.assertNotIn("channel", str(data).lower())
         self.assertNotIn("video", str(data).lower())
+
+    @patch("app.services.music_engine.practice_session_service._get_song_notes", return_value=[])
+    @patch("app.services.orchestrator.source_discovery.SourceDiscoveryService.discover_and_analyze")
+    def test_select_without_source_asks_for_upload(self, mock_discover, _notes):
+        mock_discover.return_value = None
+        response = self.client.post("/songs/select", json={"title": "Baby", "artist": "Justin Bieber"})
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("Upload", response.json()["detail"])
 
 if __name__ == "__main__":
     unittest.main()

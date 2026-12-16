@@ -248,7 +248,7 @@ export function PianoKeyboard({ isPlaying, timelineNotes = EMPTY_TIMELINE_NOTES,
                 }}
               >
                 <div className={styles.keyLabels}>
-                  {suggestedFinger && <span className={styles.fingerLabel}>👆 {suggestedFinger}</span>}
+                  {suggestedFinger && <span className={styles.fingerLabel}>Finger {suggestedFinger}</span>}
                   {laptopKey && <span className={styles.laptopKey}>{laptopKey}</span>}
                   <span className={styles.noteName}>{noteNameLabel}</span>
                 </div>

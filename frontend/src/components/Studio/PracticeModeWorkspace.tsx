@@ -290,8 +290,8 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
         extraNotes={extraNotes}
       />
       <header style={{ textAlign: 'center' }}>
-        <p style={{ margin: 0, color: 'var(--text-secondary, #9ca3af)', fontSize: '0.75rem', letterSpacing: '0.14em', textTransform: 'uppercase' }}>Timed practice</p>
-        <h1 style={{ margin: '8px 0 0', fontSize: 'clamp(1.5rem, 4vw, 2.4rem)' }}>Play along</h1>
+        <p style={{ margin: 0, color: 'var(--text-secondary, #9ca3af)', fontSize: '0.75rem', letterSpacing: '0.14em', textTransform: 'uppercase' }}>Practice</p>
+        <h1 style={{ margin: '8px 0 0', fontSize: 'clamp(1.5rem, 4vw, 2.4rem)' }}>{mission.title}</h1>
       </header>
 
       <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' }}>
@@ -320,8 +320,8 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
       {state === 'counting' && <div style={{ fontSize: '2rem', color: 'var(--text-secondary, #9ca3af)' }}>{countIn}</div>}
       {state === 'ready' && (
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-          <button onClick={() => setTempo('slower')} style={{ padding: '9px 14px', borderRadius: '8px', border: '1px solid var(--border-color)', background: tempo === 'slower' ? 'var(--accent-primary)' : 'var(--bg-card)', color: '#fff', cursor: 'pointer' }}>Slower</button>
-          <button onClick={() => setTempo('normal')} style={{ padding: '9px 14px', borderRadius: '8px', border: '1px solid var(--border-color)', background: tempo === 'normal' ? 'var(--accent-primary)' : 'var(--bg-card)', color: '#fff', cursor: 'pointer' }}>Normal</button>
+          <button onClick={() => setTempo('slower')} style={{ padding: '9px 14px', borderRadius: '8px', border: '1px solid var(--border-color)', background: tempo === 'slower' ? 'var(--accent-primary)' : 'var(--bg-card)', color: tempo === 'slower' ? 'var(--text-on-accent)' : '#fff', cursor: 'pointer' }}>Slower</button>
+          <button onClick={() => setTempo('normal')} style={{ padding: '9px 14px', borderRadius: '8px', border: '1px solid var(--border-color)', background: tempo === 'normal' ? 'var(--accent-primary)' : 'var(--bg-card)', color: tempo === 'normal' ? 'var(--text-on-accent)' : '#fff', cursor: 'pointer' }}>Normal</button>
           <button
             onClick={isListening ? stopListening : () => void startListening()}
             style={{
@@ -329,12 +329,12 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
               borderRadius: '8px',
               border: '1px solid var(--accent-primary)',
               background: isListening ? 'var(--accent-primary)' : 'rgba(59, 130, 246, 0.15)',
-              color: '#fff',
+              color: isListening ? 'var(--text-on-accent)' : '#fff',
               cursor: 'pointer',
               fontWeight: 600,
             }}
           >
-            {isListening ? '⏹ Stop' : '🎧 Listen First'}
+            {isListening ? 'Stop' : 'Listen first'}
           </button>
           <button onClick={startAttempt} style={{ padding: '10px 24px', border: 0, borderRadius: '8px', background: '#22c55e', color: '#052e16', fontWeight: 700, cursor: 'pointer' }}>Start</button>
         </div>

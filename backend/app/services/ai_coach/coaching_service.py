@@ -1,4 +1,5 @@
 import json
+import re
 import logging
 from pydantic import BaseModel
 from typing import List, Dict, Any
@@ -78,9 +79,10 @@ Remember:
         
         # Fallback response if Ollama is unavailable
         fallback = AICoachFeedback(
-            summary=f"Great attempt on {song_title}! Your overall stability was {tempo_metrics.stabilityScore:.1f}%. Keep practicing to smooth out transitions.",
-            strengths=["Strong overall note accuracy.", "Consistent hand positioning."],
-            improvements=["Rhythm drifted slightly during timing changes.", "A few notes were held past their expected duration."],
+            summary=f"Overall {scores.overallScore:.0f}%: pitch {scores.pitchScore:.0f}%, rhythm {scores.rhythmScore:.0f}%, tempo {scores.tempoScore:.0f}%.",
+            strengths=[label for label, value in (("Pitch", scores.pitchScore), ("Rhythm", scores.rhythmScore),
+                                                  ("Tempo", scores.tempoScore)) if value >= 80],
+            improvements=[m.details for m in mistakes[:3]],
             nextGoal=f"Try practicing at {tempo_metrics.targetBpm - 5} BPM with a metronome to reinforce timing before speeding up.",
             recommend_loop_measure=None,
             recommend_tempo_change=-5 if scores.overallScore < 85 else 0
@@ -102,3 +104,53 @@ Remember:
         except Exception as e:
             logger.error(f"Failed to parse Ollama JSON feedback response: {str(e)}")
             return fallback
+
+
+EXERCISE_WORDS = {"locate_note": "finding", "note_match": "naming", "create_note": "placing", "pitch_order": "ordering",
+                  "rhythm_tap": "tapping the rhythm for"}
+
+
+def rule_feedback(facts: dict) -> str:
+    """Deterministic coaching text built only from saved results; also the fallback when Ollama is down."""
+    parts = [f"You scored {facts['score']}/1000, so you {'passed' if facts['passed'] else 'did not pass yet'} "
+             f"(passing is {facts['pass_score']})."]
+    slips = facts.get("missed_skills") or []
+    if slips:
+        slips = slips[:3]
+        parts.append("Practise " + (", ".join(slips[:-1]) + " and " if len(slips) > 1 else "") + slips[-1] + " next.")
+    song = facts.get("song") or {}
+    if song.get("wrong_pairs"):
+        target, played = song["wrong_pairs"][0]
+        parts.append(f"You played {played} where the song needed {target}.")
+    if song.get("early", 0) > song.get("late", 0):
+        parts.append("You often pressed too early: wait for the note to reach the beat.")
+    elif song.get("late", 0) > 0:
+        parts.append("Some notes came a little late: try Wait mode, then Slow mode.")
+    if song.get("missed"):
+        parts.append(f"{song['missed']} note{'s were' if song['missed'] != 1 else ' was'} missed: use Listen First to hear the tune.")
+    if not slips and not song.get("wrong_pairs") and not song.get("missed") and facts["passed"]:
+        parts.append("Every answer was right. Move on to the next lesson.")
+    return " ".join(parts)
+
+
+async def coach_message(facts: dict) -> dict:
+    """Ollama adds one encouraging sentence; every fact comes from the rule text, which is also the fallback.
+
+    A small model rephrasing facts can swap note names (seen in testing), so the model may not state facts at all:
+    its sentence is dropped if it contains any number or note name.
+    """
+    plain = rule_feedback(facts)
+    prompt = (
+        "You are a kind piano teacher for a beginner. Write ONE short encouraging sentence (under 20 words) for a "
+        f"learner who {'passed' if facts['passed'] else 'has not passed yet'} and will now read this feedback: "
+        f"\"{plain}\". Do not mention any numbers, scores, or note names. Return JSON: {{\"message\": \"...\"}}"
+    )
+    text = ""
+    try:
+        reply = json.loads(await generate_ollama_completion(prompt) or "{}")
+        text = reply.get("message", "") if isinstance(reply, dict) else ""
+    except ValueError:
+        text = ""
+    if not isinstance(text, str) or not (0 < len(text.strip()) <= 160) or re.search(r"\d|\b[A-G](#|b)?\b", text):
+        return {"message": plain, "source": "rules"}
+    return {"message": f"{text.strip()} {plain}", "source": "ollama"}

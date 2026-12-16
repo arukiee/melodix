@@ -31,8 +31,11 @@ def ensure_gamification(db: Session, user_id, now: datetime | None = None) -> Us
     return state
 
 
+STAR_SCORES = (600, 800, 950)  # one, two, three stars out of 1000
+
+
 def stars_for_score(score: int) -> int:
-    return 3 if score >= 950 else 2 if score >= 800 else 1 if score >= 600 else 0
+    return sum(score >= threshold for threshold in STAR_SCORES)
 
 
 def update_quests(state: UserGamification, events: dict[str, int]) -> None:

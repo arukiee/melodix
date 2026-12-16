@@ -354,6 +354,41 @@ def track_melody(
 # Step 4 — Pitch curve → discrete note events
 # ---------------------------------------------------------------------------
 
+def _snap_with_hysteresis(
+    midi_float: np.ndarray,
+    voiced: np.ndarray,
+    margin: float = 0.75,
+    hold: int = 5,
+) -> np.ndarray:
+    """Round to semitones, but change note only after the pitch stays > *margin* away for *hold* frames.
+
+    Plain rounding splits one sung note into flickering neighbours whenever vibrato
+    crosses a semitone boundary; this keeps the note until the singer really moves.
+    """
+    out = np.full(len(midi_float), -1, dtype=np.int32)
+    current = None
+    pending, count = None, 0
+    for i in range(len(midi_float)):
+        if not voiced[i]:
+            current, pending = None, None
+            continue
+        value = float(midi_float[i])
+        if current is None:
+            current = int(round(value))
+        elif abs(value - current) > margin:
+            candidate = int(round(value))
+            count = count + 1 if candidate == pending else 1
+            pending = candidate
+            if count >= hold:
+                current, pending = candidate, None
+                out[i - hold + 1:i + 1] = current
+                continue
+        else:
+            pending = None
+        out[i] = current
+    return out
+
+
 def merge_nearby_notes(
     notes: list[dict[str, Any]],
     *,
@@ -449,7 +484,7 @@ def pitch_curve_to_notes(
 
     # --- Hz → MIDI (semitone snapping) ---
     midi_float = np.where(voiced, 12.0 * np.log2(np.maximum(freqs, 1e-6) / 440.0) + 69.0, np.nan)
-    midi_int = np.where(voiced, np.rint(np.nan_to_num(midi_float, nan=-1.0)).astype(np.int32), -1)
+    midi_int = _snap_with_hysteresis(midi_float, voiced)
 
     # --- group consecutive same-pitch voiced frames ---
     raw_notes: list[dict[str, Any]] = []

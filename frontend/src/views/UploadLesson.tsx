@@ -209,7 +209,7 @@ export function UploadLesson() {
         {step === 'processing' && (
           <motion.div className={styles.processingState} initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
             <Loader2 size={48} className={styles.spinner} color="var(--accent-primary)" />
-            <h2 className={styles.stepTitle}>Melodix AI is Processing...</h2>
+            <h2 className={styles.stepTitle}>Processing your upload...</h2>
             <p className={styles.mutedText}>Analyzing notes, tempo, and generating fingering suggestions.</p>
           </motion.div>
         )}

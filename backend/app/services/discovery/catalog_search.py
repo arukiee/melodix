@@ -6,7 +6,7 @@ import difflib
 import re
 from typing import List, Optional, Tuple
 
-from sqlalchemy import or_, func, cast, String
+from sqlalchemy import and_, or_, func, cast, String
 from sqlalchemy.orm import Session
 
 from app.models.song import Song
@@ -76,6 +76,15 @@ def _apply_filters(
     return query
 
 
+def visible_songs(db: Session, user_id=None):
+    """Songs a user may list: public hand-seeded songs plus their own private ones.
+
+    Raw search imports have no source_type (no notes yet), so they stay out of the catalog.
+    """
+    access = Song.is_public.is_(True) if user_id is None else or_(Song.is_public.is_(True), Song.created_by == user_id)
+    return db.query(Song).filter(Song.deleted_at.is_(None), Song.source_type.isnot(None), access)
+
+
 def _parse_tempo(tempo: str) -> Tuple[Optional[int], Optional[int]]:
     raw = tempo.strip().lower()
     if raw in TEMPO_BUCKETS:
@@ -101,8 +110,9 @@ def search_catalog(
     skill: Optional[str] = None,
     limit: int = 24,
     saved_ids: Optional[set] = None,
+    user_id=None,
 ) -> List[dict]:
-    query = db.query(Song)
+    query = visible_songs(db, user_id)
     query = _apply_filters(
         query,
         difficulty=difficulty,
@@ -151,14 +161,14 @@ def search_catalog(
     return results
 
 
-def autocomplete_catalog(db: Session, q: str, limit: int = 8) -> List[dict]:
+def autocomplete_catalog(db: Session, q: str, limit: int = 8, user_id=None) -> List[dict]:
     term = (q or "").strip()
     if not term:
         return []
     like = f"{term}%"
     contains = f"%{term}%"
     songs = (
-        db.query(Song)
+        visible_songs(db, user_id)
         .filter(
             or_(
                 Song.title.ilike(like),

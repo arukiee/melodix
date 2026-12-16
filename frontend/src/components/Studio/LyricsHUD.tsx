@@ -19,7 +19,7 @@ export const LyricsHUD: React.FC<LyricsHUDProps> = ({
   if (!lyricAlignment || lyricAlignment.alignmentLevel === 'none' || !lyricAlignment.syllables || lyricAlignment.syllables.length === 0) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', justifyContent: 'center', color: 'var(--text-secondary, #9ca3af)', fontSize: '1rem', fontStyle: 'italic', ...style }}>
-        <span>🎵 Instrumental section</span>
+        <span>Instrumental section</span>
       </div>
     );
   }
@@ -46,7 +46,7 @@ export const LyricsHUD: React.FC<LyricsHUDProps> = ({
     >
       {showWarning && (
         <span style={{ fontSize: '0.7rem', color: '#f59e0b', letterSpacing: '0.04em' }}>
-          ⚠️ Lyrics may be approximate
+          Lyrics may be approximate
         </span>
       )}
 

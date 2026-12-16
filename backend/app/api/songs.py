@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 from sqlalchemy import or_, and_
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_active_teacher, get_current_user
 from app.core.database import get_db
 from app.models.song import Song
 from app.models.user import User
@@ -65,11 +65,13 @@ async def select_spotify_track(
         db.query(Song)
         .filter(
             Song.title.ilike(request.title.strip()),
+            Song.created_by == current_user.id,
             or_(Song.artist.ilike(request.artist.strip()), Song.composer.ilike(request.artist.strip()))
         )
         .first()
     )
 
+    created = existing_song is None
     if existing_song:
         song = existing_song
         if request.album_art_url and not song.artwork_url:
@@ -88,28 +90,46 @@ async def select_spotify_track(
             artwork_url=request.album_art_url,
             thumbnail_url=request.album_art_url,
             is_learnable=True,
+            is_public=False,
+            created_by=current_user.id,
         )
         db.add(song)
         db.commit()
         db.refresh(song)
 
-    # Trigger backend audio discovery & processing pipeline server-side
+    # Find a source and convert it to notes in this request (can take a minute or two for audio).
     from app.services.orchestrator.source_discovery import SourceDiscoveryService
-    job_id = None
-    try:
-        job_id = await SourceDiscoveryService.discover_and_analyze(
-            song=song,
-            user_id=current_user.id,
-            db=db,
-        )
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Audio source discovery failed: {str(e)}")
+    from app.services.music_engine.practice_session_service import _get_song_notes
+    if not _get_song_notes(db, song):
+        try:
+            await SourceDiscoveryService.discover_and_analyze(
+                song=song,
+                user_id=current_user.id,
+                db=db,
+            )
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Audio source discovery failed: {str(e)}")
 
+    # Nothing could be found or converted: don't hand the learner an empty lesson.
+    if not _get_song_notes(db, song):
+        if created:
+            db.delete(song)
+            db.commit()
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Melodix couldn't find or convert a recording or MIDI file for \"{request.title.strip()}\", "
+                "so it can't make piano notes for it yet. Upload a recording or MIDI file of the song "
+                "on the Upload page and Melodix will turn it into notes you can play."
+            ),
+        )
+
+    # Notes are ready now, so the client opens the song instead of a processing screen.
     return SpotifySelectResponse(
         success=True,
         song_id=str(song.id),
-        processing_job_id=str(job_id) if job_id else None,
-        message="Song selection completed and audio pipeline queued.",
+        processing_job_id=None,
+        message="Song is ready to practice.",
     )
 
 
@@ -168,9 +188,11 @@ async def import_from_search(
     composer = parsed.get("composer") or request.artist or "Unknown"
 
     # Check for existing song
+    # Only the importer's own copy is updated; imports never overwrite catalog songs.
     existing = db.query(Song).filter(
         Song.title == title,
-        Song.composer == composer
+        Song.composer == composer,
+        Song.created_by == current_user.id,
     ).first()
 
     if existing:
@@ -213,6 +235,8 @@ async def import_from_search(
             if request.provider == "YouTube" and request.youtube_id
             else None
         ),
+        is_public=False,
+        created_by=current_user.id,
     )
     db.add(new_song)
     db.commit()
@@ -271,6 +295,7 @@ def catalog_search(
         skill=skill,
         limit=limit,
         saved_ids=ids,
+        user_id=current_user.id if current_user else None,
     )
 
 
@@ -279,8 +304,9 @@ def catalog_autocomplete(
     q: str = Query(..., min_length=1),
     limit: int = Query(8, ge=1, le=20),
     db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_optional_user),
 ):
-    return autocomplete_catalog(db, q, limit=limit)
+    return autocomplete_catalog(db, q, limit=limit, user_id=current_user.id if current_user else None)
 
 
 @router.get("", response_model=List[SongSchema])
@@ -308,6 +334,7 @@ def list_songs(
         skill=skill,
         limit=100,
         saved_ids=ids,
+        user_id=current_user.id if current_user else None,
     )
     return [_attach_learning_progress(item, db, current_user) for item in songs]
 
@@ -317,8 +344,9 @@ def get_song(
     db: Session = Depends(get_db),
     current_user: Optional[User] = Depends(get_optional_user),
 ):
-    song = db.query(Song).filter(Song.id == song_id).first()
-    if not song:
+    song = db.query(Song).filter(Song.id == song_id, Song.deleted_at.is_(None)).first()
+    # Private songs look missing to everyone but their owner, so their existence is not leaked.
+    if not song or not (song.is_public or (current_user and song.created_by == current_user.id)):
         raise HTTPException(status_code=404, detail="Song not found")
     saved = False
     if current_user:
@@ -432,7 +460,7 @@ def assign_song_to_class(
 
 
 @router.post("/", response_model=SongSchema, status_code=status.HTTP_201_CREATED)
-def create_song(song_in: SongCreate, db: Session = Depends(get_db)):
+def create_song(song_in: SongCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_active_teacher)):
     tempo = song_in.tempo or song_in.bpm or 120
     artwork = song_in.artwork_url or song_in.thumbnail_url
     new_song = Song(
@@ -464,6 +492,7 @@ def create_song(song_in: SongCreate, db: Session = Depends(get_db)):
         mastery_threshold_percentage=song_in.mastery_threshold_percentage,
         ai_coaching_focus=song_in.ai_coaching_focus,
         teacher_notes=song_in.teacher_notes,
+        created_by=current_user.id,
     )
     db.add(new_song)
     db.commit()
@@ -471,9 +500,10 @@ def create_song(song_in: SongCreate, db: Session = Depends(get_db)):
     return serialize_song(new_song)
 
 @router.patch("/{song_id}", response_model=SongSchema)
-def update_song(song_id: UUID, updates: SongUpdate, db: Session = Depends(get_db)):
+def update_song(song_id: UUID, updates: SongUpdate, db: Session = Depends(get_db),
+                current_user: User = Depends(get_current_active_teacher)):
     song = db.query(Song).filter(Song.id == song_id).first()
-    if not song:
+    if not song or song.created_by != current_user.id:
         raise HTTPException(status_code=404, detail="Song not found")
 
     update_data = updates.model_dump(exclude_unset=True)
@@ -487,9 +517,9 @@ def update_song(song_id: UUID, updates: SongUpdate, db: Session = Depends(get_db
     return serialize_song(song)
 
 @router.delete("/{song_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_song(song_id: UUID, db: Session = Depends(get_db)):
+def delete_song(song_id: UUID, db: Session = Depends(get_db), current_user: User = Depends(get_current_active_teacher)):
     song = db.query(Song).filter(Song.id == song_id).first()
-    if not song:
+    if not song or song.created_by != current_user.id:
         raise HTTPException(status_code=404, detail="Song not found")
 
     db.delete(song)

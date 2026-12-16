@@ -68,7 +68,7 @@ export function TargetedPracticeLesson() {
 
   if (!lesson || !exercise || !stage) return <p>{feedback ?? 'Loading targeted practice...'}</p>;
   return <div style={{ maxWidth: 900, margin: '0 auto' }}>
-    <button type="button" onClick={() => navigate('/practice')}><ArrowLeft size={16} /> Back to practice</button>
+    <button type="button" onClick={() => navigate('/course')}><ArrowLeft size={16} /> Back to course</button>
     <h1>{lesson.title}</h1>
     <p>Step {stageIndex + 1} of {exercise.content.stages?.length}</p>
     <button type="button" onClick={() => { setReplaysUsed(count => count + 1); void playTarget(); }}><Volume2 size={16} /> Replay</button>

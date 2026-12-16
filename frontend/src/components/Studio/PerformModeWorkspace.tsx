@@ -1,19 +1,13 @@
-/**
- * PerformModeWorkspace — Level 7
- *
- * Full original arrangement at original BPM.
- * Both hands, scrolling double-rail note visualizer (Right Hand / Left Hand),
- * unified playhead line, dual-hand key lighting, and live recording/combo stats.
- */
+/** Perform the selected lesson with timed playback and live feedback. */
 import React, { useEffect, useRef, useState } from 'react';
-import { Flame, Mic, Square, Play, Pause, RotateCcw } from 'lucide-react';
-import type { PracticeMission, LyricAlignment, ExpectedEvent } from '../../api/practice';
+import { Mic, Square, Play, Pause, RotateCcw, CheckCircle2 } from 'lucide-react';
+import type { PracticeMission, ExpectedEvent } from '../../api/practice';
 import { practiceApi } from '../../api/practice';
 import { apiClient } from '../../api/client';
 import { scoreNotes, type NoteResult } from '../../services/noteScoring';
 import { audioEngine } from '../../services/audioEngine';
 import { FocusKeyboard } from './FocusKeyboard';
-import { LyricsHUD } from './LyricsHUD';
+import { NoteRunway } from './NoteRunway';
 import { liveNoteDetector } from '../../services/liveNoteDetector';
 import { usePlaybackController } from '../../services/usePlaybackController';
 import { noteFromName } from '../../services/pianoNotes';
@@ -21,8 +15,8 @@ import { usePracticeClock } from '../../hooks/usePracticeClock';
 
 interface PerformModeWorkspaceProps {
   mission: PracticeMission;
-  lyricAlignment: LyricAlignment | null | undefined;
   onComplete: (score?: number, recording?: Blob) => void | Promise<void>;
+  onExit: () => void;
   onRequestAnalysis?: (blob: Blob) => void;
   scoreTarget: { songId: string } | { jobId: string };
   requiresAudio: boolean;
@@ -36,8 +30,8 @@ function notesMatch(a: string, b: string): boolean {
 
 export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
   mission,
-  lyricAlignment,
   onComplete,
+  onExit,
   onRequestAnalysis,
   scoreTarget,
   requiresAudio,
@@ -46,14 +40,13 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
   const [drillEvents, setDrillEvents] = useState<ExpectedEvent[] | null>(null);
   const events = drillEvents ?? sourceEvents;
 
-  const [combo, setCombo] = useState(0);
-  const [maxCombo, setMaxCombo] = useState(0);
   const [correct, setCorrect] = useState(0);
   const [isComplete, setIsComplete] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [inputMode, setInputMode] = useState<'keyboard' | 'microphone'>('keyboard');
   const [feedback, setFeedback] = useState('Choose your input and start when ready.');
   const [mistakeResults, setMistakeResults] = useState<NoteResult[]>([]);
+  const [breakdown, setBreakdown] = useState<{ pitch: number; timing: number; rhythm: number } | null>(null);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [analysisSaving, setAnalysisSaving] = useState(false);
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
@@ -100,14 +93,8 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
       hitEventsRef.current.add(activeTargetIndex);
       setFeedback('On target — keep going.');
       setCorrect(hitEventsRef.current.size);
-      setCombo(value => {
-        const next = value + 1;
-        setMaxCombo(max => Math.max(max, next));
-        return next;
-      });
     } else {
       setFeedback(activeTarget ? `Try ${activeTarget.note} next.` : 'Keep going — watch the next note.');
-      setCombo(0);
     }
   };
   const recordNoteRef = useRef(recordNote);
@@ -123,6 +110,7 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
     );
     setCorrect(result.notes.filter(note => note.result === 'correct').length);
     setMistakeResults(result.notes);
+    setBreakdown({ pitch: result.pitchAccuracy, timing: result.timingAccuracy, rhythm: result.rhythmAccuracy });
     setIsComplete(true);
     setFeedback('Performance complete.');
     if (!isTargetedDrill) setPerformanceScore(Math.round(result.accuracy * 100));
@@ -176,10 +164,9 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
 
   const handleStart = async () => {
     controller.stopPlayback();
-    setCombo(0);
-    setMaxCombo(0);
     setCorrect(0);
     setMistakeResults([]);
+    setBreakdown(null);
     setAnalysisError(null);
     setFeedback('Listen for the next note and play it in time.');
     setAudioCaptureError(null);
@@ -260,9 +247,6 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
     runStartedAtRef.current = null;
   };
 
-  // Pixels per second for note rendering
-  const pxPerSec = 110;
-  const playheadX = 250; // offset of playhead line in pixels
   const upcomingNotes = events.filter(event => event.relative_time > controller.currentTime).slice(0, 3);
   const missedEvents = events.filter((_, index) => mistakeResults[index]?.result !== 'correct');
 
@@ -284,98 +268,67 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
   };
 
   return (
-    <div style={{
+    <main style={{
+      minHeight: '100vh',
       display: 'flex',
       flexDirection: 'column',
-      minHeight: '100vh',
-      background: 'var(--bg-primary, #0f0f23)',
+      alignItems: 'center',
+      gap: '24px',
+      padding: '24px 28px 36px',
+      background: 'var(--bg-primary)',
+      color: 'var(--text-primary)',
       fontFamily: 'Inter, system-ui, sans-serif',
-      color: '#fff',
     }}>
-      {/* ── Top bar ──────────────────────────────────────────────────── */}
-      <div style={{
-        padding: '16px 28px',
-        background: 'var(--bg-card, #1a1a3e)',
-        borderBottom: '1px solid var(--border-color, rgba(255,255,255,0.08))',
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-      }}>
-        <div>
-          <span style={{ fontSize: '0.7rem', fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase', color: '#a855f7' }}>
-            🟣 Level 7 — Perform
-          </span>
-          <div style={{ fontSize: '1rem', fontWeight: 600, marginTop: '2px' }}>{mission.title}</div>
-        </div>
+      <NoteRunway
+        events={events}
+        playedCount={isComplete ? events.length : events.filter(event => event.relative_time < controller.currentTime).length}
+        onExit={onExit}
+        playheadPosition={controller.currentTime > 0 && controller.duration ? controller.currentTime / controller.duration : undefined}
+        showReplay={false}
+      />
+      <header style={{ textAlign: 'center' }}>
+        <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.75rem', letterSpacing: '0.14em', textTransform: 'uppercase' }}>Perform</p>
+        <h1 style={{ margin: '8px 0 0', fontSize: 'clamp(1.5rem, 4vw, 2.4rem)' }}>{mission.title}</h1>
+      </header>
 
-        {/* Stats bar */}
-        <div style={{ display: 'flex', gap: '20px', fontSize: '0.85rem' }}>
-          <span>
-            Accuracy{' '}
-            <strong style={{ color: accuracy >= 85 ? '#22c55e' : accuracy >= 65 ? '#f59e0b' : '#ef4444' }}>
-              {accuracy}%
-            </strong>
-          </span>
-          <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-            <Flame size={14} style={{ color: combo >= 5 ? '#f97316' : '#6b7280' }} />
-            <strong style={{ color: combo >= 5 ? '#f97316' : 'var(--text-primary, #fff)' }}>
-              {combo}
-            </strong>
-          </span>
-          <span>
-            Tempo <strong>{mission.bpm?.toFixed(0)} BPM</strong>
-          </span>
-        </div>
-      </div>
-
-      {/* ── Lyrics HUD ───────────────────────────────────────────────── */}
-      <div style={{ padding: '18px 28px 8px', textAlign: 'center' }}>
-        <LyricsHUD lyricAlignment={lyricAlignment} currentSyllableIndex={controller.currentSyllableIndex} />
-      </div>
-
-      {/* ── Scrolling double-rail note visualizer ───────────────────── */}
-      <div style={{
-        flex: 1,
-        padding: '12px 28px 20px',
+      <section style={{
+        width: 'min(980px, 100%)',
         display: 'flex',
         flexDirection: 'column',
         gap: '20px',
-        justifyContent: 'center',
+        alignItems: 'center',
       }}>
-        {!controller.isPlaying && !isComplete ? (
+        {!controller.isPlaying && !isComplete && controller.currentTime === 0 ? (
           <div style={{ textAlign: 'center' }}>
-            <div style={{ fontSize: '3rem', marginBottom: '16px' }}>🟣</div>
-            <h2 style={{ fontWeight: 800, fontSize: '1.6rem', margin: '0 0 8px' }}>Ready to Perform?</h2>
-            <p style={{ color: 'var(--text-secondary, #9ca3af)', marginBottom: '28px' }}>
-              Both hands · Original tempo · {events.length} notes
+            <p style={{ color: 'var(--text-secondary)', margin: '0 0 20px' }}>
+              Start when you are ready.
             </p>
             <div role="group" aria-label="Choose performance input" style={{ display: 'flex', justifyContent: 'center', gap: '8px', margin: '0 0 18px' }}>
-              <button type="button" onClick={() => setInputMode('keyboard')} aria-pressed={inputMode === 'keyboard'} style={{ padding: '9px 14px', borderRadius: '999px', border: '1px solid #a855f7', background: inputMode === 'keyboard' ? '#a855f7' : 'transparent', color: '#fff', cursor: 'pointer' }}>Virtual Piano</button>
-              <button type="button" onClick={() => setInputMode('microphone')} aria-pressed={inputMode === 'microphone'} style={{ padding: '9px 14px', borderRadius: '999px', border: '1px solid #a855f7', background: inputMode === 'microphone' ? '#a855f7' : 'transparent', color: '#fff', cursor: 'pointer' }}><Mic size={14} style={{ verticalAlign: 'middle', marginRight: 6 }} />Microphone</button>
+              <button type="button" onClick={() => setInputMode('keyboard')} aria-pressed={inputMode === 'keyboard'} style={{ padding: '9px 14px', borderRadius: '8px', border: '1px solid var(--border-color)', background: inputMode === 'keyboard' ? 'var(--accent-primary)' : 'var(--bg-card)', color: inputMode === 'keyboard' ? 'var(--text-on-accent)' : 'var(--text-primary)', cursor: 'pointer' }}>Virtual Piano</button>
+              <button type="button" onClick={() => setInputMode('microphone')} aria-pressed={inputMode === 'microphone'} style={{ padding: '9px 14px', borderRadius: '8px', border: '1px solid var(--border-color)', background: inputMode === 'microphone' ? 'var(--accent-primary)' : 'var(--bg-card)', color: inputMode === 'microphone' ? 'var(--text-on-accent)' : 'var(--text-primary)', cursor: 'pointer' }}><Mic size={14} style={{ verticalAlign: 'middle', marginRight: 6 }} />Microphone</button>
             </div>
-            <p style={{ color: 'var(--text-secondary, #9ca3af)', margin: '0 0 20px', fontSize: '0.85rem' }}>{inputMode === 'keyboard' ? 'Use the on-screen piano or your A–; and W–P keys.' : 'Allow microphone access when prompted to play an acoustic piano.'}</p>
+            {inputMode === 'microphone' && <p style={{ color: 'var(--text-secondary)', margin: '0 0 20px', fontSize: '0.85rem' }}>Allow microphone access when prompted to play an acoustic piano.</p>}
             {audioCaptureError && <p role="alert" style={{ color: '#fca5a5' }}>{audioCaptureError}</p>}
             <button
               disabled={audioFinalizing}
               onClick={handleStart}
               style={{
-                padding: '14px 40px',
-                background: 'linear-gradient(135deg, #a855f7, #7c3aed)',
-                color: '#fff',
+                padding: '10px 24px',
+                background: 'var(--accent-primary)',
+                color: 'var(--text-on-accent)',
                 border: 'none',
-                borderRadius: '100px',
-                fontSize: '1.1rem',
-                fontWeight: 700,
+                borderRadius: '8px',
+                fontSize: '1rem',
+                fontWeight: 600,
                 cursor: audioFinalizing ? 'wait' : 'pointer',
-                boxShadow: '0 8px 32px #a855f740',
               }}
             >
-              🎵 Start Performance
+              Start
             </button>
           </div>
         ) : isComplete ? (
           <div style={{ textAlign: 'center', animation: 'fadeIn 0.4s ease' }}>
-            <div style={{ fontSize: '3rem' }}>🎉</div>
+            <CheckCircle2 size={48} color="#22c55e" aria-hidden="true" />
             <h2 style={{ fontWeight: 800, fontSize: '1.6rem', marginBottom: '8px' }}>{isTargetedDrill ? 'Focused Practice Complete' : 'Performance Complete!'}</h2>
             <div style={{
               display: 'flex',
@@ -386,14 +339,18 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
             }}>
               {[
                 { label: 'Accuracy', value: `${accuracy}%`, color: accuracy >= 85 ? '#22c55e' : '#f59e0b' },
-                { label: 'Max Combo', value: `🔥 ${maxCombo}`, color: '#f97316' },
                 { label: 'Notes Hit', value: `${correct}/${events.length}`, color: '#60a5fa' },
+                ...(breakdown ? [
+                  { label: 'Right Keys', value: `${Math.round(breakdown.pitch * 100)}%`, color: '#60a5fa' },
+                  { label: 'On Time', value: `${Math.round(breakdown.timing * 100)}%`, color: '#60a5fa' },
+                  { label: 'Rhythm', value: `${Math.round(breakdown.rhythm * 100)}%`, color: '#60a5fa' },
+                ] : []),
               ].map(({ label, value, color }) => (
                 <div key={label} style={{
-                  background: 'var(--bg-card, #1a1a3e)',
-                  borderRadius: '12px',
+                  background: 'var(--bg-card)',
+                  borderRadius: 'var(--radius-card)',
                   padding: '14px 24px',
-                  border: '1px solid var(--border-color, rgba(255,255,255,0.08))',
+                  border: '1px solid var(--border-color)',
                   textAlign: 'center',
                 }}>
                   <div style={{ fontSize: '1.4rem', fontWeight: 800, color }}>{value}</div>
@@ -402,28 +359,28 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
               ))}
             </div>
             {!isTargetedDrill && missedEvents.length > 0 && (
-              <div style={{ maxWidth: '620px', margin: '0 auto 22px', color: 'var(--text-secondary, #9ca3af)' }}>
-                <strong style={{ color: '#fff' }}>Let’s practice these notes next:</strong>
+              <div style={{ maxWidth: '620px', margin: '0 auto 22px', color: 'var(--text-secondary)' }}>
+                <strong style={{ color: 'var(--text-primary)' }}>Let’s practice these notes next:</strong>
                 <div style={{ marginTop: '8px' }}>{missedEvents.map((event, index) => `${event.note} (${mistakeResults[events.indexOf(event)]?.result.replace('_', ' ')})`).join(' · ')}</div>
-                <button type="button" disabled={analysisSaving || audioFinalizing || (requiresAudio && !performanceAudio)} onClick={startMistakePractice} style={{ marginTop: '14px', padding: '10px 20px', borderRadius: '999px', border: '1px solid #a855f7', background: 'rgba(168,85,247,0.16)', color: '#fff', fontWeight: 700, cursor: analysisSaving || audioFinalizing ? 'wait' : 'pointer' }}>
+                <button type="button" disabled={analysisSaving || audioFinalizing || (requiresAudio && !performanceAudio)} onClick={startMistakePractice} style={{ marginTop: '14px', padding: '9px 16px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', fontWeight: 600, cursor: analysisSaving || audioFinalizing ? 'wait' : 'pointer' }}>
                   Practice missed notes
                 </button>
               </div>
             )}
-            {analysisSaving && <p role="status" style={{ color: 'var(--text-secondary, #9ca3af)' }}>Saving your practice analysis…</p>}
+            {analysisSaving && <p role="status" style={{ color: 'var(--text-secondary)' }}>Saving your practice analysis…</p>}
             {analysisError && <p role="alert" style={{ color: '#fca5a5' }}>{analysisError}</p>}
             {audioCaptureError && <p role="alert" style={{ color: '#fca5a5' }}>{audioCaptureError}</p>}
-            {requiresAudio && !performanceAudio && audioCaptureError && <button type="button" onClick={handleStart} style={{ marginBottom: '12px', padding: '9px 16px', borderRadius: '999px', border: '1px solid #a855f7', background: 'transparent', color: '#fff', cursor: 'pointer' }}>Restart performance recording</button>}
+            {requiresAudio && !performanceAudio && audioCaptureError && <button type="button" onClick={handleStart} style={{ marginBottom: '12px', padding: '9px 16px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', cursor: 'pointer' }}>Restart recording</button>}
             <button
               disabled={analysisSaving || audioFinalizing || isSubmitting || (requiresAudio && !performanceAudio)}
               onClick={() => void submitCompletion()}
               style={{
-                padding: '12px 32px',
-                background: 'linear-gradient(135deg, #a855f7, #7c3aed)',
-                color: '#fff',
+                padding: '10px 24px',
+                background: 'var(--accent-primary)',
+                color: 'var(--text-on-accent)',
                 border: 'none',
-                borderRadius: '100px',
-                fontWeight: 700,
+                borderRadius: '8px',
+                fontWeight: 600,
                 cursor: analysisSaving || audioFinalizing || isSubmitting ? 'wait' : 'pointer',
               }}
             >
@@ -437,17 +394,16 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
               <button
                 onClick={controller.isPlaying ? controller.pausePlayback : controller.startPlayback}
                 style={{
-                  background: '#a855f7',
+                  background: 'var(--accent-primary)',
                   border: 'none',
-                  color: '#fff',
+                  color: 'var(--text-on-accent)',
                   width: '40px',
                   height: '40px',
-                  borderRadius: '50%',
+                  borderRadius: '8px',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   cursor: 'pointer',
-                  boxShadow: '0 4px 12px rgba(168,85,247,0.3)',
                 }}
               >
                 {controller.isPlaying ? <Pause size={18} /> : <Play size={18} style={{ marginLeft: '2px' }} />}
@@ -455,12 +411,12 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
               <button
                 onClick={handleStop}
                 style={{
-                  background: 'rgba(255,255,255,0.06)',
+                  background: 'var(--bg-card)',
                   border: '1px solid var(--border-color)',
                   color: 'var(--text-secondary)',
                   width: '36px',
                   height: '36px',
-                  borderRadius: '50%',
+                  borderRadius: '8px',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -475,141 +431,9 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
             </div>
 
             <div aria-live="polite" style={{ textAlign: 'center', marginBottom: '8px' }}>
-              <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary, #9ca3af)' }}>PLAY NOW <strong style={{ color: '#fff', marginLeft: 8 }}>{controller.activeNotes.join(' + ') || 'Listen for the next note'}</strong></div>
-              {upcomingNotes.length > 0 && <div style={{ marginTop: 5, fontSize: '0.8rem', color: '#c4b5fd' }}>UP NEXT <strong style={{ marginLeft: 8 }}>{upcomingNotes.map(event => event.note).join(' · ')}</strong></div>}
+              <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Now: <strong style={{ color: 'var(--text-primary)', marginLeft: 8 }}>{controller.activeNotes.join(' + ') || 'Listen for the next note'}</strong></div>
+              {upcomingNotes.length > 0 && <div style={{ marginTop: 5, fontSize: '0.8rem', color: 'var(--accent-primary)' }}>Next: <strong style={{ marginLeft: 8 }}>{upcomingNotes.map(event => event.note).join(' · ')}</strong></div>}
               <div style={{ marginTop: 7, fontSize: '0.85rem', color: '#d1d5db' }}>{feedback}{isRecording && <span style={{ color: '#fca5a5', marginLeft: 8 }}>· Recording performance</span>}</div>
-            </div>
-
-            {/* Double-rail Scrolling Visualizer Container */}
-            <div style={{
-              position: 'relative',
-              height: '200px',
-              background: 'rgba(0,0,0,0.25)',
-              borderRadius: '16px',
-              border: '1px solid rgba(255,255,255,0.05)',
-              overflow: 'hidden',
-              boxShadow: 'inset 0 4px 20px rgba(0,0,0,0.4)',
-              display: 'flex',
-              flexDirection: 'column',
-            }}>
-              {/* Static Unified Playhead line in the center */}
-              <div style={{
-                position: 'absolute',
-                left: `${playheadX}px`,
-                top: 0,
-                bottom: 0,
-                width: '2px',
-                background: 'linear-gradient(180deg, transparent, #a855f7, transparent)',
-                boxShadow: '0 0 10px #a855f7',
-                zIndex: 10,
-              }} />
-
-              {/* Top Rail: Right Hand */}
-              <div style={{
-                flex: 1,
-                borderBottom: '1px dashed rgba(255,255,255,0.08)',
-                position: 'relative',
-              }}>
-                <span style={{
-                  position: 'absolute',
-                  top: '6px',
-                  left: '12px',
-                  fontSize: '0.65rem',
-                  fontWeight: 700,
-                  color: '#a855f7',
-                  opacity: 0.5,
-                  textTransform: 'uppercase',
-                }}>Right Hand Rail</span>
-
-                {events.filter(e => e.hand !== 'left').map((e, idx) => {
-                  const leftPos = playheadX + ((e.relative_time - controller.currentTime) * pxPerSec);
-                  const width = Math.max(30, e.duration * pxPerSec);
-                  const isCurrent = controller.currentTime >= e.relative_time && controller.currentTime <= e.relative_time + e.duration;
-                  const isPast = controller.currentTime > e.relative_time + e.duration;
-
-                  const midiNum = noteFromName(e.note)?.midi || 60;
-                  const row = (midiNum % 6) * 8; // distributed height in rail
-
-                  return (
-                    <div
-                      key={idx}
-                      style={{
-                        position: 'absolute',
-                        left: `${leftPos}px`,
-                        top: `${20 + row}px`,
-                        width: `${width}px`,
-                        height: '18px',
-                        background: isCurrent ? 'linear-gradient(135deg, #a855f7, #7c3aed)' : isPast ? 'rgba(255,255,255,0.03)' : 'rgba(168,85,247,0.35)',
-                        border: isCurrent ? '1px solid #c084fc' : '1px solid rgba(255,255,255,0.05)',
-                        borderRadius: '4px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        fontSize: '0.6rem',
-                        fontWeight: 700,
-                        color: isCurrent ? '#fff' : 'var(--text-secondary)',
-                        boxShadow: isCurrent ? '0 0 12px rgba(168,85,247,0.6)' : 'none',
-                        transition: 'left 0.1s linear',
-                      }}
-                    >
-                      {e.note}
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Bottom Rail: Left Hand */}
-              <div style={{
-                flex: 1,
-                position: 'relative',
-              }}>
-                <span style={{
-                  position: 'absolute',
-                  top: '6px',
-                  left: '12px',
-                  fontSize: '0.65rem',
-                  fontWeight: 700,
-                  color: '#60a5fa',
-                  opacity: 0.5,
-                  textTransform: 'uppercase',
-                }}>Left Hand Rail</span>
-
-                {events.filter(e => e.hand === 'left').map((e, idx) => {
-                  const leftPos = playheadX + ((e.relative_time - controller.currentTime) * pxPerSec);
-                  const width = Math.max(30, e.duration * pxPerSec);
-                  const isCurrent = controller.currentTime >= e.relative_time && controller.currentTime <= e.relative_time + e.duration;
-                  const isPast = controller.currentTime > e.relative_time + e.duration;
-
-                  const midiNum = noteFromName(e.note)?.midi || 60;
-                  const row = (midiNum % 6) * 8;
-
-                  return (
-                    <div
-                      key={idx}
-                      style={{
-                        position: 'absolute',
-                        left: `${leftPos}px`,
-                        top: `${20 + row}px`,
-                        width: `${width}px`,
-                        height: '18px',
-                        background: isCurrent ? 'linear-gradient(135deg, #3b82f6, #1d4ed8)' : isPast ? 'rgba(255,255,255,0.03)' : 'rgba(59,130,246,0.35)',
-                        border: isCurrent ? '1px solid #60a5fa' : '1px solid rgba(255,255,255,0.05)',
-                        borderRadius: '4px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        fontSize: '0.6rem',
-                        fontWeight: 700,
-                        color: isCurrent ? '#fff' : 'var(--text-secondary)',
-                        boxShadow: isCurrent ? '0 0 12px rgba(59,130,246,0.6)' : 'none',
-                        transition: 'left 0.1s linear',
-                      }}
-                    >
-                      {e.note}
-                    </div>
-                  );
-                })}
-              </div>
             </div>
 
             {/* Stop button / recording log */}
@@ -619,10 +443,10 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
                 style={{
                   display: 'flex', alignItems: 'center', gap: '8px',
                   padding: '10px 24px',
-                  background: '#ef4444',
-                  color: '#fff',
-                  border: 'none',
-                  borderRadius: '100px',
+                  background: 'var(--bg-card)',
+                  color: '#fca5a5',
+                  border: '1px solid var(--border-color)',
+                  borderRadius: '8px',
                   fontWeight: 700,
                   cursor: 'pointer',
                 }}
@@ -639,13 +463,13 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
             </div>
           </>
         )}
-      </div>
+      </section>
 
       <FocusKeyboard
         notes={events.map(event => event.note)}
         activeNote={controller.activeNotes[0]}
         onNotePlay={note => recordNote(note, 'keyboard')}
       />
-    </div>
+    </main>
   );
 };

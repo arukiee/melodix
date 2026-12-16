@@ -11,14 +11,16 @@ async def generate_ollama_completion(prompt: str) -> str:
     url = f"{ollama_host}/api/generate"
     
     payload = {
-        "model": "llama3",  # default local llama3 model
+        "model": settings.OLLAMA_MODEL or "llama3",
         "prompt": prompt,
         "stream": False,
-        "format": "json"
+        "format": "json",
+        "think": False,  # thinking models are too slow for a result screen
     }
 
     try:
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        # Short timeout: feedback must never hold up a lesson result screen.
+        async with httpx.AsyncClient(timeout=8.0) as client:
             resp = await client.post(url, json=payload)
             if resp.status_code == 200:
                 data = resp.json()

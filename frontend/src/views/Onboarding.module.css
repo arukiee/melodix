@@ -161,3 +161,15 @@
 .loadingItem.completed {
   color: var(--status-success);
 }
+
+button.optionCard {
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  width: 100%;
+}
+
+button.optionCard:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import styles from './FeedbackOverlay.module.css';
-import { Trophy, CheckCircle, XCircle } from 'lucide-react';
+import { Trophy, CheckCircle, XCircle, Mic } from 'lucide-react';
 
 interface FeedbackOverlayProps {
   currentNote: string | null;
@@ -80,7 +80,7 @@ export function FeedbackOverlay({
       </div>
       
       <div className={styles.liveNoteArea}>
-        <div className={styles.micStatus}>🎤 Listening...</div>
+        <div className={styles.micStatus}><Mic size={14} aria-hidden="true" /> Listening...</div>
         <div className={styles.noteDisplay}>
           {currentNote ? (
             <span className={styles.detectedNote}>{currentNote}</span>

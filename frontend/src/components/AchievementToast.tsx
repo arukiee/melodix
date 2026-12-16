@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Trophy } from 'lucide-react';
 import type { Achievement } from '../services/xpService';
 
 interface AchievementToastProps {
@@ -50,7 +51,6 @@ export function AchievementToast({ achievement, onDismiss }: AchievementToastPro
           maxWidth: '480px',
         }}
       >
-        {/* Emoji badge */}
         <div
           style={{
             width: '52px',
@@ -61,17 +61,16 @@ export function AchievementToast({ achievement, onDismiss }: AchievementToastPro
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            fontSize: '1.6rem',
             flexShrink: 0,
             animation: 'achievementBounce 0.6s cubic-bezier(0.36,0.07,0.19,0.97) both',
           }}
         >
-          {achievement.emoji}
+          <Trophy size={26} color="#f59e0b" aria-hidden="true" />
         </div>
 
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#f59e0b', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '2px' }}>
-            🏆 Achievement Unlocked!
+            Achievement unlocked
           </div>
           <div style={{ fontSize: '1rem', fontWeight: 700, color: '#fff', marginBottom: '2px' }}>
             {achievement.title}

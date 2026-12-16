@@ -10,6 +10,7 @@ interface NoteRunwayProps {
   onExit: () => void;
   playheadPosition?: number;
   showLetters?: boolean;
+  showReplay?: boolean;
   noteStates?: Array<'on-time' | 'wrong' | 'early' | 'late' | 'missed' | 'extra'>;
   extraNotes?: string[];
 }
@@ -20,6 +21,7 @@ export function NoteRunway({
   onExit,
   playheadPosition,
   showLetters = true,
+  showReplay = true,
   noteStates,
   extraNotes = [],
 }: NoteRunwayProps) {
@@ -46,9 +48,11 @@ export function NoteRunway({
         <div className={styles.progressFill} style={{ width: `${events.length ? (playedCount / events.length) * 100 : 0}%` }} />
       </div>
       <span className={styles.progressLabel}>{playedCount} / {events.length}</span>
-      <button className={styles.replayButton} onClick={() => void replayPhrase()} aria-label="Replay phrase" title="Replay phrase">
-        <Volume2 size={20} />
-      </button>
+      {showReplay && (
+        <button className={styles.replayButton} onClick={() => void replayPhrase()} aria-label="Replay phrase" title="Replay phrase">
+          <Volume2 size={20} />
+        </button>
+      )}
       <div className={styles.track}>
         {events.map((event, index) => (
           <div

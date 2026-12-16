@@ -19,3 +19,16 @@ assert(
   ).notes.every((note) => note.result === 'correct'),
   'chord',
 );
+
+// An early extra note must not push every later note out of place.
+const melody = [60, 62, 64, 65].map((pitch, index) => ({ pitch, startTime: index * 0.5, duration: 0.5 }));
+const withExtra = scoreNotes(melody, [{ pitch: 59, time: 0.1 }, ...melody.map(note => ({ pitch: note.pitch, time: note.startTime }))]);
+assert(withExtra.accuracy === 1 && withExtra.extraNotes.length === 1, 'extra note does not shift matches');
+
+// Playing the whole tune at half speed keeps the rhythm but loses the timing.
+const halfSpeed = scoreNotes(melody, melody.map(note => ({ pitch: note.pitch, time: 0.2 + note.startTime * 2 })));
+assert(halfSpeed.pitchAccuracy === 1 && halfSpeed.rhythmAccuracy === 1 && halfSpeed.accuracy < 1, 'tempo-independent rhythm');
+
+// Uneven gaps lower the rhythm score.
+const uneven = scoreNotes(melody, [0, 0.2, 1.2, 1.5].map((time, index) => ({ pitch: melody[index].pitch, time })));
+assert(uneven.rhythmAccuracy < 1, 'uneven rhythm');
