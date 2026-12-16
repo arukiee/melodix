@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_active_student
 from app.core.database import get_db
 from app.core.config import settings
+from app.db.course_pilot import PILOT_HREF, PILOT_ID, PILOT_SLUG, pilot_path
 from app.models.course_learning import CourseAttempt, CourseConfusionPair, CourseLearnerItem
 from app.models.practice_note_result import PracticeNoteResult
 from app.models.practice_session import PracticeSession
@@ -35,11 +36,13 @@ PLACEMENT_UNIT_LIMIT = 8
 @dataclass(frozen=True)
 class CoursePath:
     student_id: UUID
-    version: Literal["legacy", "ear-first"]
+    version: Literal["legacy", "ear-first", "pilot-v1"]
     path: LearningPath
     lessons: list[CurriculumLesson]
 
     def placement_open(self, db: Session) -> bool:
+        if self.version == "pilot-v1":
+            return False
         # Only a real pass beyond Unit 1 closes the legacy offer.
         unit_one = [lesson.id for lesson in self.lessons if lesson.slug.startswith("s1-u1-")]
         return db.query(CourseLessonProgress.id).filter(
@@ -48,13 +51,24 @@ class CoursePath:
 
 
 def select_course_path(db: Session, student_id: UUID) -> CoursePath:
-    """Select for the learner, including on teacher requests. All students currently use the legacy order."""
+    """Select for the learner, including on teacher requests."""
+    if student_id in settings.COURSE_PILOT_STUDENT_IDS:
+        path = pilot_path()
+        return CoursePath(student_id, "pilot-v1", path, path.modules[0].units[0].lessons)
     for version, slug in (("legacy", "section-one-foundations"), ("ear-first", "ear-first-piano-foundations")):
         path = db.query(LearningPath).filter_by(slug=slug, is_published=True).first()
         if path is not None:
             lessons = [lesson for module in path.modules for unit in module.units for lesson in unit.lessons]
             return CoursePath(student_id, version, path, lessons)
     raise HTTPException(status_code=404, detail="Course not found")
+
+
+def _require_playable(student_id: UUID, lesson: str | None = None):
+    # Old tabs and signed review/placement plans can outlive a change in preview access.
+    if student_id in settings.COURSE_PILOT_STUDENT_IDS:
+        raise HTTPException(status_code=403, detail="Unit 1 is a read-only preview. Return to Course to view it.")
+    if lesson in (PILOT_SLUG, str(PILOT_ID)):
+        raise HTTPException(status_code=404, detail="Lesson not found")
 
 
 def _progress(db: Session, user_id, lesson: CurriculumLesson, initial_status="locked"):
@@ -178,8 +192,17 @@ def _song_suggestions(db, lessons, progress: dict) -> list:
 @router.get("")
 def get_course(db: Session = Depends(get_db), current_user: User = Depends(get_current_active_student),
                tz_offset_minutes: Optional[int] = None):
+    from app.api.curriculum import LearningPathSchema
     course = select_course_path(db, current_user.id)
     lessons = course.lessons
+    result = LearningPathSchema.model_validate(course.path).model_dump(mode="json")
+    if course.version == "pilot-v1":
+        unit = result["modules"][0]["units"][0]
+        unit["passed_count"] = 0
+        unit["lessons"][0].update(_lesson_path_state(lessons, {}, {})[0][str(PILOT_ID)])
+        return {**result, "preview": True, "placement_available": False, "new_learner": False,
+                "review_list": [], "song_suggestions": [],
+                "continue_target": {"href": PILOT_HREF, "label": "Preview Unit 1"}}
     now = datetime.now(timezone.utc)
     skills = skill_mastery(db, current_user.id, now)
     reviews = _review_items(lessons, skills)
@@ -195,8 +218,6 @@ def get_course(db: Session = Depends(get_db), current_user: User = Depends(get_c
     placement_answer = _latest_placement_answer(db, user_id) if course.version == "legacy" else None
     placement_frontier = bool(placement_answer and not _has_lesson_runs(db, user_id)
                               and not db.query(UserExerciseAttempt.id).filter_by(user_id=user_id).first())
-    from app.api.curriculum import LearningPathSchema
-    result = LearningPathSchema.model_validate(course.path).model_dump(mode="json")
     for module in result["modules"]:
         for unit in module["units"]:
             for lesson in unit["lessons"]:
@@ -219,8 +240,11 @@ def get_course_lesson(
     current_user: User = Depends(get_current_active_student),
 ):
     from uuid import UUID, uuid4, uuid5 as UUIDType
-    lessons = select_course_path(db, current_user.id).lessons
+    course = select_course_path(db, current_user.id)
+    lessons = course.lessons
     lesson = next((item for item in lessons if item.slug == lesson_id_or_slug), None)
+    if lesson is None and (course.version == "pilot-v1" or lesson_id_or_slug in (PILOT_SLUG, str(PILOT_ID))):
+        raise HTTPException(status_code=404, detail="Lesson not found")
     if lesson is None:
         try:
             lesson = next((item for item in lessons if item.id == UUIDType(lesson_id_or_slug)), None)
@@ -228,6 +252,11 @@ def get_course_lesson(
             pass
     if lesson is None:
         raise HTTPException(status_code=404, detail="Lesson not found")
+    exercises = [{"id": str(item.id), "order_index": item.display_order, "type": item.exercise_type,
+                  "payload": (item.content or {}).get("concept", {})} for item in lesson.exercises]
+    if course.version == "pilot-v1":
+        return {"id": str(lesson.id), "title": lesson.title, "slug": lesson.slug, "lesson_type": "preview",
+                "learning_goal": lesson.learning_goal, "status": "available", "exercises": exercises}
     progress = db.query(CourseLessonProgress).filter_by(user_id=current_user.id, lesson_id=lesson.id).first()
     status = progress.status if progress else "locked"
     if status == "locked":
@@ -246,9 +275,7 @@ def get_course_lesson(
         "rounds": content.get("rounds", {"hear": 1, "find": 5, "name": 3}),
         "options": content.get("name_options", ["C", "D", "E", "F", "G"]),
         "exercise_id": str(exercise.id) if exercise else None,
-        "exercises": [{"id": str(item.id), "order_index": item.display_order, "type": item.exercise_type,
-                       "payload": (item.content or {}).get("concept", {})}
-                      for item in lesson.exercises],
+        "exercises": exercises,
         "song": ({"id": str(lesson.song.id), "title": lesson.song.title, "bpm": lesson.song.bpm,
                   "time_signature": lesson.song.time_signature, "golden_midi": lesson.song.golden_midi}
                  if lesson.song else None),
@@ -274,6 +301,7 @@ def log_lesson_attempt(
     current_user: User = Depends(get_current_active_student),
 ):
     from uuid import UUID, uuid4, uuid5 as UUIDType
+    _require_playable(current_user.id, lesson_id_or_slug)
     lessons = select_course_path(db, current_user.id).lessons
     lesson = next((item for item in lessons if item.slug == lesson_id_or_slug), None)
     if lesson is None:
@@ -383,6 +411,7 @@ def complete_course_lesson(
     current_user: User = Depends(get_current_active_student),
 ):
     from uuid import UUID, uuid4, uuid5 as UUIDType
+    _require_playable(current_user.id, lesson_id_or_slug)
     course = select_course_path(db, current_user.id)
     lessons = course.lessons
     lesson = next((item for item in lessons if item.slug == lesson_id_or_slug), None)
@@ -458,6 +487,7 @@ def complete_course_lesson(
 async def coach_lesson_run(lesson_slug: str, db: Session = Depends(get_db),
                            current_user: User = Depends(get_current_active_student)):
     """Coach feedback for the learner's latest saved run, built only from what the server saved for that run."""
+    _require_playable(current_user.id, lesson_slug)
     from app.services.ai_coach.coaching_service import EXERCISE_WORDS, coach_message
     lesson = db.query(CurriculumLesson).filter_by(slug=lesson_slug).first()
     runs = db.query(CourseLessonRun).filter_by(user_id=current_user.id, lesson_id=lesson.id).order_by(
@@ -501,6 +531,7 @@ def get_gamification(
     current_user: User = Depends(get_current_active_student),
     tz_offset_minutes: Optional[int] = Query(None),
 ):
+    _require_playable(current_user.id)
     state = ensure_gamification(db, current_user.id)  # creates the row and rolls daily quests; never touches the streak
     db.commit()
     profile = current_user.profile
@@ -535,6 +566,7 @@ def save_course_note_results(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_student),
 ):
+    _require_playable(current_user.id)
     attempt = db.query(CourseAttempt).filter(
         CourseAttempt.id == attempt_id,
         CourseAttempt.user_id == current_user.id,
@@ -564,6 +596,7 @@ def submit_course_attempt(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_student),
 ):
+    _require_playable(current_user.id)
     exercise = db.query(CurriculumExercise).filter(CurriculumExercise.id == payload.exercise_id).first()
     if exercise is None:
         from fastapi import HTTPException
@@ -652,8 +685,10 @@ def submit_course_attempt(
 
 @router.get("/recommended-review")
 def recommended_review(db: Session = Depends(get_db), current_user: User = Depends(get_current_active_student)):
-    lessons = select_course_path(db, current_user.id).lessons
-    return _review_items(lessons, skill_mastery(db, current_user.id, datetime.now(timezone.utc)))
+    course = select_course_path(db, current_user.id)
+    if course.version == "pilot-v1":
+        return []
+    return _review_items(course.lessons, skill_mastery(db, current_user.id, datetime.now(timezone.utc)))
 
 
 def _review_items(lessons, skills):
@@ -682,7 +717,10 @@ def _review_items(lessons, skills):
 
 @router.post("/review")
 def start_review(db: Session = Depends(get_db), current_user: User = Depends(get_current_active_student)):
-    lessons = select_course_path(db, current_user.id).lessons
+    course = select_course_path(db, current_user.id)
+    if course.version == "pilot-v1":
+        return {"token": None, "rounds": [], "preview_href": PILOT_HREF}
+    lessons = course.lessons
     now = datetime.now(timezone.utc)
     reviews = _review_items(lessons, skill_mastery(db, current_user.id, now))
     by_slug = {lesson.slug: lesson for lesson in lessons}
@@ -714,6 +752,7 @@ class ReviewAnswerIn(BaseModel):
 
 @router.post("/review/answer")
 def answer_review(payload: ReviewAnswerIn, db: Session = Depends(get_db), current_user: User = Depends(get_current_active_student)):
+    _require_playable(current_user.id)
     try:
         plan = jwt.decode(payload.token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
     except JWTError:
@@ -752,6 +791,7 @@ def answer_review(payload: ReviewAnswerIn, db: Session = Depends(get_db), curren
 @router.post("/placement")
 def start_placement(db: Session = Depends(get_db), current_user: User = Depends(get_current_active_student)):
     user_id = current_user.id
+    _require_playable(user_id)
     course = select_course_path(db, user_id)
     lessons = course.lessons
     if course.version != "legacy" or not course.placement_open(db):
@@ -784,6 +824,7 @@ def start_placement(db: Session = Depends(get_db), current_user: User = Depends(
 
 @router.post("/placement/answer")
 def answer_placement(payload: ReviewAnswerIn, db: Session = Depends(get_db), current_user: User = Depends(get_current_active_student)):
+    _require_playable(current_user.id)
     try:
         plan = jwt.decode(payload.token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
     except JWTError:
@@ -888,4 +929,6 @@ def targeted_practice(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_student),
 ):
+    if current_user.id in settings.COURSE_PILOT_STUDENT_IDS:
+        return {"items": []}
     return {"items": generate_targeted_practice(db, user_id=current_user.id)}

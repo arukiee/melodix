@@ -41,8 +41,8 @@ function AppRoutes() {
   const activeRole = normalizeRole(profile.activeRole);
 
   useEffect(() => {
-    if (isAuthenticated && activeRole === 'student') void courseApi.getGamification().catch(() => undefined);
-  }, [activeRole, isAuthenticated]);
+    if (isAuthenticated && activeRole === 'student' && !profile.coursePreview) void courseApi.getGamification().catch(() => undefined);
+  }, [activeRole, isAuthenticated, profile.coursePreview]);
 
   // Show nothing while restoring session
   if (isLoading) {
@@ -96,11 +96,11 @@ function AppRoutes() {
         <Route path="/practice" element={<Navigate to="/course" />} />
         <Route path="/course" element={<ProtectedRoute requiredRole="student"><Layout role="student"><Course /></Layout></ProtectedRoute>} />
         <Route path="/mistakes" element={<ProtectedRoute requiredRole="student"><Layout role="student"><MyMistakes /></Layout></ProtectedRoute>} />
-        <Route path="/adaptive-practice" element={<ProtectedRoute requiredRole="student"><Layout role="student"><AdaptivePractice /></Layout></ProtectedRoute>} />
-        <Route path="/course/placement" element={<ProtectedRoute requiredRole="student"><Layout role="student"><CoursePlacement /></Layout></ProtectedRoute>} />
-        <Route path="/course/review" element={<ProtectedRoute requiredRole="student"><Layout role="student"><CourseReview /></Layout></ProtectedRoute>} />
+        <Route path="/adaptive-practice" element={<ProtectedRoute requiredRole="student"><Layout role="student">{profile.coursePreview ? <Navigate replace to={profile.coursePreview} /> : <AdaptivePractice />}</Layout></ProtectedRoute>} />
+        <Route path="/course/placement" element={<ProtectedRoute requiredRole="student"><Layout role="student">{profile.coursePreview ? <Navigate replace to="/course" /> : <CoursePlacement />}</Layout></ProtectedRoute>} />
+        <Route path="/course/review" element={<ProtectedRoute requiredRole="student"><Layout role="student">{profile.coursePreview ? <Navigate replace to={profile.coursePreview} /> : <CourseReview />}</Layout></ProtectedRoute>} />
         <Route path="/course/lessons/:lessonSlug" element={<ProtectedRoute requiredRole="student"><Layout role="student"><CourseLesson /></Layout></ProtectedRoute>} />
-        <Route path="/practice-session" element={<ProtectedRoute requiredRole="student"><Layout role="student"><CourseLesson practiceSession /></Layout></ProtectedRoute>} />
+        <Route path="/practice-session" element={<ProtectedRoute requiredRole="student"><Layout role="student">{profile.coursePreview ? <Navigate replace to={profile.coursePreview} /> : <CourseLesson practiceSession />}</Layout></ProtectedRoute>} />
         <Route path="/progress" element={<ProtectedRoute requiredRole="student"><Layout role="student"><Progress /></Layout></ProtectedRoute>} />
         <Route path="/friends" element={<ProtectedRoute requiredRole="student"><Layout role="student"><Friends /></Layout></ProtectedRoute>} />
         <Route path="/profile" element={<ProtectedRoute><Layout role={activeRole === 'teacher' || activeRole === 'admin' ? 'teacher' : 'student'}><Profile /></Layout></ProtectedRoute>} />

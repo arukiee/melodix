@@ -22,6 +22,7 @@ export interface UserProfile {
   accountType: AccountType | null;
   activeRole: ActiveRole | null;
   isOnboardingComplete: boolean;
+  coursePreview?: string;
   role: string;
   authProvider: string;
   bio: string;
@@ -124,6 +125,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
           : null,
         activeRole: normalizeRole(data.role),
         isOnboardingComplete: data.onboarding_completed,
+        coursePreview: data.course_preview,
         bio: profileData?.bio || '',
         preferences: profileData ? {
           ...prev.preferences,

@@ -1,4 +1,5 @@
 from typing import Optional, ClassVar
+from uuid import UUID
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from functools import lru_cache
 
@@ -10,6 +11,7 @@ class Settings(BaseSettings):
 
     PROJECT_NAME: str = "Melodix AI Piano Platform"
     VERSION: str = "1.0.0"
+    COURSE_PILOT_STUDENT_IDS: frozenset[UUID] = frozenset()
     ENVIRONMENT: str = "development"
     DEBUG: bool = True
 

@@ -27,6 +27,15 @@ export function Course() {
 
   if (error) return <section><p role="alert">Your course could not be loaded</p><button onClick={loadCourse}>Retry</button></section>;
   if (!course) return <p role="status">Loading your course…</p>;
+  if (course.preview) return (
+    <section style={{ maxWidth: 560, margin: '0 auto' }}>
+      <h1>{course.title}</h1>
+      <h2>{course.modules[0].units[0].title}</h2>
+      <p>Meet C4, D4 and E4. See how you’ll find each key by name and sound, then play a three-note pattern.</p>
+      <p>This is a read-only preview. Sound, piano keys and scoring aren’t available yet. Your progress stays the same.</p>
+      <Link to={course.continue_target.href}>{course.continue_target.label}</Link>
+    </section>
+  );
 
   return (
     <div style={{ maxWidth: 900, margin: '0 auto' }}>

@@ -50,7 +50,7 @@ export function Onboarding() {
   const isTeacher = accountType === 'teacher';
   // Placement is offered only to students who have played before; it is never required.
   const steps: Step[] = isTeacher ? [...TEACHER_STEPS]
-    : STUDENT_STEPS.filter(step => step !== 'placement' || (experience !== null && experience !== NEVER_PLAYED));
+    : STUDENT_STEPS.filter(step => step !== 'placement' || (!profile.coursePreview && experience !== null && experience !== NEVER_PLAYED));
   const step = steps[index];
 
   const finish = async () => {
@@ -64,7 +64,7 @@ export function Onboarding() {
       metronomeVolume: 80,
     }, isTeacher ? {} : { piano_access: piano, uses_on_screen_piano: piano === NO_PIANO });
     if (type === 'teacher') navigate('/teacher');
-    else if (placement) navigate('/course/placement');
+    else if (placement && !profile.coursePreview) navigate('/course/placement');
     else navigate('/dashboard');
   };
 

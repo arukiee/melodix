@@ -64,6 +64,7 @@ export interface ContinueTarget {
 }
 
 export interface CoursePath {
+  preview?: boolean;
   id: string;
   title: string;
   slug: string;
@@ -82,7 +83,7 @@ export interface InteractiveCourseLesson {
   slug: string;
   learning_goal?: string;
   status: 'locked' | 'available' | 'completed';
-  lesson_type?: 'drill' | 'song';
+  lesson_type?: 'drill' | 'song' | 'preview';
   target_note: string;
   teaching_text: string;
   rounds: { hear: number; find: number; name: number };
@@ -117,6 +118,7 @@ export interface ProgressMistakes {
 
 export interface AdaptivePractice {
   title: string;
+  preview_href?: string;
   rounds: Array<{ step: 'find' | 'name'; target_note: string; lesson_slug: string; options: string[] }>;
 }
 

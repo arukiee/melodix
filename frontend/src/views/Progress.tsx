@@ -83,6 +83,7 @@ export function Progress() {
     setStartingAdaptive(true); setAdaptiveError('');
     try {
       const plan = await courseApi.startAdaptivePractice();
+      if (plan.preview_href) return navigate(plan.preview_href);
       navigate('/adaptive-practice', { state: { plan } });
     } catch (error) {
       const detail = (error as { response?: { data?: { detail?: string } } }).response?.data?.detail;
@@ -188,8 +189,10 @@ export function Progress() {
             const stars = unit.lessons.reduce((sum, lesson) => sum + (lesson.stars ?? 0), 0);
             return <li key={unit.id} style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
               <strong style={{ flex: 1 }}>{unit.title}</strong>
-              <span>{status}</span>
-              <span>{unit.passed_count}/{unit.lessons.length} lessons passed</span>
+              {course.preview ? <span>Preview</span> : <>
+                <span>{status}</span>
+                <span>{unit.passed_count}/{unit.lessons.length} lessons passed</span>
+              </>}
               {stars > 0 && <span aria-label={`${stars} stars`}>{'★'.repeat(stars)}</span>}
             </li>;
           })}
@@ -404,7 +407,7 @@ export function Progress() {
       <section style={{ padding: 20, marginBottom: 28, borderRadius: 14, background: 'var(--bg-card)', border: '1px solid var(--border-color)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
           <h2 style={{ margin: '0 0 8px' }}>Mistakes from lessons and songs</h2>
-          <Button variant="primary" disabled={startingAdaptive} onClick={() => void startAdaptive()}>{startingAdaptive ? 'Building practice...' : 'Practice your weak notes'}</Button>
+          <Button variant="primary" disabled={startingAdaptive} onClick={() => void startAdaptive()}>{course?.preview ? 'Review Unit 1 preview' : startingAdaptive ? 'Building practice...' : 'Practice your weak notes'}</Button>
         </div>
         {adaptiveError && <p role="status" style={{ color: 'var(--text-secondary)' }}>{adaptiveError}</p>}
         {!mistakes || (!mistakes.notes.length && !mistakes.recent_sessions.length) ? <p style={{ color: 'var(--text-secondary)' }}>Finish a few lessons to see note patterns and targeted practice here.</p> : <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 18, marginTop: 18 }}>

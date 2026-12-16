@@ -12,17 +12,24 @@ from sqlalchemy.orm import Session
 from app.api.course import (
     CourseAttemptIn, LessonCompleteIn, ReviewAnswerIn, answer_placement, answer_review, complete_course_lesson,
     get_course, get_course_lesson, get_gamification, start_placement, start_review, submit_course_attempt,
+    LessonAttemptIn, log_lesson_attempt, recommended_review, save_course_note_results, targeted_practice,
 )
+from app.api.practice import create_adaptive_practice
 from app.api.student_progress import get_stats
-from app.api.teacher import get_student_detail, get_teacher_dashboard, list_teacher_students
+from app.api.teacher import _next_course_lesson, get_student_detail, get_teacher_dashboard, list_teacher_students
+from app.core.config import settings
 from app.core.database import Base
 from app.db.seed_section_one import seed_section_one
+from app.db.course_pilot import PILOT_HREF, PILOT_SLUG
+from app.models.course_learning import CourseAttempt
 from app.models.course_lesson import CourseLessonAttempt, CourseLessonProgress, CourseLessonRun
 from app.models.curriculum import CurriculumLesson
 from app.models.discovery import ClassMembership, Classroom
+from app.models.practice_note_result import PracticeNoteResult
 from app.models.user import User
 from app.models.user_exercise_attempt import UserExerciseAttempt
 from app.models.user_gamification import UserGamification
+from app.schemas.user import UserWithProfile
 from app.services.student_summary import skill_mastery, student_summary
 
 
@@ -56,6 +63,92 @@ def placed_slugs(db, user):
     return {slug for slug, in db.query(CurriculumLesson.slug).join(
         CourseLessonProgress, CourseLessonProgress.lesson_id == CurriculumLesson.id
     ).filter(CourseLessonProgress.user_id == user.id, CourseLessonProgress.placed_at.isnot(None))}
+
+
+def test_unit_one_is_private_and_introduces_sounds_before_patterns(learner, monkeypatch):
+    db, user = learner
+    other = User(email="other@example.com", full_name="Other", role="STUDENT")
+    db.add(other)
+    db.commit()
+    legacy = get_course(db, other)
+    first = get_course_lesson("s1-u1-drills", db, other)
+    assert get_course(db, user) == legacy
+    assert "course_preview" not in UserWithProfile.model_validate(other).model_dump()
+    monkeypatch.setattr(settings, "COURSE_PILOT_STUDENT_IDS", frozenset({user.id}))
+    assert UserWithProfile.model_validate(user).model_dump()["course_preview"] == PILOT_HREF
+    assert get_course(db, other) == legacy
+    assert get_course_lesson("s1-u1-drills", db, other) == first
+    for student, slug in [(user, first["slug"]), (other, PILOT_SLUG)]:
+        with pytest.raises(HTTPException) as denied:
+            get_course_lesson(slug, db, student)
+        assert denied.value.status_code == 404
+
+    path = get_course(db, user)
+    assert path["preview"] and not path["placement_available"]
+    assert path["continue_target"]["href"] == PILOT_HREF
+    assert _next_course_lesson(db, user.id)["slug"] == PILOT_SLUG
+    lesson = get_course_lesson(PILOT_SLUG, db, user)
+    assert lesson["lesson_type"] == "preview" and "scoring" not in lesson
+    exercises = lesson["exercises"]
+    assert [x["order_index"] for x in exercises] == list(range(1, 13))
+    assert len({x["id"] for x in exercises}) == 12
+    assert [x["id"] for x in exercises] == [x["id"] for x in path["modules"][0]["units"][0]["lessons"][0]["exercises"]]
+    cards = [x["payload"] for x in exercises]
+    assert [x["kind"] for x in cards] == [
+        "explore", "find_by_name", "explore", "find_by_name", "find_by_sound", "explore",
+        "find_by_name", "name_by_sound", "pattern", "pattern", "falling_phrase", "falling_phrase",
+    ]
+    assert [x["target_note"] for x in cards[:8]] == ["C4", "C4", "D4", "D4", "C4", "E4", "E4", "D4"]
+    known = set()
+    for card in cards:
+        if card["mode"] == "explore":
+            known.add(card["target_note"])
+        assert set(card.get("keys", []) + card.get("options", []) + card.get("notes", [])) <= known
+    assert known == {"C4", "D4", "E4"}
+    assert cards[2]["notes"] == ["C4", "C4", "D4", "D4"]
+    assert not cards[4]["show_labels"] and "C4" not in cards[4]["prompt"]
+    assert [x.get("cue") for x in cards[8:10]] == ["shown", "heard"]
+    assert [x["mode"] for x in cards[8:]] == ["scored", "scored", "guided", "scored"]
+    assert [x.get("count_in_beats") for x in cards[8:]] == [None, None, 4, 4]
+    assert all(x["notes"] == ["C4", "D4", "E4"] and x["beats"] == [1, 1, 1] and x["tempo_bpm"] == 60
+               for x in cards[8:])
+    assert not db.query(CurriculumLesson).filter_by(slug=PILOT_SLUG).first()
+
+
+def test_preview_is_read_only_even_with_old_progress_and_open_plans(learner, monkeypatch):
+    db, user = learner
+    for _ in range(5):
+        take_check(db, user, miss=1)
+    before = get_course(db, user)
+    review = start_review(db, user)
+    check = start_placement(db, user)
+    assert before["review_list"] and review["rounds"]
+    old = get_course_lesson("s1-u1-drills", db, user)
+    tables = (CourseAttempt, CourseLessonAttempt, UserExerciseAttempt, PracticeNoteResult,
+              CourseLessonProgress, CourseLessonRun, UserGamification)
+    counts = [db.query(model).count() for model in tables]
+    with monkeypatch.context() as scoped:
+        scoped.setattr(settings, "COURSE_PILOT_STUDENT_IDS", frozenset({user.id}))
+        assert get_course(db, user)["review_list"] == recommended_review(db, user) == []
+        assert start_review(db, user) == {"token": None, "rounds": [], "preview_href": PILOT_HREF}
+        adaptive = create_adaptive_practice(db, user)
+        assert adaptive["rounds"] == [] and adaptive["preview_href"] == PILOT_HREF
+        assert targeted_practice(db, user)["items"] == []
+        for action, args in [
+            (start_placement, ()),
+            (answer_placement, (ReviewAnswerIn(token=check["token"], index=0),)),
+            (answer_review, (ReviewAnswerIn(token=review["token"], index=0),)),
+            (submit_course_attempt, (CourseAttemptIn(exercise_id=old["exercise_id"], input_source="on_screen"),)),
+            (log_lesson_attempt, (PILOT_SLUG, LessonAttemptIn(step="find", played_note="C4"))),
+            (complete_course_lesson, (PILOT_SLUG, LessonCompleteIn())),
+            (save_course_note_results, (user.id, [])),
+        ]:
+            with pytest.raises(HTTPException) as denied:
+                action(*args, db, user)
+            assert denied.value.status_code == 403
+    assert [db.query(model).count() for model in tables] == counts
+    assert get_course(db, user) == before
+    assert get_course_lesson(old["slug"], db, user) == old
 
 
 @pytest.mark.parametrize(("miss", "start_unit", "answer_count"), [(None, 9, 13), (3, 3, 5), (1, 1, 1)])

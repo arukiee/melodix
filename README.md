@@ -65,6 +65,7 @@ Use a fresh local student and a teacher who can see that student through an acti
 
 ## Known issues and limitations
 
+- Course lesson fetch, attempt logging and completion work by slug. UUID lookups can raise `TypeError` because `backend/app/api/course.py` imports `uuid5` as `UUIDType` and calls it with a single lesson ID. Use the lesson slug for these endpoints.
 - Song scores are client-computed and range-checked at 0–1000. Per-answer validation uses the note or tap timings reported by the browser.
 - The older Ear-First path is still published. When Section 1 is absent, its `CourseLesson` fallback scores all of a lesson's answers and shares `find` and `name` steps between drills and review.
 - `CourseLesson` destination logic is unit-tested and was browser-checked in F1, but has not been re-verified in the current real-learner flow.

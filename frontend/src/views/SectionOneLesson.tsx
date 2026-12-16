@@ -1,14 +1,48 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Flame, Star } from 'lucide-react';
 import { courseApi, runRefusal, type InteractiveCourseLesson, type LessonCompleteResult } from '../api/course';
 import { ExerciseRenderer, type ExerciseResult } from '../components/ExerciseRenderer';
 import { SongPlayer, type SongNoteResults } from '../components/SongPlayer';
 import { UnitIntro } from '../components/UnitIntro';
+import { Button } from '../components/Button';
 import type { SongScore } from '../services/songScoring';
 import { useGamification } from '../hooks/useGamification';
 import { usePracticeClock } from '../hooks/usePracticeClock';
 import { continueDestination, resultHeading, showsContinue, showsPassHint, type Destination } from '../services/lessonResult';
+
+function UnitPreview({ lesson }: { lesson: InteractiveCourseLesson }) {
+  const [index, setIndex] = useState(0);
+  const cards = lesson.exercises ?? [];
+  const card = cards[index];
+  return <section style={{ maxWidth: 560, margin: '0 auto', lineHeight: 1.6 }}>
+    <Link to="/course">Back to course</Link>
+    <p>Unit 1 · Read-only preview</p>
+    <p>These are sample instructions. The piano and sound aren’t available yet. No answers or scores are saved.</p>
+    <div aria-live="polite" aria-atomic="true">
+      {card ? <>
+        <h1>{lesson.title}</h1>
+        <p>Exercise {index + 1} of {cards.length}</p>
+        <p style={{ padding: 24, background: 'var(--bg-card)', borderRadius: 12, fontSize: '1.2rem' }}>
+          {typeof card.payload.prompt === 'string' ? card.payload.prompt : 'This exercise is still in preview.'}
+        </p>
+      </> : <>
+        <h1>You’ve finished the preview</h1>
+        <p>You’ve seen how to find C4, D4 and E4 and how the first falling-note phrase works.</p>
+      </>}
+    </div>
+    {card ? <div style={{ display: 'flex', gap: 12 }}>
+      <Button variant="secondary" disabled={!index} onClick={() => setIndex(index - 1)}>Previous</Button>
+      <Button onClick={() => setIndex(index + 1)}>{index + 1 === cards.length ? 'Finish preview' : 'Next'}</Button>
+    </div> : <>
+      <Button onClick={() => setIndex(0)}>Preview again</Button>
+      <details style={{ marginTop: 16 }}>
+        <summary>Review notes</summary>
+        <p>Look at the pair of black keys. C4 is just to the left, D4 is between them and E4 is just to the right.</p>
+      </details>
+    </>}
+  </section>;
+}
 
 export function SectionOneLesson() {
   const { lessonSlug = '' } = useParams();
@@ -36,7 +70,7 @@ export function SectionOneLesson() {
   const [saveError, setSaveError] = useState('');
   const exercises = useMemo(() => lesson?.exercises ?? [], [lesson]);
   const exercise = exercises[index];
-  usePracticeClock(!!lesson && !complete);
+  usePracticeClock(!!lesson && lesson.lesson_type !== 'preview' && !complete);
 
   const continueToNextExercise = () => {
     setCanSkipExercise(false);
@@ -135,6 +169,7 @@ export function SectionOneLesson() {
   }, [complete]);
 
   if (!lesson) return <p role="status">{feedback || 'Loading lesson...'}</p>;
+  if (lesson.lesson_type === 'preview') return <UnitPreview lesson={lesson} />;
   if (!game && !gameError) return <p role="status">Loading your progress…</p>;
   const isSong = Boolean(lesson.song);
   return <main style={{ maxWidth: 980, margin: '0 auto', padding: '12px 0 32px', color: 'var(--text-primary)' }}>
