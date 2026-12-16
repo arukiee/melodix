@@ -133,3 +133,27 @@ def test_song_review_says_so_when_there_is_not_enough_data():
     play(db, user, song, notes, 1, last_bar_wrong)
     result = create_adaptive_practice(db, user, song_id=song.id)
     assert (result["title"], result["rounds"]) == ("Not enough data yet", [])
+
+
+def test_a_private_transcribed_song_cannot_be_practised_or_assigned_by_others():
+    import pytest
+    from fastapi import HTTPException
+    from app.api.practice import get_song_practice
+    from app.api.songs import AssignSongRequest, assign_song_to_class
+    db, user, song, _ = build_song()
+    song.is_public, song.created_by, song.educational_category = False, user.id, "Transcribed"
+    stranger = User(id=uuid.uuid4(), email="other@example.test", full_name="Other", role="TEACHER")
+    db.add(stranger)
+    db.commit()
+    with pytest.raises(HTTPException) as hidden:
+        get_song_practice(song.id, db, stranger)
+    assert hidden.value.status_code == 404
+    with pytest.raises(HTTPException) as unassignable:
+        assign_song_to_class(song.id, AssignSongRequest(class_name="Class"), db, stranger)
+    assert unassignable.value.status_code == 404
+    user.role = "TEACHER"
+    db.commit()
+    with pytest.raises(HTTPException) as private:
+        assign_song_to_class(song.id, AssignSongRequest(class_name="Class"), db, user)
+    assert private.value.status_code == 403
+    assert get_song_practice(song.id, db, user)["song_id"] == str(song.id)

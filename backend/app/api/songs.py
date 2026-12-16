@@ -429,8 +429,10 @@ def assign_song_to_class(
     if (current_user.role or "").upper() not in ("TEACHER", "ADMIN"):
         raise HTTPException(status_code=403, detail="Only teachers can assign songs")
     song = db.query(Song).filter(Song.id == song_id).first()
-    if not song:
+    if not song or not (song.is_public or song.created_by == current_user.id):
         raise HTTPException(status_code=404, detail="Song not found")
+    if song.educational_category == "Transcribed":
+        raise HTTPException(status_code=403, detail="Songs made from a recording stay private to the person who uploaded it.")
 
     classroom = None
     if payload.class_id:

@@ -64,14 +64,20 @@ class NoteResultIn(BaseModel):
     transcription_note_id: Optional[int] = None
 
 
+def _visible_song(db: Session, song_id: UUID, user: User) -> Song:
+    """A private (e.g. transcribed) song exists only for the user who made it."""
+    song = db.query(Song).filter(Song.id == song_id).first()
+    if not song or not (song.is_public or song.created_by == user.id):
+        raise HTTPException(status_code=404, detail="Song not found")
+    return song
+
+
 @router.post("/adaptive")
 def create_adaptive_practice(db: Session = Depends(get_db), current_user: User = Depends(get_current_user),
                              song_id: Optional[UUID] = None):
     """Build seven review rounds and three confidence rounds from note mastery, or from one song's mistakes."""
     if song_id is not None:
-        song = db.query(Song).filter(Song.id == song_id).first()
-        if not song or not (song.is_public or song.created_by == current_user.id):
-            raise HTTPException(status_code=404, detail="Song not found")
+        song = _visible_song(db, song_id, current_user)
         return song_review_rounds(db, current_user.id, song, datetime.now(timezone.utc))
     # Rounds must name lessons from the same path /course/lessons/{slug}/attempts saves answers to.
     _, lessons = _path_and_lessons(db)
@@ -219,6 +225,7 @@ def get_song_practice(
     current_user: User = Depends(get_current_user),
 ):
     """Start or resume practice for a hand-authored or seeded catalog song."""
+    _visible_song(db, song_id, current_user)
     try:
         return start_song_session(db, current_user.id, song_id)
     except LookupError as exc:
@@ -238,6 +245,7 @@ def update_song_mission(
         raise HTTPException(status_code=400, detail="Only completed or in_progress mission updates are supported")
     if payload.status == "in_progress":
         return get_song_practice(song_id, db, current_user)
+    _visible_song(db, song_id, current_user)
     try:
         return complete_song_mission(db, current_user.id, song_id, mission_id, payload.score)
     except LookupError as exc:
@@ -318,6 +326,8 @@ def score_practice_segment(
         summary = build_session_summary(all_scores)
         session_summary_obj = SessionSummary(**summary)
 
+    if payload.song_id:
+        _visible_song(db, payload.song_id, current_user)
     target_id = payload.song_id or payload.processing_job_id
     if target_id and payload.mission_id:
         tags = [tag for error in seg_score.error_tags for tag in error["tags"]]
