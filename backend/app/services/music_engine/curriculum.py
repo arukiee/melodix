@@ -31,6 +31,7 @@ def _to_event(note: Any, base_time: float = 0.0) -> Dict[str, Any]:
         "relative_time": max(0.0, getattr(note, "start_time", 0.0) - base_time),
         "duration": getattr(note, "duration", 0.5),
         "hand": getattr(note, "hand", "RIGHT").lower(),
+        "note_id": getattr(note, "id", None),  # transcription_notes.id, so note results can name their song note
     }
 
 

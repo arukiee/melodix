@@ -173,9 +173,10 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
       student_notes: studentNotes,
       reference_notes: events.map(event => ({
         note: event.note,
-        onset: event.relative_time,
+        // Same clock as the student's onsets: the slowed-down playback.
+        onset: event.relative_time / tempoScale,
         velocity: 64,
-        duration: event.duration,
+        duration: event.duration / tempoScale,
       })),
       ...( 'songId' in scoreTarget
         ? { song_id: scoreTarget.songId }
@@ -191,6 +192,8 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
           song_id: scoreTarget.songId,
           phase: 1,
           accuracy: result.segment.accuracy_score * 100,
+          bpm: Math.round((mission.bpm || 60) * tempoScale),
+          target_bpm: Math.round(mission.bpm || 60),
           duration_seconds: Math.round(totalDuration),
         });
         const alignedResults = result.segment.error_tags.flatMap(error => {
@@ -203,7 +206,8 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
             expected_pitch: expectedPitch,
             played_pitch: played ? noteFromName(played.note)?.midi ?? null : null,
             result_type: error.classification as 'correct' | 'wrong_pitch' | 'early' | 'late' | 'missed',
-            timing_offset_ms: played ? Math.round((played.onset - reference.relative_time) * 1000) : null,
+            timing_offset_ms: played ? Math.round((played.onset - reference.relative_time / tempoScale) * 1000) : null,
+            transcription_note_id: reference.note_id ?? null,
           }];
         });
         await practiceApi.saveNoteResults(session.data.id, alignedResults);

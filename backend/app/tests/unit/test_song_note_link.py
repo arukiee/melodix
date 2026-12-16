@@ -68,3 +68,9 @@ def test_a_note_from_another_song_is_refused():
                                                     transcription_note_id=other_notes[0].id)], db, user)
     assert refused.value.status_code == 422
     assert db.query(PracticeNoteResult).count() == 0
+
+
+def test_expected_events_carry_their_song_note_id():
+    from app.services.music_engine.curriculum import _to_event
+    db, _, _, notes = setup()
+    assert _to_event(notes[1])["note_id"] == notes[1].id

@@ -13,6 +13,7 @@ export interface ExpectedEvent {
   relative_time: number;
   duration: number;
   hand?: 'right' | 'left';
+  note_id?: number | null; // transcription_notes.id; absent for songs without a stored transcription
 }
 
 // ---------------------------------------------------------------------------
@@ -246,6 +247,7 @@ export const practiceApi = {
     played_pitch: number | null;
     result_type: 'correct' | 'wrong_pitch' | 'early' | 'late' | 'missed';
     timing_offset_ms: number | null;
+    transcription_note_id?: number | null;
   }>): Promise<{ saved: number }> => {
     const response = await apiClient.post<{ saved: number }>(
       `/api/v1/practice/sessions/${sessionId}/note-results`,

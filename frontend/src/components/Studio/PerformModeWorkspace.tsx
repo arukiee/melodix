@@ -122,13 +122,16 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
           song_id: scoreTarget.songId,
           phase: 1,
           accuracy: result.accuracy * 100,
+          bpm: Math.round(mission.bpm || 100),
+          target_bpm: Math.round(mission.bpm || 100),
           duration_seconds: Math.round(controller.duration),
         });
-        await practiceApi.saveNoteResults(session.data.id, result.notes.map(note => ({
+        await practiceApi.saveNoteResults(session.data.id, result.notes.map((note, index) => ({
           expected_pitch: note.expectedPitch,
           played_pitch: note.playedPitch,
           result_type: note.result,
           timing_offset_ms: note.timingOffsetMs === null ? null : Math.round(note.timingOffsetMs),
+          transcription_note_id: events[index].note_id ?? null,
         })));
       } catch (error) {
         setAnalysisError(error instanceof Error ? error.message : 'Could not save your note analysis.');
