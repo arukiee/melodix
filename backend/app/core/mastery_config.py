@@ -35,3 +35,16 @@ SKILL_MIN_ANSWERS = 5
 SKILL_MASTERED_MIN_ANSWERS = 10
 SKILL_REVIEW_BELOW = NEED_REVIEW_ACCURACY_BELOW / 100
 SKILL_MASTERED_STRENGTH = 0.90
+
+# Song mistake patterns (services/song_patterns.py). Weak itself is skill_strength's rule above.
+SONG_MIN_SESSIONS = 3                # no song patterns before 3 sessions ...
+SONG_MIN_NOTE_RESULTS = 50           # ... and 50 note results on the song
+SONG_BAR_MIN_SESSIONS = 2            # a bar must be played in 2 sessions before it is judged
+SONG_RELATIVE_GAP = 0.15             # a leap class or hand must also be 15 points below the comparison
+SONG_HAND_MIN_ANSWERS = 20           # per hand
+SONG_SESSION_MIN_TIMED = 5           # timed notes a session needs for its tempo drift to count
+SONG_TEMPO_DRIFT = 0.05              # 5% faster or slower than the song across sessions: rushing / dragging
+SONG_BAR_TIMING_MS = 150             # a bar is early/late when its median offset (pace removed) passes this ...
+SONG_BAR_TIMING_SHARE = 0.70         # ... and 70% of its timed notes are on that side
+SONG_CONFUSION_MIN = 3               # same expected/played pair at least 3 times ...
+SONG_CONFUSION_SHARE = 0.30          # ... and at least 30% of that note's mistakes
