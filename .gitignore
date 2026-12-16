@@ -17,3 +17,5 @@ celerybeat-schedule
 *.m4a
 backend/scratch/
 backend/.cache/
+.claude/
+.claude-tmp/
