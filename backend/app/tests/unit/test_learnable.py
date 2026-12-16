@@ -88,6 +88,7 @@ def test_stages_one_to_seven_practise_the_easy_key_and_the_full_song_keeps_the_o
     from app.models.song import Song
     from app.models.transcription_note import TranscriptionNote
     from app.models.user import User
+    from app.models.difficulty_variant import DifficultyVariant
     from app.services.music_engine.practice_session_service import curriculum_for_song
 
     db = sessionmaker(bind=create_engine("sqlite://"))()
@@ -97,8 +98,12 @@ def test_stages_one_to_seven_practise_the_easy_key_and_the_full_song_keeps_the_o
     db.add_all([user, song])
     db.flush()
     melody = [(i * 0.5, i * 0.5 + 0.45, p, 80, 0.9) for i, p in enumerate([62, 64, 66, 67, 69, 71, 73, 74] * 2)]
+    melody += [(0.0, 4.0, p, 70, 0.8) for p in (50, 54, 57)]  # a left-hand D major chord
     save_transcribed_melody(db, song, user.id, melody, original_filename="d.wav", file_hash="8" * 64,
                             audio_format="wav", file_size_bytes=1, source_type="USER_UPLOAD")
+    db.query(TranscriptionNote).filter(TranscriptionNote.midi_number < 60).update({"hand": "LEFT"})
+    db.query(DifficultyVariant).delete()  # levels were built before the hands were set; rebuild on open
+    db.commit()
     source_ids = {note.id for note in db.query(TranscriptionNote)}
     _, curriculum = curriculum_for_song(db, song.id)
     first = curriculum["levels"][0]["missions"][-1]["expectedEvents"]
@@ -125,6 +130,14 @@ def test_a_recording_imported_before_levels_existed_gets_them_when_opened():
                             audio_format="wav", file_size_bytes=1, source_type="USER_UPLOAD")
     db.query(DifficultyNote).delete()
     db.query(DifficultyVariant).delete()
+    db.commit()
+    # An old full-mix transcription (every note RIGHT) has no real left hand: no levels, original notes.
+    _, curriculum = curriculum_for_song(db, song.id)
+    assert db.query(DifficultyVariant).filter_by(song_id=song.id).count() == 0
+    assert curriculum["levels"][0]["missions"][-1]["expectedEvents"][0]["note"] == "D4"
+    from app.models.transcription_note import TranscriptionNote
+    db.add(TranscriptionNote(transcription_id=db.query(TranscriptionNote).first().transcription_id, sequence_index=99,
+                             midi_number=50, note_name="D3", start_time=0.0, end_time=2.0, duration=2.0, hand="LEFT"))
     db.commit()
     _, curriculum = curriculum_for_song(db, song.id)
     assert db.query(DifficultyVariant).filter_by(song_id=song.id).count() == 3

@@ -306,7 +306,9 @@ def get_easy_key_notes(db: Session, song: Song) -> list[Any] | None:
 
     notes = _get_song_notes(db, song)
     transcription_id = getattr(notes[0], "transcription_id", None) if notes else None
-    if transcription_id is None:
+    # Old full-mix transcriptions mark every note RIGHT, bass leaks included: their low notes are not a
+    # left hand, so only a transcription with real left-hand chords gets the easy-key stages.
+    if transcription_id is None or not any(getattr(note, "hand", None) == "LEFT" for note in notes):
         return None
     variants = {variant.level: variant for variant in db.query(DifficultyVariant).filter(
         DifficultyVariant.transcription_id == transcription_id, DifficultyVariant.level.in_(("EASY", "HARD")))}
