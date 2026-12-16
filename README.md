@@ -25,7 +25,7 @@ npm install
 npm run dev -- --port 5175
 ```
 
-The frontend defaults to the API on port 8000. Set `VITE_API_URL` if you start the backend on another port. Set `DATABASE_URL` and `SECRET_KEY` through environment configuration and keep credentials out of Git. Redis/Celery, MinIO, Ollama, Google sign-in, and Spotify search are optional for the demo below.
+The frontend defaults to the API on port 8000. Set `VITE_API_URL` if you start the backend on another port. Set `DATABASE_URL` and `SECRET_KEY` through environment configuration and keep credentials out of Git. Redis/Celery, MinIO, Ollama, Google sign-in, and Spotify search are optional for the demo below. The Unit 1 course pilot preview is shown only to user IDs listed in `COURSE_PILOT_STUDENT_IDS` (comma-separated, empty by default). Restart the backend after changing it.
 
 ## How progress works
 

@@ -1,6 +1,7 @@
-from typing import Optional, ClassVar
+from typing import Annotated, Optional, ClassVar
 from uuid import UUID
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from functools import lru_cache
 
 import os
@@ -11,9 +12,15 @@ class Settings(BaseSettings):
 
     PROJECT_NAME: str = "Melodix AI Piano Platform"
     VERSION: str = "1.0.0"
-    COURSE_PILOT_STUDENT_IDS: frozenset[UUID] = frozenset()
+    # Comma-separated user IDs that see the course pilot; empty means nobody does.
+    COURSE_PILOT_STUDENT_IDS: Annotated[frozenset[UUID], NoDecode] = frozenset()
     ENVIRONMENT: str = "development"
     DEBUG: bool = True
+
+    @field_validator("COURSE_PILOT_STUDENT_IDS", mode="before")
+    @classmethod
+    def _split_pilot_ids(cls, value):
+        return [part.strip() for part in value.split(",") if part.strip()] if isinstance(value, str) else value
 
     # Core Security
     SECRET_KEY: str = "supersecretkey_please_change_in_production"
