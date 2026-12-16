@@ -15,6 +15,7 @@ const UNITS: Record<number, Concept> = {
   10: { kind: 'note', midi: 72, finger: 5 },
 };
 const BPM = 80;
+const BUTTON = { padding: '8px 16px', borderRadius: 8, border: '1px solid var(--border-hover)', background: 'var(--bg-elevated)', color: 'var(--text-primary)', fontWeight: 600, cursor: 'pointer' } as const;
 const BEAT_MS = 60000 / BPM;
 
 function Unit1Basics() {
@@ -54,7 +55,7 @@ function HoldTheKey({ beats, name }: { beats: number; name: string }) {
   };
   return <div>
     <p>Hold C for one {name.toLowerCase()} ({beats} beat{beats === 1 ? '' : 's'} at {BPM} beats per minute). Press and hold the button, or hold Space while it is focused.</p>
-    <button type="button" onPointerDown={down} onPointerUp={up} onPointerLeave={up}
+    <button type="button" style={BUTTON} onPointerDown={down} onPointerUp={up} onPointerLeave={up}
       onKeyDown={event => { if (event.key === ' ' && !event.repeat) { event.preventDefault(); down(); } }}
       onKeyUp={event => { if (event.key === ' ') up(); }}>Hold C</button>
     <div role="progressbar" aria-label="How long you held the key" aria-valuemin={0} aria-valuemax={100}
@@ -75,14 +76,14 @@ function Metronome({ beats }: { beats: number }) {
     window.setTimeout(() => { setBeat(0); click.dispose(); }, 4 * BEAT_MS + 200);
   };
   return <p>
-    <button type="button" onClick={() => void play()}>Play 4 metronome beats</button>{' '}
+    <button type="button" style={BUTTON} onClick={() => void play()}>Play 4 metronome beats</button>{' '}
     <span aria-live="polite">{beat ? `Beat ${beat}` : `One ${beats === 0.5 ? 'eighth note is half a beat: two fit in each click' : `note lasts ${beats} click${beats === 1 ? '' : 's'}`}.`}</span>
   </p>;
 }
 
 export function UnitIntro({ unit, onStart }: { unit: number; onStart: () => void }) {
   const concept = UNITS[unit];
-  if (!concept) return <button type="button" onClick={onStart}>Start the drills</button>;
+  if (!concept) return <button type="button" style={BUTTON} onClick={onStart}>Start the drills</button>;
   return <section aria-label={`Unit ${unit} introduction`} style={{ padding: 20, borderRadius: 12, background: 'var(--bg-card)', border: '1px solid var(--border-color)' }}>
     <h2>Before you start</h2>
     {unit === 1 && <Unit1Basics />}
@@ -90,7 +91,7 @@ export function UnitIntro({ unit, onStart }: { unit: number; onStart: () => void
       <h3>Meet {noteFromMidi(concept.midi).name.replace(/\d+$/, '')}</h3>
       <p>{noteFromMidi(concept.midi).name} is played with right-hand finger {concept.finger}. Here it is on the staff and on the keyboard. Press it to hear it.</p>
       <StaffNote midi={concept.midi} />
-      <p><button type="button" onClick={() => { unlockAudio(); playNote(noteFromMidi(concept.midi)); }}>Hear {noteFromMidi(concept.midi).name}</button></p>
+      <p><button type="button" style={BUTTON} onClick={() => { unlockAudio(); playNote(noteFromMidi(concept.midi)); }}>Hear {noteFromMidi(concept.midi).name}</button></p>
       <FocusKeyboard notes={[]} midiRange={{ start: 60, end: 72 }} activeNote={noteFromMidi(concept.midi)} onNotePlay={() => undefined} />
     </>}
     {concept.kind === 'rhythm' && <>
@@ -104,6 +105,6 @@ export function UnitIntro({ unit, onStart }: { unit: number; onStart: () => void
       <p>A rest is a beat of silence. Count it like a note, but do not press any key.</p>
       <Metronome beats={1} />
     </>}
-    <button type="button" onClick={onStart} style={{ marginTop: 16 }}>Start the drills</button>
+    <button type="button" onClick={onStart} style={{ ...BUTTON, marginTop: 16 }}>Start the drills</button>
   </section>;
 }

@@ -43,10 +43,11 @@ export function FocusKeyboard({ notes, activeNote, wrongNote, onNotePlay, onPian
   const laptopKeyForMidi = (midi: number) => Object.entries(keyMap).find(([, mapped]) => mapped.midi === midi)?.[0];
 
   const playKey = async (note: PianoNote) => {
+    // Mark the key pressed before awaiting audio: a quick tap's keyup can land during init and would leave it stuck.
+    setActiveKeys(previous => new Set(previous).add(note.midi));
     onPianoNoteRef.current?.(note);
     if (!audioEngine.isInitialized()) await audioEngine.init();
     audioEngine.playNote(note.name);
-    setActiveKeys(previous => new Set(previous).add(note.midi));
     onNotePlayRef.current(note.name);
     onNoteEvent?.(noteEvent(note.name, note.midi, 100, 'on_screen'));
   };
