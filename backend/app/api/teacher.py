@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import or_, func, select
 
 from app.core.database import get_db
-from app.api.course import _path_and_lessons
+from app.api.course import select_course_path
 from app.models.course_learning import CourseAttempt
 from app.models.course_lesson import CourseLessonAttempt, CourseLessonProgress
 from app.services.student_summary import resolve_offset, skill_mastery, student_summary, weak_notes
@@ -117,7 +117,7 @@ def _student_item(student: User, row: dict) -> StudentSummary:
 def _next_course_lesson(db: Session, student_id) -> Optional[dict]:
     """First course lesson the student has neither completed nor placed out of."""
     try:
-        _, lessons = _path_and_lessons(db)
+        lessons = select_course_path(db, student_id).lessons
     except HTTPException:
         return None
     done = {lesson_id for (lesson_id,) in db.query(CourseLessonProgress.lesson_id).filter(

@@ -185,6 +185,8 @@ def test_a_course_answer_with_note_results_is_counted_per_note_not_twice():
                 for kind in ("correct", "late")])
     db.commit()
     assert summary.accuracy(db, user.id) == {"correct": 1, "answered": 3, "percent": None}
+    skill = summary.skill_mastery(db, user.id, datetime.now(UTC))["C4"]
+    assert (skill["answer_count"], skill["accuracy"]) == (2, 0.5)
 
 
 def test_average_response_time_ignores_outliers_and_needs_ten_samples():

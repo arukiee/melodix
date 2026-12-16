@@ -6,8 +6,11 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.api.course import (complete_course_lesson, get_course, get_course_lesson, get_gamification, log_lesson_attempt,
-                            recommended_review, submit_course_attempt, CourseAttemptIn, LessonAttemptIn, LessonCompleteIn)
+                            recommended_review, select_course_path, start_placement, submit_course_attempt,
+                            CourseAttemptIn, LessonAttemptIn, LessonCompleteIn)
+from app.api.teacher import _next_course_lesson
 from app.core.database import Base
+from app.db.seed_section_one import seed_section_one
 from app.models.curriculum import CurriculumExercise, CurriculumLesson, CurriculumModule, CurriculumUnit, LearningPath
 from app.models.course_lesson import CourseLessonRun, CourseLessonAttempt, CourseLessonProgress
 from app.models.user_gamification import UserGamification
@@ -30,6 +33,32 @@ def setup_course():
     db.add_all([user, path, module, unit, first, second])
     db.commit()
     return db, user
+
+
+def test_path_selection_keeps_section_one_priority_and_published_ear_fallback():
+    db, user = setup_course()
+    seed_section_one(db)
+    for version, first in [("legacy", "s1-u1-drills"), ("ear-first", "hear-c")]:
+        selected = select_course_path(db, user.id)
+        assert selected.version == version
+        assert selected.student_id == user.id
+        course = get_course(db, user)
+        assert course["continue_target"]["href"] == f"/course/lessons/{first}"
+        assert _next_course_lesson(db, user.id)["slug"] == first
+        assert get_course_lesson(first, db, user)["id"] == str(selected.lessons[0].id)
+        assert course["placement_available"] == (version == "legacy")
+        if version == "ear-first":
+            with pytest.raises(HTTPException) as closed:
+                start_placement(db, user)
+            assert closed.value.status_code == 409
+        selected.path.is_published = False
+        db.commit()
+
+    with pytest.raises(HTTPException) as missing:
+        get_course(db, user)
+    assert missing.value.status_code == 404
+    assert _next_course_lesson(db, user.id) is None
+    db.close()
 
 
 def test_incorrect_answer_does_not_reduce_xp_and_a_run_under_600_keeps_next_locked():

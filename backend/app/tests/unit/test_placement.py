@@ -10,8 +10,8 @@ from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import Session
 
 from app.api.course import (
-    CourseAttemptIn, LessonCompleteIn, ReviewAnswerIn, answer_placement, complete_course_lesson,
-    get_course, get_course_lesson, get_gamification, start_placement, submit_course_attempt,
+    CourseAttemptIn, LessonCompleteIn, ReviewAnswerIn, answer_placement, answer_review, complete_course_lesson,
+    get_course, get_course_lesson, get_gamification, start_placement, start_review, submit_course_attempt,
 )
 from app.api.student_progress import get_stats
 from app.api.teacher import get_student_detail, get_teacher_dashboard, list_teacher_students
@@ -80,6 +80,29 @@ def test_placement_stops_at_first_miss_or_after_unit_eight(learner, miss, start_
     assert db.query(UserExerciseAttempt).count() == db.query(CourseLessonRun).count() == db.query(UserGamification).count() == 0
     for row in db.query(CourseLessonProgress):
         assert row.status == "completed" and row.completed_at is None and row.best_score is None and row.stars == row.attempts == 0
+
+
+def test_placement_review_and_lesson_answers_count_once_and_only_the_lesson_scores(learner):
+    db, user = learner
+    for _ in range(5):
+        take_check(db, user, miss=1)
+    review = start_review(db, user)
+    assert [item["target"] for item in review["rounds"]] == ["C4", "C4"]
+    for index in range(2):
+        answer = ReviewAnswerIn(token=review["token"], index=index, played_note="C4")
+        assert answer_review(answer, db, user)["correct"]
+        assert answer_review(answer, db, user)["correct"]
+    assert db.query(UserExerciseAttempt).count() == 0
+
+    lesson = get_course_lesson("s1-u1-drills", db, user)
+    for exercise, given in zip(lesson["exercises"], ("C4", "C4", "D4")):
+        submit_course_attempt(CourseAttemptIn(exercise_id=exercise["id"], answer_given=given,
+                                               input_source="on_screen"), db, user)
+    assert db.query(UserExerciseAttempt).count() == 3
+    assert complete_course_lesson(lesson["slug"], LessonCompleteIn(), db, user)["score"] == 667
+    assert student_summary(db, user.id, 0)["accuracy"] == {"answered": 10, "correct": 4, "percent": None}
+    skill = skill_mastery(db, user.id, datetime.now(timezone.utc))["C4"]
+    assert (skill["answer_count"], skill["accuracy"]) == (10, 0.4)
 
 
 def test_placement_retake_replaces_only_placement_progress_and_keeps_history(learner):

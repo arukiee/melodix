@@ -17,7 +17,7 @@ from app.models.transcription import Transcription
 from app.models.transcription_note import TranscriptionNote
 from app.services.song_patterns import song_review_rounds
 from app.services.student_summary import skill_mastery, weak_notes
-from app.api.course import _available, _path_and_lessons, _progress
+from app.api.course import _available, _progress, select_course_path
 from app.services.music_engine.practice_scorer import (
     score_segment,
     build_session_summary,
@@ -80,7 +80,7 @@ def create_adaptive_practice(db: Session = Depends(get_db), current_user: User =
         song = _visible_song(db, song_id, current_user)
         return song_review_rounds(db, current_user.id, song, datetime.now(timezone.utc))
     # Rounds must name lessons from the same path /course/lessons/{slug}/attempts saves answers to.
-    _, lessons = _path_and_lessons(db)
+    lessons = select_course_path(db, current_user.id).lessons
     first_lesson = {}
     for lesson in lessons:
         for exercise in lesson.exercises:

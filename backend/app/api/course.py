@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import List, Literal, Optional
 from uuid import UUID, uuid4, uuid5
@@ -31,14 +32,29 @@ router = APIRouter(prefix="/course", tags=["course"])
 PLACEMENT_UNIT_LIMIT = 8
 
 
-def _path_and_lessons(db: Session):
-    path = db.query(LearningPath).filter_by(slug="section-one-foundations", is_published=True).first()
-    if path is None:
-        path = db.query(LearningPath).filter_by(slug="ear-first-piano-foundations", is_published=True).first()
-    if path is None:
-        raise HTTPException(status_code=404, detail="Course not found")
-    lessons = [lesson for module in path.modules for unit in module.units for lesson in unit.lessons]
-    return path, lessons
+@dataclass(frozen=True)
+class CoursePath:
+    student_id: UUID
+    version: Literal["legacy", "ear-first"]
+    path: LearningPath
+    lessons: list[CurriculumLesson]
+
+    def placement_open(self, db: Session) -> bool:
+        # Only a real pass beyond Unit 1 closes the legacy offer.
+        unit_one = [lesson.id for lesson in self.lessons if lesson.slug.startswith("s1-u1-")]
+        return db.query(CourseLessonProgress.id).filter(
+            CourseLessonProgress.user_id == self.student_id, CourseLessonProgress.completed_at.isnot(None),
+            CourseLessonProgress.lesson_id.notin_(unit_one)).first() is None
+
+
+def select_course_path(db: Session, student_id: UUID) -> CoursePath:
+    """Select for the learner, including on teacher requests. All students currently use the legacy order."""
+    for version, slug in (("legacy", "section-one-foundations"), ("ear-first", "ear-first-piano-foundations")):
+        path = db.query(LearningPath).filter_by(slug=slug, is_published=True).first()
+        if path is not None:
+            lessons = [lesson for module in path.modules for unit in module.units for lesson in unit.lessons]
+            return CoursePath(student_id, version, path, lessons)
+    raise HTTPException(status_code=404, detail="Course not found")
 
 
 def _progress(db: Session, user_id, lesson: CurriculumLesson, initial_status="locked"):
@@ -127,14 +143,6 @@ def _new_course_learner(db, user_id, progress, skills):
     ))
 
 
-def _placement_open(db, user_id, lessons):
-    # Placement stays open through Unit 1 (everyone starts there); a real pass beyond it closes the offer.
-    unit_one = [lesson.id for lesson in lessons if lesson.slug.startswith("s1-u1-")]
-    return db.query(CourseLessonProgress.id).filter(
-        CourseLessonProgress.user_id == user_id, CourseLessonProgress.completed_at.isnot(None),
-        CourseLessonProgress.lesson_id.notin_(unit_one)).first() is None
-
-
 def _latest_placement_answer(db, user_id):
     return db.query(CourseLessonAttempt).filter_by(user_id=user_id, step="placement").order_by(
         CourseLessonAttempt.created_at.desc(), CourseLessonAttempt.id.desc()).first()
@@ -170,7 +178,8 @@ def _song_suggestions(db, lessons, progress: dict) -> list:
 @router.get("")
 def get_course(db: Session = Depends(get_db), current_user: User = Depends(get_current_active_student),
                tz_offset_minutes: Optional[int] = None):
-    path, lessons = _path_and_lessons(db)
+    course = select_course_path(db, current_user.id)
+    lessons = course.lessons
     now = datetime.now(timezone.utc)
     skills = skill_mastery(db, current_user.id, now)
     reviews = _review_items(lessons, skills)
@@ -183,11 +192,11 @@ def get_course(db: Session = Depends(get_db), current_user: User = Depends(get_c
     offset = resolve_offset(tz_offset_minutes, profile.tz_offset_minutes if profile else None)
     reviewed_today = bool(last_review and local_date(last_review[0], offset) == local_date(now, offset))
     new_learner = _new_course_learner(db, user_id, progress.values(), skills)
-    placement_answer = _latest_placement_answer(db, user_id) if path.slug == "section-one-foundations" else None
+    placement_answer = _latest_placement_answer(db, user_id) if course.version == "legacy" else None
     placement_frontier = bool(placement_answer and not _has_lesson_runs(db, user_id)
                               and not db.query(UserExerciseAttempt.id).filter_by(user_id=user_id).first())
     from app.api.curriculum import LearningPathSchema
-    result = LearningPathSchema.model_validate(path).model_dump(mode="json")
+    result = LearningPathSchema.model_validate(course.path).model_dump(mode="json")
     for module in result["modules"]:
         for unit in module["units"]:
             for lesson in unit["lessons"]:
@@ -196,8 +205,7 @@ def get_course(db: Session = Depends(get_db), current_user: User = Depends(get_c
     result["continue_target"] = _continue_target(
         lessons[0] if lessons else None, frontier, [] if placement_frontier else reviews, new_learner, reviewed_today,
     )
-    result["placement_available"] = (path.slug == "section-one-foundations" and placement_answer is None
-                                     and _placement_open(db, user_id, lessons))
+    result["placement_available"] = course.version == "legacy" and placement_answer is None and course.placement_open(db)
     result["review_list"] = reviews
     result["song_suggestions"] = _song_suggestions(db, lessons, progress)
     result["new_learner"] = new_learner
@@ -211,7 +219,7 @@ def get_course_lesson(
     current_user: User = Depends(get_current_active_student),
 ):
     from uuid import UUID, uuid4, uuid5 as UUIDType
-    path, lessons = _path_and_lessons(db)
+    lessons = select_course_path(db, current_user.id).lessons
     lesson = next((item for item in lessons if item.slug == lesson_id_or_slug), None)
     if lesson is None:
         try:
@@ -266,7 +274,7 @@ def log_lesson_attempt(
     current_user: User = Depends(get_current_active_student),
 ):
     from uuid import UUID, uuid4, uuid5 as UUIDType
-    _, lessons = _path_and_lessons(db)
+    lessons = select_course_path(db, current_user.id).lessons
     lesson = next((item for item in lessons if item.slug == lesson_id_or_slug), None)
     if lesson is None:
         try:
@@ -375,7 +383,8 @@ def complete_course_lesson(
     current_user: User = Depends(get_current_active_student),
 ):
     from uuid import UUID, uuid4, uuid5 as UUIDType
-    path, lessons = _path_and_lessons(db)
+    course = select_course_path(db, current_user.id)
+    lessons = course.lessons
     lesson = next((item for item in lessons if item.slug == lesson_id_or_slug), None)
     if lesson is None:
         try:
@@ -403,7 +412,7 @@ def complete_course_lesson(
                                            correct=result.outcome in {"correct", "early", "late"},  # note mastery = right key
                                            played_note=(result.played if result.outcome == "wrong" and result.played else result.outcome)[:8])
                        for note, result in zip(golden, payload.note_results))
-    elif path.slug == "section-one-foundations":
+    elif course.version == "legacy":
         score = _drill_run_score(db, current_user.id, lesson)  # any browser score is ignored
     else:
         # Fallback ear path (CourseLesson screen): unchanged scoring; its review and run answers share find/name.
@@ -562,7 +571,7 @@ def submit_course_attempt(
     concept = (exercise.content or {}).get("concept") or {}
     exercise_type = exercise.exercise_type.lower()
     if exercise_type in {"locate_note", "note_match", "create_note", "ear_identify", "rhythm_tap", "pitch_order"}:
-        _, lessons = _path_and_lessons(db)
+        lessons = select_course_path(db, current_user.id).lessons
         lesson = exercise.lesson
         progress = _progress(db, current_user.id, lesson, "available" if lessons and lessons[0].id == lesson.id else "locked")
         if progress.status == "locked" and not _available(db, current_user.id, lessons, lesson):
@@ -643,7 +652,7 @@ def submit_course_attempt(
 
 @router.get("/recommended-review")
 def recommended_review(db: Session = Depends(get_db), current_user: User = Depends(get_current_active_student)):
-    _, lessons = _path_and_lessons(db)
+    lessons = select_course_path(db, current_user.id).lessons
     return _review_items(lessons, skill_mastery(db, current_user.id, datetime.now(timezone.utc)))
 
 
@@ -673,7 +682,7 @@ def _review_items(lessons, skills):
 
 @router.post("/review")
 def start_review(db: Session = Depends(get_db), current_user: User = Depends(get_current_active_student)):
-    _, lessons = _path_and_lessons(db)
+    lessons = select_course_path(db, current_user.id).lessons
     now = datetime.now(timezone.utc)
     reviews = _review_items(lessons, skill_mastery(db, current_user.id, now))
     by_slug = {lesson.slug: lesson for lesson in lessons}
@@ -718,6 +727,7 @@ def answer_review(payload: ReviewAnswerIn, db: Session = Depends(get_db), curren
         return {"correct": existing.correct}
     if payload.index and not db.get(CourseLessonAttempt, uuid5(namespace, str(payload.index - 1))):
         raise HTTPException(status_code=409, detail="Finish the previous review round first.")
+    # The signed plan pins the selected lesson even if publication changes during a review.
     round_data = plan["rounds"][payload.index]
     target = round_data["target"]
     played = payload.played_note.strip().upper()
@@ -741,9 +751,10 @@ def answer_review(payload: ReviewAnswerIn, db: Session = Depends(get_db), curren
 
 @router.post("/placement")
 def start_placement(db: Session = Depends(get_db), current_user: User = Depends(get_current_active_student)):
-    path, lessons = _path_and_lessons(db)
     user_id = current_user.id
-    if path.slug != "section-one-foundations" or not _placement_open(db, user_id, lessons):
+    course = select_course_path(db, user_id)
+    lessons = course.lessons
+    if course.version != "legacy" or not course.placement_open(db):
         raise HTTPException(status_code=409, detail="Placement is closed once you have passed a lesson after Unit 1.")
     previous = _latest_placement_answer(db, user_id)
     by_slug = {lesson.slug: lesson for lesson in lessons}
@@ -785,7 +796,8 @@ def answer_placement(payload: ReviewAnswerIn, db: Session = Depends(get_db), cur
         db.connection().exec_driver_sql("BEGIN IMMEDIATE")
     else:
         db.query(User.id).filter(User.id == user_id).with_for_update().one()
-    if not _placement_open(db, user_id, _path_and_lessons(db)[1]):
+    course = select_course_path(db, user_id)
+    if not course.placement_open(db):
         raise HTTPException(status_code=409, detail="Placement is closed once you have passed a lesson after Unit 1.")
     namespace = UUID(plan["jti"])
     question = plan["rounds"][payload.index]
@@ -808,14 +820,13 @@ def answer_placement(payload: ReviewAnswerIn, db: Session = Depends(get_db), cur
                                    step="placement", target_note=target, played_note=played[:8],
                                    correct=correct, created_at=now))
         if not correct or last_question:
-            _, lessons = _path_and_lessons(db)
             placed_count = question["unit"] if correct else question["unit"] - 1
             placed_slugs = {f"s1-u{unit}-{kind}" for unit in range(1, placed_count + 1) for kind in ("drills", "song")}
             for row in db.query(CourseLessonProgress).filter_by(user_id=user_id).filter(CourseLessonProgress.placed_at.isnot(None)):
                 row.placed_at = None
                 if row.completed_at is None and row.status == "completed":
                     row.status = "locked"
-            for lesson in lessons:
+            for lesson in course.lessons:
                 if lesson.slug in placed_slugs:
                     row = _progress(db, user_id, lesson)
                     row.status = "completed"
