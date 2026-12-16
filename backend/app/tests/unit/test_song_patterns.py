@@ -119,11 +119,15 @@ def test_song_review_loops_the_weak_bar_drills_its_confusions_and_ends_on_strong
     db, user, song, notes = build_song()
     play(db, user, song, notes, 4, last_bar_wrong)
     rounds = create_adaptive_practice(db, user, song_id=song.id)["rounds"]
-    assert rounds[0] == {"type": "loop_bar", "bar": 4, "note_ids": [notes[11].id] + [n.id for n in notes[12:]],
-                         "loops": 3, "tempo_percent": [60, 80]}
+    loop = rounds[0]
+    assert (loop["type"], loop["bar"], loop["tempo_percent"]) == ("loop_bar", 4, [60, 80])
+    assert loop["note_ids"] == [notes[11].id] + [n.id for n in notes[12:]]
+    assert [(e["note_id"], e["relative_time"]) for e in loop["events"]][:2] == [(notes[11].id, 0.0), (notes[12].id, 0.5)]
     # Skips down only happen in bar 4, so they are a weak interval class too.
     assert [r["type"] for r in rounds] == ["loop_bar", "leap_drill"] + ["confusion_pair"] * 4 + ["confidence_bar"] * 3
     assert rounds[1]["interval"] == "skip down"
+    assert [e["note"] for e in rounds[1]["events"][:2]] == ["B4", "G4"]  # the song's own skip down, 71 -> 67
+    assert [e["note"] for e in rounds[2]["events"][:2]] == ["B4", "C#5"]  # expected, then the note played instead
     assert 4 not in [r["bar"] for r in rounds if r["type"] == "confidence_bar"]
 
 

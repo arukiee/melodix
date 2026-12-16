@@ -1,7 +1,7 @@
 /** Perform the selected lesson with timed playback and live feedback. */
 import React, { useEffect, useRef, useState } from 'react';
 import { Mic, Square, Play, Pause, RotateCcw, CheckCircle2 } from 'lucide-react';
-import type { PracticeMission, ExpectedEvent } from '../../api/practice';
+import type { PracticeMission, ExpectedEvent, SongReview, SongReviewRound } from '../../api/practice';
 import { practiceApi } from '../../api/practice';
 import { apiClient } from '../../api/client';
 import { scoreNotes, type NoteResult } from '../../services/noteScoring';
@@ -20,6 +20,18 @@ interface PerformModeWorkspaceProps {
   onRequestAnalysis?: (blob: Blob) => void;
   scoreTarget: { songId: string } | { jobId: string };
   requiresAudio: boolean;
+}
+
+function roundLabel(round: SongReviewRound): string {
+  const tempo = round.tempo_percent?.[0] ?? 100;
+  switch (round.type) {
+    case 'loop_bar': return `Loop bar ${round.bar} at ${tempo}% speed`;
+    case 'slow_tempo': return `Bar ${round.bar} slowly: you tend to be ${round.reason}`;
+    case 'one_hand': return `Bar ${round.bar}, ${round.hand?.toLowerCase()} hand only`;
+    case 'leap_drill': return `Practise the ${round.interval} jumps from this song`;
+    case 'confusion_pair': return `Tell ${round.expected} from ${round.played}`;
+    default: return `Bar ${round.bar}: one you already play well`;
+  }
 }
 
 function notesMatch(a: string, b: string): boolean {
@@ -57,6 +69,9 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
   const [audioCaptureError, setAudioCaptureError] = useState<string | null>(null);
   const [isTargetedDrill, setIsTargetedDrill] = useState(false);
   const [startTargetedDrill, setStartTargetedDrill] = useState(false);
+  const [drillTempo, setDrillTempo] = useState(1);
+  const [songReview, setSongReview] = useState<SongReview | null>(null);
+  const reviewSongId = 'songId' in scoreTarget ? scoreTarget.songId : null;
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -122,7 +137,7 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
           song_id: scoreTarget.songId,
           phase: 1,
           accuracy: result.accuracy * 100,
-          bpm: Math.round(mission.bpm || 100),
+          bpm: Math.round((mission.bpm || 100) * drillTempo),
           target_bpm: Math.round(mission.bpm || 100),
           duration_seconds: Math.round(controller.duration),
         });
@@ -253,8 +268,24 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
   const upcomingNotes = events.filter(event => event.relative_time > controller.currentTime).slice(0, 3);
   const missedEvents = events.filter((_, index) => mistakeResults[index]?.result !== 'correct');
 
+  // Refresh the song review whenever a run ends, so it reflects the notes just saved.
+  useEffect(() => {
+    if (!reviewSongId || analysisSaving) return;
+    practiceApi.getSongReview(reviewSongId).then(setSongReview).catch(() => setSongReview(null));
+  }, [reviewSongId, isComplete, analysisSaving]);
+
+  const startReviewRound = (round: SongReviewRound) => {
+    const scale = (round.tempo_percent?.[0] ?? 100) / 100;
+    controller.stopPlayback();
+    setDrillTempo(scale);
+    setDrillEvents(round.events.map(event => ({ ...event, relative_time: event.relative_time / scale, duration: event.duration / scale })));
+    setIsTargetedDrill(true);
+    setStartTargetedDrill(true);
+  };
+
   const startMistakePractice = () => {
     controller.stopPlayback();
+    setDrillTempo(1);
     setDrillEvents(missedEvents);
     setIsTargetedDrill(true);
     setStartTargetedDrill(true);
@@ -467,6 +498,28 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
           </>
         )}
       </section>
+
+      {songReview && !controller.isPlaying && (
+        <section aria-label="Song review" style={{ width: 'min(980px, 100%)', padding: '16px 20px', borderRadius: '12px', border: '1px solid var(--border-color)', background: 'var(--bg-card)' }}>
+          <h2 style={{ margin: '0 0 8px', fontSize: '1.05rem' }}>Song review</h2>
+          {songReview.rounds.length === 0 ? (
+            <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
+              {songReview.patterns.enough_data
+                ? 'Nothing to review right now.'
+                : `Not enough data yet: ${songReview.patterns.sessions} of ${songReview.patterns.minimum.sessions} sessions and ${songReview.patterns.note_results} of ${songReview.patterns.minimum.note_results} notes played.`}
+            </p>
+          ) : (
+            <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              {songReview.rounds.map((round, index) => (
+                <li key={index} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
+                  <span>{roundLabel(round)}</span>
+                  <button type="button" disabled={!round.events.length} onClick={() => startReviewRound(round)} style={{ padding: '6px 14px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-primary)', color: 'var(--text-primary)', cursor: 'pointer' }}>Play</button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
 
       <FocusKeyboard
         notes={events.map(event => event.note)}

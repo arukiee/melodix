@@ -241,6 +241,24 @@ export interface ScoreResponse {
   } | null;
 }
 
+export interface SongReviewRound {
+  type: 'loop_bar' | 'slow_tempo' | 'one_hand' | 'leap_drill' | 'confusion_pair' | 'confidence_bar';
+  bar?: number;
+  hand?: string;
+  reason?: string;
+  interval?: string;
+  expected?: string;
+  played?: string;
+  tempo_percent?: number[];
+  events: ExpectedEvent[];
+}
+
+export interface SongReview {
+  title: string;
+  rounds: SongReviewRound[];
+  patterns: { sessions: number; note_results: number; enough_data: boolean; minimum: { sessions: number; note_results: number } };
+}
+
 export const practiceApi = {
   saveNoteResults: async (sessionId: string, results: Array<{
     expected_pitch: number;
@@ -253,6 +271,12 @@ export const practiceApi = {
       `/api/v1/practice/sessions/${sessionId}/note-results`,
       results,
     );
+    return response.data;
+  },
+
+  /** Practice rounds built from this learner's mistakes on one song (rules, not a model). */
+  getSongReview: async (songId: string): Promise<SongReview> => {
+    const response = await apiClient.post<SongReview>(`/api/v1/practice/adaptive?song_id=${encodeURIComponent(songId)}`);
     return response.data;
   },
 

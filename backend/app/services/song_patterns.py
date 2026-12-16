@@ -68,7 +68,8 @@ def song_mistake_patterns(db: Session, user_id, song_id, now: datetime) -> dict:
     pairs = Counter((row.expected_pitch, row.played_pitch) for row, _ in rows
                     if row.result_type == "wrong_pitch" and row.played_pitch is not None)
     report["confusions"] = [
-        {"expected": pitch_name(expected), "played": pitch_name(played), "count": count,
+        {"expected": pitch_name(expected), "played": pitch_name(played), "expected_midi": expected,
+         "played_midi": played, "count": count,
          "share_of_mistakes": count / mistakes[expected]}
         for (expected, played), count in pairs.most_common()
         if count >= SONG_CONFUSION_MIN and count / mistakes[expected] >= SONG_CONFUSION_SHARE
@@ -149,43 +150,63 @@ CONFIDENCE_ROUNDS = 3  # ... then 3 on bars the learner already plays well
 
 def song_review_rounds(db: Session, user_id, song, now: datetime) -> dict:
     """Practice rounds for one song from its mistake patterns. Each round names song note ids."""
+    from app.services.music_engine.curriculum import _to_event
     from app.services.music_engine.practice_session_service import _get_song_notes
 
     report = song_mistake_patterns(db, user_id, song.id, now)
     if not report["enough_data"]:
         return {"title": "Not enough data yet", "rounds": [], "patterns": report}
     notes = [note for note in _get_song_notes(db, song) if getattr(note, "id", None) is not None]
+    by_bar_order = sorted(notes, key=lambda note: (note.start_time, note.sequence_index))
     by_bar = defaultdict(list)
-    for note in sorted(notes, key=lambda note: (note.start_time, note.sequence_index)):
+    for note in by_bar_order:
         by_bar[note.measure_number].append(note)
 
     def bar_notes(bar, hand=None):
         lead_in = [n for n in by_bar.get(bar - 1, []) if hand in (None, n.hand)][-1:]
-        return [n.id for n in lead_in + [n for n in by_bar.get(bar, []) if hand in (None, n.hand)]]
+        return lead_in + [n for n in by_bar.get(bar, []) if hand in (None, n.hand)]
+
+    def played(chosen, **round_):
+        """A round names its song notes and carries them as playable events starting at 0 s."""
+        base = chosen[0].start_time if chosen else 0.0
+        return {**round_, "note_ids": [n.id for n in chosen], "events": [_to_event(n, base) for n in chosen]}
+
+    def spaced(pitch_pairs, repeat):
+        """Events for a drill of note pairs, one note a second, each pair `repeat` times."""
+        from app.services.music_engine.transcription_service import midi_to_note_name
+        sequence = [pitch for pair in pitch_pairs for _ in range(repeat) for pitch in pair]
+        return [{"note": midi_to_note_name(pitch), "relative_time": float(i), "duration": 0.8, "hand": "right",
+                 "note_id": None} for i, pitch in enumerate(sequence)]
 
     weak_bars = [item["key"] for item in report["bars"] if item["review_due"]]
     rounds = []
     for bar in weak_bars:
-        rounds.append({"type": "loop_bar", "bar": bar, "note_ids": bar_notes(bar), "loops": 3, "tempo_percent": [60, 80]})
+        rounds.append(played(bar_notes(bar), type="loop_bar", bar=bar, loops=3, tempo_percent=[60, 80]))
     timing = report["timing"]
     if timing["label"] in ("rushing", "dragging"):
         bars = [item["bar"] for item in timing["bars"]] or weak_bars[:2]
         for bar in bars:
-            rounds.append({"type": "slow_tempo", "bar": bar, "reason": timing["label"], "note_ids": bar_notes(bar),
-                           "tempo_percent": [60]})
+            rounds.append(played(bar_notes(bar), type="slow_tempo", bar=bar, reason=timing["label"], tempo_percent=[60]))
     for hand in (item for item in report["hands"] if item.get("weak")):
         for bar in weak_bars[:2]:
-            rounds.append({"type": "one_hand", "hand": hand["key"], "bar": bar,
-                           "note_ids": bar_notes(bar, hand["key"]), "tempo_percent": [60]})
+            rounds.append(played(bar_notes(bar, hand["key"]), type="one_hand", hand=hand["key"], bar=bar, tempo_percent=[60]))
+    song_pairs = defaultdict(list)  # the song's own note pairs, by interval class, same hand
+    for hand in {n.hand for n in notes}:
+        line = [n for n in by_bar_order if n.hand == hand]
+        for earlier, later in zip(line, line[1:]):
+            song_pairs[interval_class(later.midi_number - earlier.midi_number)].append((earlier.midi_number, later.midi_number))
     for interval in (item for item in report["intervals"] if item.get("weak")):
-        rounds.append({"type": "leap_drill", "interval": interval["key"], "repeat": 5})
+        pitch_pairs = list(dict.fromkeys(song_pairs[interval["key"]]))[:5]
+        rounds.append({"type": "leap_drill", "interval": interval["key"], "repeat": 3,
+                       "note_ids": [], "events": spaced(pitch_pairs, 3)})
     for confusion in report["confusions"]:
+        pair = (confusion["expected_midi"], confusion["played_midi"])
         rounds.append({"type": "confusion_pair", "expected": confusion["expected"], "played": confusion["played"],
-                       "repeat": 5})
+                       "repeat": 5, "note_ids": [], "events": spaced([pair], 5)})
     if not rounds:
         return {"title": "Nothing to review right now", "rounds": [], "patterns": report}
     strong = [item["key"] for item in report["bars"] if not item["review_due"]]
-    confidence = [{"type": "confidence_bar", "bar": bar, "note_ids": bar_notes(bar), "tempo_percent": [100]}
+    confidence = [played(bar_notes(bar), type="confidence_bar", bar=bar, tempo_percent=[100])
                   for bar in sorted(strong, key=lambda bar: -next(i["strength"] for i in report["bars"] if i["key"] == bar))]
     return {"title": f"Practise {song.title}", "rounds": rounds[:REVIEW_ROUNDS] + confidence[:CONFIDENCE_ROUNDS],
             "patterns": report}
