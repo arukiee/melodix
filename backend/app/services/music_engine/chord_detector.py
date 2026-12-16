@@ -135,3 +135,50 @@ class ChordDetector:
             "chords_detected": len(chord_groups),
             "chord_list": chord_groups
         }
+
+
+def chords_from_audio(y, sample_rate: int, beat_times, beats_per_chord: int = 2) -> list[tuple[float, float, int, bool]]:
+    """Name one plain major/minor chord per *beats_per_chord* beats of backing audio (vocals removed).
+
+    Returns (start, end, root pitch class, is_minor), with repeats of the same chord joined.
+    """
+    import librosa
+    import numpy as np
+
+    beats = np.asarray(beat_times, dtype=float)
+    if len(beats) < 2:
+        return []
+    step = float(np.median(np.diff(beats)))
+    edges = list(beats[::beats_per_chord]) + [float(beats[-1]) + step]
+    chroma = librosa.feature.chroma_cqt(y=y, sr=sample_rate, hop_length=512)
+    loudness = librosa.feature.rms(y=y, hop_length=512)[0][: chroma.shape[1]]
+    times = librosa.frames_to_time(np.arange(chroma.shape[1]), sr=sample_rate, hop_length=512)
+    templates = []
+    for root in range(12):
+        for minor in (False, True):
+            template = np.zeros(12)
+            template[[root, (root + (3 if minor else 4)) % 12, (root + 7) % 12]] = 1
+            templates.append((template / np.linalg.norm(template), root, minor))
+    quiet = 0.1 * float(np.median(loudness)) if loudness.size else 0.0
+    chords: list[tuple[float, float, int, bool]] = []
+    for start, end in zip(edges, edges[1:]):
+        inside = (times >= start) & (times < end)
+        if not inside.any() or loudness[inside].mean() < quiet:
+            continue  # silence or a break: no chord to play
+        profile = chroma[:, inside].mean(axis=1)
+        _, root, minor = max(((float(t @ profile), r, m) for t, r, m in templates), key=lambda item: item[0])
+        if chords and chords[-1][2:] == (root, minor) and abs(chords[-1][1] - start) < 1e-6:
+            chords[-1] = (chords[-1][0], float(end), root, minor)
+        else:
+            chords.append((float(start), float(end), root, minor))
+    return chords
+
+
+def left_hand_chords(chords: list[tuple[float, float, int, bool]]) -> list[tuple[float, float, int, int, float]]:
+    """Root-position triads for the left hand, root between F2 and E3 so every note stays below C4."""
+    notes = []
+    for start, end, root, minor in chords:
+        bottom = 41 + (root - 5) % 12
+        for pitch in (bottom, bottom + (3 if minor else 4), bottom + 7):
+            notes.append((start, end, pitch, 70, 1.0))
+    return notes

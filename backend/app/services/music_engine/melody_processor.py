@@ -192,6 +192,28 @@ def clean_melody_events(
     return fit_piano_range(quantized if is_midi else snap_to_key(quantized))
 
 
+def split_at_loudness_dips(
+    events: list[tuple[float, float, int, int, float]],
+    loudness,
+    times,
+    depth: float = 0.35,
+    min_part: float = 0.06,
+) -> list[tuple[float, float, int, int, float]]:
+    """Cut a note where the voice nearly stops and starts again (a repeated syllable on one pitch)."""
+    loudness, times = np.asarray(loudness, dtype=float), np.asarray(times, dtype=float)
+    split = []
+    for start, end, pitch, velocity, confidence in events:
+        inside = np.flatnonzero((times > start + min_part) & (times < end - min_part))
+        peak = loudness[(times >= start) & (times <= end)].max(initial=0.0)
+        cuts = []
+        for i in inside:
+            window = loudness[max(0, i - 3):i + 4]
+            if loudness[i] < depth * peak and loudness[i] == window.min() and (not cuts or times[i] - cuts[-1] > 0.1):
+                cuts.append(float(times[i]))
+        split.extend((a, b, pitch, velocity, confidence) for a, b in zip([start, *cuts], [*cuts, end]))
+    return split
+
+
 def quantize_to_beats(
     events: list[tuple[float, float, int, int, float]],
     beat_times,

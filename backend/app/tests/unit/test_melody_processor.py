@@ -2,6 +2,7 @@ import numpy as np
 
 from app.services.music_engine.melody_processor import (
     clean_melody_events, fit_piano_range, melody_payload, quantize_to_beats, snap_to_key,
+    split_at_loudness_dips,
 )
 
 
@@ -122,3 +123,11 @@ def test_snap_to_key_fixes_short_slips_and_keeps_long_chromatic_notes():
     events = snap_to_key(c_major + [(6.0, 6.1, 66, 90, 0.8), (6.1, 7.0, 68, 90, 0.8)])
 
     assert [event[2] for event in events[-2:]] == [65, 68]
+
+
+def test_split_at_loudness_dips_separates_a_repeated_syllable_but_not_vibrato():
+    times = np.arange(0, 1.0, 0.01)
+    loudness = np.where(np.abs(times - 0.5) < 0.03, 0.05, 1.0) + 0.1 * np.sin(2 * np.pi * 5.5 * times)
+    events = split_at_loudness_dips([(0.0, 1.0, 67, 90, 0.8)], loudness, times)
+
+    assert [(event[0], round(event[1], 2), event[2]) for event in events] == [(0.0, 0.5, 67), (0.5, 1.0, 67)]

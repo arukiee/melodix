@@ -135,6 +135,27 @@ class LearningPlanGenerator:
         # Level 1 — Learn the Notes (wait-mode, right hand only, no lyrics)
         # ------------------------------------------------------------------
         level1_missions = []
+        # Stage 1, meet the song: the first 2 bars of the chorus (or of the song), song waits for each key.
+        hook_section = next(
+            (sec for sec in sections if str(sec.get("display_label", "")).startswith("Chorus")),
+            sections[0] if sections else None,
+        )
+        hook_rh = [n for n in (hook_section or {}).get("notes", []) if getattr(n, "hand", "RIGHT") != "LEFT"]
+        if hook_rh:
+            hook_start = getattr(hook_rh[0], "start_time", 0.0)
+            hook_notes = [n for n in hook_rh if getattr(n, "start_time", 0.0) < hook_start + 8 * 60.0 / bpm]
+            level1_missions.append(_make_mission(
+                title="Meet the Song — the Hook",
+                mission_type="right_hand",
+                level_number=1,
+                progression_mode="wait",
+                hand_mode="right",
+                bpm=slow_bpm,
+                learning_goal="Right hand only. Find the hand position and play the catchiest two bars first.",
+                xp_reward=25,
+                status="available",
+                expected_events=[_to_event(n, hook_start) for n in hook_notes],
+            ))
         for s_idx, section in enumerate(sections):
             section_notes = section.get("notes", [])
             rh_notes = [n for n in section_notes if getattr(n, "hand", "RIGHT") != "LEFT"]
@@ -154,7 +175,7 @@ class LearningPlanGenerator:
                     "No lyrics shown — focus purely on learning the note sequence."
                 ),
                 xp_reward=50,
-                status="available" if s_idx == 0 else "locked",
+                status="available" if s_idx == 0 and not level1_missions else "locked",
                 expected_events=events,
             ))
 
@@ -183,6 +204,21 @@ class LearningPlanGenerator:
                 xp_reward=75,
                 expected_events=events,
             ))
+        # Tempo ladder: sections at 60% above, then the whole melody at 80% and full speed.
+        if all_right_notes:
+            melody_start = getattr(all_right_notes[0], "start_time", 0.0)
+            for speed_label, speed_bpm in (("80% speed", medium_bpm), ("full speed", bpm)):
+                level2_missions.append(_make_mission(
+                    title=f"Whole Melody — {speed_label}",
+                    mission_type="right_hand",
+                    level_number=2,
+                    progression_mode="timed",
+                    hand_mode="right",
+                    bpm=speed_bpm,
+                    learning_goal="Right hand melody from start to finish, in time with the beat.",
+                    xp_reward=100,
+                    expected_events=[_to_event(n, melody_start) for n in all_right_notes],
+                ))
 
         # ------------------------------------------------------------------
         # Level 3 — Learn the Chords (wait-mode / timed, left hand only, chord mappings)
@@ -197,7 +233,7 @@ class LearningPlanGenerator:
             if not lh_events:
                 continue
             level3_missions.append(_make_mission(
-                title=f"Left Hand Chords — {section['display_label']}",
+                title=f"Left Hand Roots — {section['display_label']}",
                 mission_type="left_hand",
                 level_number=3,
                 progression_mode="timed",
@@ -211,6 +247,23 @@ class LearningPlanGenerator:
                 xp_reward=100,
                 expected_events=lh_events,
             ))
+        # Then the full 3-note chords, only where the song's real chords were detected.
+        for section in sections:
+            chord_notes = [n for n in section.get("notes", []) if getattr(n, "hand", "RIGHT") == "LEFT"]
+            if not chord_notes:
+                continue
+            level3_missions.append(_make_mission(
+                title=f"Left Hand Chords — {section['display_label']}",
+                mission_type="left_hand",
+                level_number=3,
+                progression_mode="wait",
+                hand_mode="left",
+                bpm=slow_bpm,
+                simplified=True,
+                learning_goal="Left hand only. Play each chord as three notes together (fingers 5, 3 and 1).",
+                xp_reward=125,
+                expected_events=[_to_event(n, section.get("start_time", 0.0)) for n in chord_notes],
+            ))
 
         # ------------------------------------------------------------------
         # Level 4 — Melody + Chords + Lyrics (both hands combined, lyrics sync)
@@ -221,7 +274,8 @@ class LearningPlanGenerator:
             rh_notes = [n for n in section_notes if getattr(n, "hand", "RIGHT") != "LEFT"]
             if not rh_notes:
                 continue
-            start = getattr(rh_notes[0], "start_time", 0.0)
+            # Both hands share one time base so they line up.
+            start = section.get("start_time", getattr(rh_notes[0], "start_time", 0.0))
             rh_events = [_to_event(n, start) for n in rh_notes]
             lh_events = LearningPlanGenerator._simplified_bass(
                 section_notes=section_notes,
@@ -229,7 +283,7 @@ class LearningPlanGenerator:
             )
             combined = sorted(rh_events + lh_events, key=lambda e: e.get("relative_time", 0.0))
             level4_missions.append(_make_mission(
-                title=f"Melody + Chords combined — {section['display_label']}",
+                title=f"Melody + Roots — {section['display_label']}",
                 mission_type="both_hands",
                 level_number=4,
                 progression_mode="timed",
@@ -243,11 +297,36 @@ class LearningPlanGenerator:
                 xp_reward=150,
                 expected_events=combined,
             ))
+        for section in sections:
+            section_notes = section.get("notes", [])
+            if not any(getattr(n, "hand", "RIGHT") == "LEFT" for n in section_notes):
+                continue
+            start = section.get("start_time", 0.0)
+            level4_missions.append(_make_mission(
+                title=f"Melody + Chords — {section['display_label']}",
+                mission_type="both_hands",
+                level_number=4,
+                progression_mode="timed",
+                hand_mode="both",
+                bpm=medium_bpm,
+                simplified=True,
+                learning_goal="Both hands. Right hand melody over full left-hand chords.",
+                xp_reward=200,
+                expected_events=sorted(
+                    (_to_event(n, start) for n in section_notes), key=lambda e: e.get("relative_time", 0.0)
+                ),
+            ))
 
         # ------------------------------------------------------------------
         # Level 5 — Full Song Performance (original tempo, both hands, original arrangement)
         # ------------------------------------------------------------------
         all_events_full = [_to_event(n) for n in all_notes]
+        if all_left_notes:
+            # Final stage: melody over a moving left hand (broken chords) instead of held blocks.
+            all_events_full = sorted(
+                [_to_event(n) for n in all_right_notes] + _broken_chords(all_left_notes, 60.0 / bpm),
+                key=lambda e: e.get("relative_time", 0.0),
+            )
         level5_mission = _make_mission(
             title="Full Song — Original Arrangement",
             mission_type="performance",
@@ -375,6 +454,22 @@ class LearningPlanGenerator:
         if not source:
             return []
 
+        if left_notes:
+            # Real left-hand chords: one root (the lowest chord note) per chord, held as long as the chord.
+            by_chord: Dict[float, List[Any]] = {}
+            for n in left_notes:
+                by_chord.setdefault(round(getattr(n, "start_time", 0.0), 3), []).append(n)
+            return [
+                {
+                    "id": str(uuid.uuid4()),
+                    "note": min(group, key=lambda n: getattr(n, "midi_number", 60) or 60).note_name,
+                    "relative_time": max(0.0, chord_start - section_start),
+                    "duration": getattr(group[0], "duration", 2.0),
+                    "hand": "left",
+                }
+                for chord_start, group in sorted(by_chord.items())
+            ]
+
         by_measure: Dict[int, List[Any]] = {}
         for n in source:
             m_num = getattr(n, "measure_number", 0) or 0
@@ -401,6 +496,29 @@ class LearningPlanGenerator:
             })
 
         return result
+
+
+def _broken_chords(left_notes: List[Any], beat: float) -> List[Dict[str, Any]]:
+    """Turn held left-hand chords into a one-note-per-beat pattern: root, fifth, third, fifth."""
+    from app.services.music_engine.transcription_service import midi_to_note_name
+
+    by_chord: Dict[float, List[Any]] = {}
+    for n in left_notes:
+        by_chord.setdefault(round(getattr(n, "start_time", 0.0), 3), []).append(n)
+    events = []
+    for chord_start, group in sorted(by_chord.items()):
+        pitches = sorted(getattr(n, "midi_number", 48) for n in group)
+        pattern = [pitches[0], pitches[-1], pitches[len(pitches) // 2], pitches[-1]]
+        beats = max(1, round(getattr(group[0], "duration", beat) / beat))
+        for i in range(beats):
+            events.append({
+                "id": str(uuid.uuid4()),
+                "note": midi_to_note_name(pattern[i % 4]),
+                "relative_time": chord_start + i * beat,
+                "duration": beat,
+                "hand": "left",
+            })
+    return events
 
 
 def _drop_octave(note_name: str) -> str:

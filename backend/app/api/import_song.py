@@ -290,7 +290,7 @@ MAX_AUDIO_BYTES = 25 * 1024 * 1024  # about 3 minutes of MP3; transcription runs
 
 
 def _transcribe_melody(audio_path: str, filename: str) -> tuple[list, float]:
-    """Audio -> vocal pitch (Demucs + torchcrepe on a beat grid when installed, else Basic Pitch) -> one playable melody line.
+    """Audio -> vocal pitch (Demucs + torchcrepe on a beat grid, plus left-hand chords, when installed; else Basic Pitch) -> playable notes.
 
     Returns cleaned (start, end, pitch, velocity, confidence) events and the detected BPM.
     """
@@ -308,18 +308,30 @@ def _transcribe_melody(audio_path: str, filename: str) -> tuple[list, float]:
             from app.services.music_engine.melody_extractor import (
                 pitch_curve_to_notes, select_melody_stem, separate_stems, track_melody,
             )
-            from app.services.music_engine.melody_processor import fit_piano_range, quantize_to_beats, snap_to_key
+            from app.services.music_engine.melody_processor import (
+                fit_piano_range, quantize_to_beats, snap_to_key, split_at_loudness_dips,
+            )
 
-            stem_path, _, _ = select_melody_stem(separate_stems(audio_path))
+            stems = separate_stems(audio_path)
+            stem_path, _, _ = select_melody_stem(stems)
             # A gap over 30 ms is a new syllable, so it stays a new note; pitch steps are never merged.
             notes = [
                 (n["onset"], n["onset"] + n["duration"], n["midi"], n["velocity"], n["velocity"] / 127)
                 for n in pitch_curve_to_notes(track_melody(stem_path), max_gap=0.03, max_semitone_diff=0)
             ]
+            # The same pitch sung twice shows as one long note; cut it where the voice dips between syllables.
+            vocal, vocal_rate = librosa.load(str(stem_path), sr=22050, mono=True)
+            loudness = librosa.feature.rms(y=vocal, frame_length=512, hop_length=256)[0]  # short window so syllable gaps show
+            notes = split_at_loudness_dips(notes, loudness, librosa.frames_to_time(np.arange(len(loudness)), sr=vocal_rate, hop_length=256))
             # Beats come from the full mix: drums and bass carry the pulse, the voice does not.
             y, sample_rate = librosa.load(audio_path, sr=22050, mono=True)
             tempo, beats = librosa.beat.beat_track(y=y, sr=sample_rate, units="time")
             melody = fit_piano_range(snap_to_key(quantize_to_beats(notes, beats)))
+            # Left hand: the song's chords, heard from the backing instruments without the voice.
+            from app.services.music_engine.chord_detector import chords_from_audio, left_hand_chords
+
+            backing = sum(librosa.load(str(stems[name]), sr=22050, mono=True)[0] for name in ("bass", "other"))
+            melody = sorted(melody + left_hand_chords(chords_from_audio(backing, 22050, beats)))
             bpm = round(60.0 / float(np.median(np.diff(beats)))) if len(beats) > 1 else round(float(np.asarray(tempo).reshape(-1)[0]))
             return melody, bpm
         else:
@@ -386,7 +398,7 @@ def save_transcribed_melody(
             note_name=midi_to_note_name(int(pitch)), start_time=round(float(start), 6),
             end_time=round(float(end), 6), duration=round(float(end) - float(start), 6),
             velocity=min(127, max(0, int(velocity))), confidence=round(float(confidence), 4),
-            hand="RIGHT",
+            hand="LEFT" if int(pitch) < 60 else "RIGHT",  # melody is kept at C4 and up, chords below
             measure_number=None if beats is None else int(beats // 4) + 1,
             beat_position=None if beats is None else round(beats % 4 + 1, 3),
         ))

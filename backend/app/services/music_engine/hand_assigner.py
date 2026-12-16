@@ -2,8 +2,8 @@
 Hand Assigner — assigns LEFT/RIGHT hand to transcribed notes.
 
 V1: Threshold-based assignment.
-  MIDI <= 60 (C4) → LEFT HAND
-  MIDI > 60        → RIGHT HAND
+  MIDI <= 59 (B3) → LEFT HAND
+  MIDI >= 60 (C4) → RIGHT HAND
 
 V2 (future): Context-aware using pitch, time, density, chord structure,
 and hand crossing detection.
@@ -20,8 +20,8 @@ from app.core.enums import HandAssignment
 
 logger = logging.getLogger(__name__)
 
-# C4 = MIDI 60, the traditional split point for piano
-DEFAULT_SPLIT_POINT = 60
+# Up to B3 goes left; C4 (MIDI 60) and up go right, where melodies are placed.
+DEFAULT_SPLIT_POINT = 59
 
 
 class HandAssigner:
