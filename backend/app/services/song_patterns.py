@@ -151,12 +151,14 @@ CONFIDENCE_ROUNDS = 3  # ... then 3 on bars the learner already plays well
 def song_review_rounds(db: Session, user_id, song, now: datetime) -> dict:
     """Practice rounds for one song from its mistake patterns. Each round names song note ids."""
     from app.services.music_engine.curriculum import _to_event
-    from app.services.music_engine.practice_session_service import _get_song_notes
+    from app.services.music_engine.practice_session_service import _get_song_notes, get_easy_key_notes
 
     report = song_mistake_patterns(db, user_id, song.id, now)
     if not report["enough_data"]:
         return {"title": "Not enough data yet", "rounds": [], "patterns": report}
-    notes = [note for note in _get_song_notes(db, song) if getattr(note, "id", None) is not None]
+    # The same notes practice plays: the easy key when the song has learnable levels.
+    notes = get_easy_key_notes(db, song) or _get_song_notes(db, song)
+    notes = [note for note in notes if getattr(note, "id", None) is not None]
     by_bar_order = sorted(notes, key=lambda note: (note.start_time, note.sequence_index))
     by_bar = defaultdict(list)
     for note in by_bar_order:

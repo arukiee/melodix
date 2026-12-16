@@ -293,16 +293,54 @@ def _get_song_notes(db: Session, song: Song) -> list[Any]:
     return [SimpleNote(name, start, dur) for name, start, dur in notes_list]
 
 
+def get_easy_key_notes(db: Session, song: Song) -> list[Any] | None:
+    """The song in its easy key for stages 1-7: the EASY level's melody over the HARD level's chords.
+
+    None when the song has no learnable levels (hand-seeded songs). Each note keeps its source note's id,
+    so practice results still link to the song note.
+    """
+    from types import SimpleNamespace
+
+    from app.models.difficulty_note import DifficultyNote
+    from app.models.difficulty_variant import DifficultyVariant
+
+    notes = _get_song_notes(db, song)
+    transcription_id = getattr(notes[0], "transcription_id", None) if notes else None
+    if transcription_id is None:
+        return None
+    variants = {variant.level: variant for variant in db.query(DifficultyVariant).filter(
+        DifficultyVariant.transcription_id == transcription_id, DifficultyVariant.level.in_(("EASY", "HARD")))}
+    if len(variants) < 2:
+        return None
+    rows = db.query(DifficultyNote).filter(
+        (DifficultyNote.difficulty_variant_id == variants["EASY"].id)
+        | ((DifficultyNote.difficulty_variant_id == variants["HARD"].id) & (DifficultyNote.hand == "LEFT")))
+    return [SimpleNamespace(id=row.source_note_id, sequence_index=row.sequence_index, midi_number=row.midi_number,
+                            note_name=row.note_name, start_time=row.start_time, end_time=row.end_time,
+                            duration=row.duration, hand=row.hand, measure_number=row.measure_number,
+                            validation_action="KEEP")
+            for row in sorted(rows, key=lambda row: (row.start_time, row.midi_number))]
+
+
 def curriculum_for_song(db: Session, song_id: uuid.UUID) -> tuple[Song, dict[str, Any]]:
     """Build curriculum directly from a stored catalog song without requiring an ephemeral job ID."""
     song = db.query(Song).filter(Song.id == song_id).first()
     if not song:
         raise LookupError("Song not found")
 
-    notes = _get_song_notes(db, song)
     bpm = float(song.bpm or 100.0)
-    sections = MusicStructureEngine.analyze_structure(notes, bpm)
-    curriculum = LearningPlanGenerator.generate_curriculum(sections, bpm)
+
+    def build(notes):
+        return LearningPlanGenerator.generate_curriculum(MusicStructureEngine.analyze_structure(notes, bpm), bpm)
+
+    curriculum = build(_get_song_notes(db, song))
+    easy_notes = get_easy_key_notes(db, song)
+    if easy_notes:
+        # Stages 1-7 (levels 1-4) in the easy key; stage 8, the full song, stays in the original key.
+        original_full_song = curriculum["levels"][4]
+        curriculum = build(easy_notes)
+        curriculum["levels"][4] = original_full_song
+        curriculum["phases"][-1]["missions"] = original_full_song["missions"]
     stabilized = _stabilize_ids(curriculum, song.id, song_id=song.id)
     return song, stabilized
 

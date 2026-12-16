@@ -81,3 +81,27 @@ def test_levels_are_stored_as_difficulty_variants_that_keep_their_source_notes()
     stored = db.query(DifficultyNote).filter_by(difficulty_variant_id=variants["HARD"].id).all()
     assert len(stored) == variants["HARD"].note_count and all(note.source_note_id for note in stored)
     assert db.query(DifficultyNote).count() == sum(v.note_count for v in variants.values())
+
+
+def test_stages_one_to_seven_practise_the_easy_key_and_the_full_song_keeps_the_original():
+    from app.api.import_song import save_transcribed_melody
+    from app.models.song import Song
+    from app.models.transcription_note import TranscriptionNote
+    from app.models.user import User
+    from app.services.music_engine.practice_session_service import curriculum_for_song
+
+    db = sessionmaker(bind=create_engine("sqlite://"))()
+    Base.metadata.create_all(db.get_bind())
+    user = User(id=uuid.uuid4(), email="stages@example.test", full_name="Stages")
+    song = Song(id=uuid.uuid4(), title="In D", bpm=120)
+    db.add_all([user, song])
+    db.flush()
+    melody = [(i * 0.5, i * 0.5 + 0.45, p, 80, 0.9) for i, p in enumerate([62, 64, 66, 67, 69, 71, 73, 74] * 2)]
+    save_transcribed_melody(db, song, user.id, melody, original_filename="d.wav", file_hash="8" * 64,
+                            audio_format="wav", file_size_bytes=1, source_type="USER_UPLOAD")
+    source_ids = {note.id for note in db.query(TranscriptionNote)}
+    _, curriculum = curriculum_for_song(db, song.id)
+    first = curriculum["levels"][0]["missions"][-1]["expectedEvents"]
+    full_song = curriculum["levels"][4]["missions"][0]["expectedEvents"]
+    assert first[0]["note"] == "C4" and {e["note_id"] for e in first} <= source_ids  # D major moved to C major
+    assert full_song[0]["note"] == "D4"
