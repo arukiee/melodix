@@ -74,3 +74,17 @@ def test_expected_events_carry_their_song_note_id():
     from app.services.music_engine.curriculum import _to_event
     db, _, _, notes = setup()
     assert _to_event(notes[1])["note_id"] == notes[1].id
+
+
+def test_transcribed_notes_get_bar_and_beat_from_the_song_tempo():
+    from app.api.import_song import save_transcribed_melody
+    db, user, _, _ = setup()
+    song = Song(id=uuid.uuid4(), title="Upload", bpm=120)
+    db.add(song)
+    db.flush()
+    melody = [(0.0, 0.5, 60, 80, 0.9), (0.5, 1.0, 62, 80, 0.9), (2.0, 2.5, 64, 80, 0.9), (2.25, 2.5, 65, 80, 0.9)]
+    save_transcribed_melody(db, song, user.id, melody, original_filename="u.wav", file_hash="e" * 64,
+                            audio_format="wav", file_size_bytes=1, source_type="USER_UPLOAD")
+    rows = db.query(TranscriptionNote).join(Transcription).filter(Transcription.song_id == song.id).order_by(
+        TranscriptionNote.sequence_index)
+    assert [(row.measure_number, row.beat_position) for row in rows] == [(1, 1.0), (1, 2.0), (2, 1.0), (2, 1.5)]

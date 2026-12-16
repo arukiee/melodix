@@ -377,13 +377,18 @@ def save_transcribed_melody(
     )
     db.add(transcription)
     db.flush()
+    beat_seconds = 60.0 / float(song.bpm) if song.bpm else None
     for index, (start, end, pitch, velocity, confidence) in enumerate(melody):
+        # shortcut: assumes 4/4 with beat 1 at time 0; use detected downbeats once the pipeline has them.
+        beats = float(start) / beat_seconds if beat_seconds else None
         db.add(TranscriptionNote(
             transcription_id=transcription.id, sequence_index=index, midi_number=int(pitch),
             note_name=midi_to_note_name(int(pitch)), start_time=round(float(start), 6),
             end_time=round(float(end), 6), duration=round(float(end) - float(start), 6),
             velocity=min(127, max(0, int(velocity))), confidence=round(float(confidence), 4),
             hand="RIGHT",
+            measure_number=None if beats is None else int(beats // 4) + 1,
+            beat_position=None if beats is None else round(beats % 4 + 1, 3),
         ))
     try:
         db.commit()
