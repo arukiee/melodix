@@ -1,6 +1,9 @@
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
-from fastapi import APIRouter, Depends
+from typing import Optional
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_active_student
@@ -8,16 +11,24 @@ from app.core.database import get_db
 from app.core.mastery_config import SKILL_MIN_ANSWERS
 from app.models.course_lesson import CourseLessonAttempt
 from app.models.practice_note_result import PracticeNoteResult
+from app.models.song import Song
 from app.models.user import User
 from app.services.exercise_mastery import note_name_to_midi, pitch_name
+from app.services.song_patterns import song_mistake_patterns
 from app.services.student_summary import skill_mastery, weak_notes
 
 router = APIRouter(prefix="/progress", tags=["progress"])
 
 
 @router.get("/mistakes")
-def progress_mistakes(db: Session = Depends(get_db), current_user: User = Depends(get_current_active_student)):
-    return note_mistakes(db, current_user.id)
+def progress_mistakes(db: Session = Depends(get_db), current_user: User = Depends(get_current_active_student),
+                      song_id: Optional[UUID] = None):
+    if song_id is None:
+        return note_mistakes(db, current_user.id)
+    song = db.query(Song).filter(Song.id == song_id).first()
+    if not song or not (song.is_public or song.created_by == current_user.id):
+        raise HTTPException(status_code=404, detail="Song not found")
+    return song_mistake_patterns(db, current_user.id, song.id, datetime.now(timezone.utc))
 
 
 def note_mistakes(db: Session, user_id):

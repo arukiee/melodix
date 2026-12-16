@@ -95,3 +95,20 @@ def test_slow_steady_play_is_dragging_not_every_note_late_and_one_late_bar_stand
 
 def test_interval_classes():
     assert [interval_class(n) for n in (0, 2, -3, 7, -12)] == ["repeat", "step up", "skip down", "leap up", "big leap down"]
+
+
+def test_song_patterns_endpoint_hides_another_users_private_song():
+    import pytest
+    from fastapi import HTTPException
+    from app.api.progress_mistakes import progress_mistakes
+    db, user, song, notes = build_song()
+    song.is_public, song.created_by = False, user.id
+    stranger = User(id=uuid.uuid4(), email="stranger@example.test", full_name="Stranger")
+    db.add(stranger)
+    db.commit()
+    play(db, user, song, notes, 1, last_bar_wrong)
+    assert progress_mistakes(db, user, song_id=song.id)["sessions"] == 1
+    with pytest.raises(HTTPException) as hidden:
+        progress_mistakes(db, stranger, song_id=song.id)
+    assert hidden.value.status_code == 404
+    assert "weakest_notes" in progress_mistakes(db, user)
