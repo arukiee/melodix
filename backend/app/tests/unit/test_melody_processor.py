@@ -1,7 +1,7 @@
 import numpy as np
 
 from app.services.music_engine.melody_processor import (
-    clean_melody_events, fit_piano_range, melody_payload, quantize_to_beats, snap_to_key,
+    clean_melody_events, fit_piano_range, melody_payload, quantize_to_beats, snap_to_key, splits_beats_in_three, hold_until_next_note,
     split_at_loudness_dips,
 )
 
@@ -131,3 +131,30 @@ def test_split_at_loudness_dips_separates_a_repeated_syllable_but_not_vibrato():
     events = split_at_loudness_dips([(0.0, 1.0, 67, 90, 0.8)], loudness, times)
 
     assert [(event[0], round(event[1], 2), event[2]) for event in events] == [(0.0, 0.5, 67), (0.5, 1.0, 67)]
+
+
+def test_a_triplet_melody_is_detected_and_a_straight_one_is_not():
+    rng = np.random.default_rng(0)
+    triplets = np.cumsum(rng.choice([1 / 3, 2 / 3, 1.0], 40)) + rng.normal(0, 0.02, 40)
+    straight = np.cumsum(rng.choice([0.25, 0.5, 0.75, 1.0], 40)) + rng.normal(0, 0.02, 40)
+    assert splits_beats_in_three(triplets, 1.0)
+    assert not splits_beats_in_three(straight, 1.0)
+
+
+def test_a_triplet_melody_snaps_to_thirds_of_the_beat():
+    beats = np.arange(0.0, 13.0, 1.0)
+    events = [(i / 3 + 0.03, i / 3 + 0.3, 60 + i % 5, 90, 0.8) for i in range(30)]
+    assert [round(event[0], 3) for event in quantize_to_beats(events, beats)[:4]] == [0.0, 0.333, 0.667, 1.0]
+
+
+def test_a_note_starting_inside_a_longer_note_keeps_both():
+    events = quantize_to_beats([(0.0, 1.0, 60, 90, 0.8), (0.30, 0.45, 62, 90, 0.8)], [0.0, 1.0, 2.0])
+    assert [(event[0], event[1], event[2]) for event in events] == [(0.0, 0.25, 60), (0.25, 1.0, 62)]
+
+
+def test_sung_notes_hold_until_the_next_note_but_keep_real_rests():
+    events = hold_until_next_note([
+        (0.0, 0.2, 60, 90, 0.8), (0.5, 0.6, 62, 90, 0.8),   # breath before the next syllable: hold
+        (0.75, 1.0, 64, 90, 0.8), (3.0, 3.25, 65, 90, 0.8),  # two-second rest: keep it
+    ], max_gap=0.5)
+    assert [round(end - start, 2) for start, end, *_ in events] == [0.5, 0.25, 0.25, 0.25]

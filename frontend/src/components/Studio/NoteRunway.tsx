@@ -35,7 +35,7 @@ export function NoteRunway({
     if (!audioEngine.isInitialized()) await audioEngine.init();
     timersRef.current.forEach(timer => clearTimeout(timer));
     timersRef.current = events.map(event => setTimeout(() => {
-      audioEngine.playNote(event.note);
+      audioEngine.playNote(event.note, 1.0, event.duration);
     }, Math.max(0, event.relative_time * 1000)));
   };
 

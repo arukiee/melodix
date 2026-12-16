@@ -330,7 +330,7 @@ def _transcribe_melody(audio_path: str, filename: str) -> tuple[list, float]:
                 pitch_curve_to_notes, select_melody_stem, separate_stems, track_melody,
             )
             from app.services.music_engine.melody_processor import (
-                fit_piano_range, quantize_to_beats, snap_to_key, split_at_loudness_dips,
+                fit_piano_range, hold_until_next_note, quantize_to_beats, snap_to_key, split_at_loudness_dips,
             )
 
             stems = separate_stems(_stem_cache_copy(audio_path))
@@ -347,7 +347,10 @@ def _transcribe_melody(audio_path: str, filename: str) -> tuple[list, float]:
             # Beats come from the full mix: drums and bass carry the pulse, the voice does not.
             y, sample_rate = librosa.load(audio_path, sr=22050, mono=True)
             tempo, beats = librosa.beat.beat_track(y=y, sr=sample_rate, units="time")
-            melody = fit_piano_range(snap_to_key(quantize_to_beats(notes, beats)))
+            melody = snap_to_key(quantize_to_beats(notes, beats))
+            # Gaps under half a beat are breaths between syllables, not rests, so the notes keep their real lengths.
+            half_beat = float(np.median(np.diff(beats))) / 2 if len(beats) > 1 else 0.25
+            melody = fit_piano_range(hold_until_next_note(sorted(melody), half_beat))
             # Left hand: the song's chords, heard from the backing instruments without the voice.
             from app.services.music_engine.chord_detector import chords_from_audio, left_hand_chords
 
@@ -388,13 +391,18 @@ def save_transcribed_melody(
 
     # The practice curriculum reads timed notes from the song's latest transcription
     # (practice_session_service._get_song_notes), so store them there.
-    asset = AudioAsset(
-        user_id=user_id, song_id=song.id, source_type=source_type,
-        original_filename=original_filename[:512], file_hash_sha256=file_hash,
-        storage_path="not-stored", format=audio_format, file_size_bytes=file_size_bytes, is_valid=True,
-    )
-    db.add(asset)
-    db.flush()
+    # Converting the same recording again (hashes are unique) reuses its asset and adds a newer job.
+    # shortcut: a second user with the same file still hits the unique hash; scope hashes per user if that matters.
+    asset = db.query(AudioAsset).filter(AudioAsset.file_hash_sha256 == file_hash,
+                                        AudioAsset.user_id == user_id).first()
+    if asset is None:
+        asset = AudioAsset(
+            user_id=user_id, song_id=song.id, source_type=source_type,
+            original_filename=original_filename[:512], file_hash_sha256=file_hash,
+            storage_path="not-stored", format=audio_format, file_size_bytes=file_size_bytes, is_valid=True,
+        )
+        db.add(asset)
+        db.flush()
     now = datetime.now(timezone.utc)
     job = ProcessingJob(
         audio_asset_id=asset.id, user_id=user_id, song_id=song.id,

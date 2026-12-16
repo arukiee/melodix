@@ -214,36 +214,76 @@ def split_at_loudness_dips(
     return split
 
 
+def splits_beats_in_three(onsets, beat: float) -> bool:
+    """True for a 6/8 or 12/8 feel: gaps between note starts fit thirds of a beat clearly better than quarters."""
+    gaps = np.diff(np.sort(np.asarray(onsets, dtype=float))) / beat
+    gaps = gaps[(gaps > 0.05) & (gaps <= 2.0)]
+    if len(gaps) < 8:
+        return False  # too few notes to tell; keep the straight grid
+
+    def error(divisions):
+        return float(np.mean(np.abs(gaps * divisions - np.round(gaps * divisions)) / divisions))
+
+    # A quarter grid is finer, so it already wins on random timing; thirds must also beat it by 20%.
+    return error(3) < 0.8 * error(4)
+
+
 def quantize_to_beats(
     events: list[tuple[float, float, int, int, float]],
     beat_times,
     divisions: int = 4,
 ) -> list[tuple[float, float, int, int, float]]:
-    """Snap notes to subdivisions of the tracked beats, so tempo drift does not smear the grid."""
+    """Snap notes to subdivisions of the tracked beats, so tempo drift does not smear the grid.
+
+    `divisions` is for a straight beat; a beat that splits in three uses half as many again (4 -> 6, 2 -> 3).
+    """
     beats = np.asarray(beat_times, dtype=float)
     if not events or len(beats) < 2:
         return events  # shortcut: no beat found (e.g. a cappella intro only), notes stay unquantized
     step = float(np.median(np.diff(beats)))
+    if splits_beats_in_three([event[0] for event in events], step):
+        divisions = divisions * 3 // 2
     last_end = max(event[1] for event in events)
     before = beats[0] - step * np.arange(int(beats[0] // step), 0, -1)
     after = beats[-1] + step * np.arange(1, int(max(0.0, last_end - beats[-1]) // step) + 2)
     full = np.concatenate([before, beats, after])
     grid = np.concatenate([np.linspace(a, b, divisions, endpoint=False) for a, b in zip(full, full[1:])] + [full[-1:]])
     snapped = []
-    previous_end = 0
+    previous_start, previous_end = 0, 0
     for start, end, pitch, velocity, confidence in events:
         first = int(np.abs(grid - start).argmin())
         last = int(np.abs(grid - end).argmin())
         if first < previous_end:
-            first = previous_end
-            if last <= first:
-                continue  # swallowed by the previous note
+            if last <= previous_end and previous_end - previous_start >= 2:
+                # Starts inside a longer previous note: shorten that note so both stay.
+                first = max(first, previous_start + 1)
+                p_start, _, *rest = snapped[-1]
+                snapped[-1] = (p_start, round(float(grid[first]), 6), *rest)
+                last = previous_end
+            else:
+                first = previous_end
+                if last <= first:
+                    continue  # swallowed by a one-step previous note
         last = min(max(last, first + 1), len(grid) - 1)
         if last <= first:
             continue
         snapped.append((round(float(grid[first]), 6), round(float(grid[last]), 6), pitch, velocity, confidence))
-        previous_end = last
+        previous_start, previous_end = first, last
     return snapped
+
+
+def hold_until_next_note(
+    events: list[tuple[float, float, int, int, float]],
+    max_gap: float,
+) -> list[tuple[float, float, int, int, float]]:
+    """A sung pitch fades before the next syllable; on piano the note holds until then, unless a real rest follows."""
+    held = []
+    for index, (start, end, pitch, velocity, confidence) in enumerate(events):
+        following = events[index + 1][0] if index + 1 < len(events) else None
+        if following is not None and 0.0 <= following - end <= max_gap:
+            end = following
+        held.append((start, end, pitch, velocity, confidence))
+    return held
 
 
 _MAJOR_SCALE = (0, 2, 4, 5, 7, 9, 11)

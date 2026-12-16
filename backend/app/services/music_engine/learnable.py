@@ -81,6 +81,10 @@ def make_learnable(notes, level: str, bpm: float, shift: int) -> list[dict]:
         melody.append({"source": right[int(index)], "midi_number": pitch, "start_time": start, "end_time": end,
                        "hand": "RIGHT"})
     melody = _thin(melody, rules["max_per_second"], beat)
+    # Thinning leaves gaps where notes were dropped: the kept note holds until the next one, as a pianist plays it.
+    for note, following in zip(melody, melody[1:]):
+        if 0.0 <= following["start_time"] - note["end_time"] <= beat:
+            note["end_time"] = following["start_time"]
 
     accompaniment = []
     chords: dict[float, list] = {}

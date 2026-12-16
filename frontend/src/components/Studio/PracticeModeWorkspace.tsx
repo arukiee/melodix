@@ -136,7 +136,7 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
     events.forEach(event => {
       const delayMs = (event.relative_time / tempoScale) * 1000;
       const tid = window.setTimeout(() => {
-        audioEngine.playNote(event.note, 1.0, Math.max(0.3, event.duration / tempoScale));
+        audioEngine.playNote(event.note, 1.0, event.duration / tempoScale);
       }, delayMs);
       listeningTimersRef.current.push(tid);
     });

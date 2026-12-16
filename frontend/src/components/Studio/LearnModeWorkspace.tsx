@@ -47,16 +47,18 @@ export const LearnModeWorkspace: React.FC<LearnModeWorkspaceProps> = ({ mission,
     const { audioEngine } = await import('../../services/audioEngine');
     if (!audioEngine.isInitialized()) await audioEngine.init();
 
+    // Play the song's own rhythm: each note at its time and for its length.
+    const firstTime = events[0].relative_time;
     events.forEach((event, idx) => {
-      const delay = idx * 600;
+      const delay = (event.relative_time - firstTime) * 1000;
       const tid = window.setTimeout(() => {
         setPreviewActiveIndex(idx);
-        audioEngine.playNote(event.note, 1.0, 0.5);
+        audioEngine.playNote(event.note, 1.0, event.duration);
         if (idx === events.length - 1) {
           window.setTimeout(() => {
             setIsPlayingMelody(false);
             setPreviewActiveIndex(null);
-          }, 600);
+          }, event.duration * 1000);
         }
       }, delay);
       playbackTimersRef.current.push(tid);

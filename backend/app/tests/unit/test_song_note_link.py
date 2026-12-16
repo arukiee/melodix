@@ -128,3 +128,33 @@ def test_the_same_recording_reuses_one_stem_cache_folder(monkeypatch, tmp_path):
     cached = import_song._stem_cache_copy(str(first))
     assert import_song._stem_cache_copy(str(again)) == cached and cached.read_bytes() == b"same audio"
     assert import_song._stem_cache_copy(str(other)).parent != cached.parent
+
+
+def test_converting_the_same_recording_again_adds_a_newer_transcription():
+    from app.api.import_song import save_transcribed_melody
+    db, user, _, _ = setup()
+    song = Song(id=uuid.uuid4(), title="Again", bpm=120)
+    db.add(song)
+    db.flush()
+    for pitch in (60, 62):
+        save_transcribed_melody(db, song, user.id, [(0.0, 0.5, pitch, 80, 0.9)], original_filename="r.wav",
+                                file_hash="d" * 64, audio_format="wav", file_size_bytes=1, source_type="USER_UPLOAD")
+    assert db.query(Transcription).filter(Transcription.song_id == song.id).count() == 2
+
+
+def test_varied_note_lengths_reach_the_practice_lessons():
+    from app.api.import_song import save_transcribed_melody
+    from app.services.music_engine.practice_session_service import curriculum_for_song
+    db, user, _, _ = setup()
+    song = Song(id=uuid.uuid4(), title="Lengths", bpm=60, created_by=user.id)
+    db.add(song)
+    db.flush()
+    lengths = [0.25, 0.5, 1.0, 2.0] * 3
+    starts = [sum(lengths[:i]) for i in range(len(lengths))]
+    melody = [(start, start + length, 60 + i % 5, 80, 0.9) for i, (start, length) in enumerate(zip(starts, lengths))]
+    save_transcribed_melody(db, song, user.id, melody, original_filename="v.wav", file_hash="f" * 64,
+                            audio_format="wav", file_size_bytes=1, source_type="USER_UPLOAD")
+    _, curriculum = curriculum_for_song(db, song.id)
+    played = {round(event["duration"], 2) for level in curriculum["levels"] for mission in level["missions"]
+              for event in mission["expectedEvents"]}
+    assert {0.25, 0.5, 1.0, 2.0} <= played
