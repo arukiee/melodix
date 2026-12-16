@@ -102,3 +102,29 @@ def test_a_transcribed_song_gets_its_three_learnable_levels():
                             audio_format="wav", file_size_bytes=1, source_type="USER_UPLOAD")
     levels = {v.level: v.note_count for v in db.query(DifficultyVariant).filter_by(song_id=song.id)}
     assert set(levels) == {"EASY", "MEDIUM", "HARD"} and levels["MEDIUM"] == levels["EASY"] + 1
+
+
+def test_a_transcription_records_which_model_path_made_it(monkeypatch):
+    import app.api.import_song as import_song
+    db, user, _, _ = setup()
+    for vocal, expected, digit in ((True, "demucs+torchcrepe", "a"), (False, "basic-pitch+melody", "b")):
+        monkeypatch.setattr(import_song, "_vocal_tracking_available", lambda vocal=vocal: vocal)
+        song = Song(id=uuid.uuid4(), title=expected, bpm=120)
+        db.add(song)
+        db.flush()
+        import_song.save_transcribed_melody(db, song, user.id, [(0.0, 0.5, 60, 80, 0.9)], original_filename="m.wav",
+                                            file_hash=digit * 64, audio_format="wav", file_size_bytes=1,
+                                            source_type="USER_UPLOAD")
+        assert db.query(Transcription).filter(Transcription.song_id == song.id).one().model_name == expected
+
+
+def test_the_same_recording_reuses_one_stem_cache_folder(monkeypatch, tmp_path):
+    import app.api.import_song as import_song
+    monkeypatch.setattr(import_song, "STEM_CACHE_DIR", tmp_path / "stems")
+    first, again, other = tmp_path / "a.wav", tmp_path / "b.wav", tmp_path / "c.wav"
+    first.write_bytes(b"same audio")
+    again.write_bytes(b"same audio")
+    other.write_bytes(b"other audio")
+    cached = import_song._stem_cache_copy(str(first))
+    assert import_song._stem_cache_copy(str(again)) == cached and cached.read_bytes() == b"same audio"
+    assert import_song._stem_cache_copy(str(other)).parent != cached.parent

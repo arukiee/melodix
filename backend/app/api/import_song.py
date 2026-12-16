@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+from pathlib import Path
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, UploadFile, File, HTTPException
@@ -289,6 +290,26 @@ async def commit_import(
 MAX_AUDIO_BYTES = 25 * 1024 * 1024  # about 3 minutes of MP3; transcription runs in the request
 
 
+# Demucs output per recording, keyed by its SHA-256, so converting the same audio again skips separation.
+STEM_CACHE_DIR = Path(__file__).resolve().parents[2] / ".cache" / "stems"
+
+
+def _stem_cache_copy(audio_path: str) -> Path:
+    """Path of this recording inside its hash folder; separate_stems keeps the stems next to it."""
+    data = Path(audio_path).read_bytes()
+    folder = STEM_CACHE_DIR / hashlib.sha256(data).hexdigest()
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / ("audio" + Path(audio_path).suffix)
+    if not target.exists():
+        target.write_bytes(data)
+    return target
+
+
+def _vocal_tracking_available() -> bool:
+    """True when _transcribe_melody takes the Demucs + torchcrepe vocal path instead of Basic Pitch."""
+    return bool(importlib.util.find_spec("demucs") and importlib.util.find_spec("torchcrepe"))
+
+
 def _transcribe_melody(audio_path: str, filename: str) -> tuple[list, float]:
     """Audio -> vocal pitch (Demucs + torchcrepe on a beat grid, plus left-hand chords, when installed; else Basic Pitch) -> playable notes.
 
@@ -303,7 +324,7 @@ def _transcribe_melody(audio_path: str, filename: str) -> tuple[list, float]:
     separated_dir = None
     path = audio_path
     try:
-        if importlib.util.find_spec("demucs") and importlib.util.find_spec("torchcrepe"):
+        if _vocal_tracking_available():
             # Track the singer's pitch on the vocal stem, so bass and chords never compete.
             from app.services.music_engine.melody_extractor import (
                 pitch_curve_to_notes, select_melody_stem, separate_stems, track_melody,
@@ -312,7 +333,7 @@ def _transcribe_melody(audio_path: str, filename: str) -> tuple[list, float]:
                 fit_piano_range, quantize_to_beats, snap_to_key, split_at_loudness_dips,
             )
 
-            stems = separate_stems(audio_path)
+            stems = separate_stems(_stem_cache_copy(audio_path))
             stem_path, _, _ = select_melody_stem(stems)
             # A gap over 30 ms is a new syllable, so it stays a new note; pitch steps are never merged.
             notes = [
@@ -384,7 +405,7 @@ def save_transcribed_melody(
     db.flush()
     transcription = Transcription(
         processing_job_id=job.id, audio_asset_id=asset.id, song_id=song.id,
-        model_name="basic-pitch+melody", model_version="0.4", note_count=len(melody),
+        model_name="demucs+torchcrepe" if _vocal_tracking_available() else "basic-pitch+melody", model_version="0.4", note_count=len(melody),
         duration_seconds=round(max(event[1] for event in melody), 3),
     )
     db.add(transcription)
