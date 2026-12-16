@@ -208,32 +208,32 @@ def skill_mastery(db: Session, user_id, now: datetime) -> dict:
         if key and row.created_at is not None:
             answers[key].append((row.created_at, row.result_type == "correct"))
 
+    return {key: {"label": RHYTHM_SKILLS.get(key, key), **skill_strength(rows, now)} for key, rows in answers.items()}
+
+
+def skill_strength(rows, now: datetime) -> dict:
+    """The one definition of weak: decayed accuracy of a key's last answers, from (time, correct) pairs."""
     now = now if now.tzinfo else now.replace(tzinfo=timezone.utc)
-    result = {}
-    for key, rows in answers.items():
-        recent = sorted(
-            ((t if t.tzinfo else t.replace(tzinfo=timezone.utc), correct) for t, correct in rows),
-            key=lambda answer: answer[0], reverse=True,
-        )[:SKILL_ANSWER_WINDOW]
-        count = len(recent)
-        last_answered = recent[0][0]
-        days_idle = max(0, (now - last_answered) / timedelta(days=1))
-        accuracy = sum(correct for _, correct in recent) / count
-        strength = accuracy * 0.5 ** (days_idle / MASTERY_HALF_LIFE_DAYS)
-        review_due = count >= SKILL_MIN_ANSWERS and strength < SKILL_REVIEW_BELOW
-        if count < SKILL_MIN_ANSWERS:
-            level = "not enough data"
-        elif review_due:
-            level = "Learning"
-        elif count >= SKILL_MASTERED_MIN_ANSWERS and strength >= SKILL_MASTERED_STRENGTH:
-            level = "Mastered"
-        else:
-            level = "Practising"
-        result[key] = {
-            "label": RHYTHM_SKILLS.get(key, key), "strength": strength, "accuracy": accuracy,
-            "level": level, "answer_count": count, "last_answered": last_answered, "review_due": review_due,
-        }
-    return result
+    recent = sorted(
+        ((t if t.tzinfo else t.replace(tzinfo=timezone.utc), correct) for t, correct in rows),
+        key=lambda answer: answer[0], reverse=True,
+    )[:SKILL_ANSWER_WINDOW]
+    count = len(recent)
+    last_answered = recent[0][0]
+    days_idle = max(0, (now - last_answered) / timedelta(days=1))
+    accuracy = sum(correct for _, correct in recent) / count
+    strength = accuracy * 0.5 ** (days_idle / MASTERY_HALF_LIFE_DAYS)
+    review_due = count >= SKILL_MIN_ANSWERS and strength < SKILL_REVIEW_BELOW
+    if count < SKILL_MIN_ANSWERS:
+        level = "not enough data"
+    elif review_due:
+        level = "Learning"
+    elif count >= SKILL_MASTERED_MIN_ANSWERS and strength >= SKILL_MASTERED_STRENGTH:
+        level = "Mastered"
+    else:
+        level = "Practising"
+    return {"strength": strength, "accuracy": accuracy, "level": level, "answer_count": count,
+            "last_answered": last_answered, "review_due": review_due}
 
 
 def weak_notes(skills: dict) -> list[str]:
