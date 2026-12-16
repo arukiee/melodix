@@ -141,3 +141,51 @@ def song_mistake_patterns(db: Session, user_id, song_id, now: datetime) -> dict:
                 report["timing"]["bars"].append({"bar": bar, "median_offset_ms": round(middle),
                                                  "label": "early" if middle < 0 else "late", "timed_notes": len(values)})
     return report
+
+
+REVIEW_ROUNDS = 7      # same mix as /practice/adaptive: 7 rounds on weak items ...
+CONFIDENCE_ROUNDS = 3  # ... then 3 on bars the learner already plays well
+
+
+def song_review_rounds(db: Session, user_id, song, now: datetime) -> dict:
+    """Practice rounds for one song from its mistake patterns. Each round names song note ids."""
+    from app.services.music_engine.practice_session_service import _get_song_notes
+
+    report = song_mistake_patterns(db, user_id, song.id, now)
+    if not report["enough_data"]:
+        return {"title": "Not enough data yet", "rounds": [], "patterns": report}
+    notes = [note for note in _get_song_notes(db, song) if getattr(note, "id", None) is not None]
+    by_bar = defaultdict(list)
+    for note in sorted(notes, key=lambda note: (note.start_time, note.sequence_index)):
+        by_bar[note.measure_number].append(note)
+
+    def bar_notes(bar, hand=None):
+        lead_in = [n for n in by_bar.get(bar - 1, []) if hand in (None, n.hand)][-1:]
+        return [n.id for n in lead_in + [n for n in by_bar.get(bar, []) if hand in (None, n.hand)]]
+
+    weak_bars = [item["key"] for item in report["bars"] if item["review_due"]]
+    rounds = []
+    for bar in weak_bars:
+        rounds.append({"type": "loop_bar", "bar": bar, "note_ids": bar_notes(bar), "loops": 3, "tempo_percent": [60, 80]})
+    timing = report["timing"]
+    if timing["label"] in ("rushing", "dragging"):
+        bars = [item["bar"] for item in timing["bars"]] or weak_bars[:2]
+        for bar in bars:
+            rounds.append({"type": "slow_tempo", "bar": bar, "reason": timing["label"], "note_ids": bar_notes(bar),
+                           "tempo_percent": [60]})
+    for hand in (item for item in report["hands"] if item.get("weak")):
+        for bar in weak_bars[:2]:
+            rounds.append({"type": "one_hand", "hand": hand["key"], "bar": bar,
+                           "note_ids": bar_notes(bar, hand["key"]), "tempo_percent": [60]})
+    for interval in (item for item in report["intervals"] if item.get("weak")):
+        rounds.append({"type": "leap_drill", "interval": interval["key"], "repeat": 5})
+    for confusion in report["confusions"]:
+        rounds.append({"type": "confusion_pair", "expected": confusion["expected"], "played": confusion["played"],
+                       "repeat": 5})
+    if not rounds:
+        return {"title": "Nothing to review right now", "rounds": [], "patterns": report}
+    strong = [item["key"] for item in report["bars"] if not item["review_due"]]
+    confidence = [{"type": "confidence_bar", "bar": bar, "note_ids": bar_notes(bar), "tempo_percent": [100]}
+                  for bar in sorted(strong, key=lambda bar: -next(i["strength"] for i in report["bars"] if i["key"] == bar))]
+    return {"title": f"Practise {song.title}", "rounds": rounds[:REVIEW_ROUNDS] + confidence[:CONFIDENCE_ROUNDS],
+            "patterns": report}

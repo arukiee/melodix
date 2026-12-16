@@ -112,3 +112,24 @@ def test_song_patterns_endpoint_hides_another_users_private_song():
         progress_mistakes(db, stranger, song_id=song.id)
     assert hidden.value.status_code == 404
     assert "weakest_notes" in progress_mistakes(db, user)
+
+
+def test_song_review_loops_the_weak_bar_drills_its_confusions_and_ends_on_strong_bars():
+    from app.api.practice import create_adaptive_practice
+    db, user, song, notes = build_song()
+    play(db, user, song, notes, 4, last_bar_wrong)
+    rounds = create_adaptive_practice(db, user, song_id=song.id)["rounds"]
+    assert rounds[0] == {"type": "loop_bar", "bar": 4, "note_ids": [notes[11].id] + [n.id for n in notes[12:]],
+                         "loops": 3, "tempo_percent": [60, 80]}
+    # Skips down only happen in bar 4, so they are a weak interval class too.
+    assert [r["type"] for r in rounds] == ["loop_bar", "leap_drill"] + ["confusion_pair"] * 4 + ["confidence_bar"] * 3
+    assert rounds[1]["interval"] == "skip down"
+    assert 4 not in [r["bar"] for r in rounds if r["type"] == "confidence_bar"]
+
+
+def test_song_review_says_so_when_there_is_not_enough_data():
+    from app.api.practice import create_adaptive_practice
+    db, user, song, notes = build_song()
+    play(db, user, song, notes, 1, last_bar_wrong)
+    result = create_adaptive_practice(db, user, song_id=song.id)
+    assert (result["title"], result["rounds"]) == ("Not enough data yet", [])

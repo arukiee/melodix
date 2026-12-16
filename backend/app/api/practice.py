@@ -12,8 +12,10 @@ from app.api.deps import get_current_user
 from app.models.user import User
 from app.models.practice_session import PracticeSession
 from app.models.practice_note_result import PracticeNoteResult
+from app.models.song import Song
 from app.models.transcription import Transcription
 from app.models.transcription_note import TranscriptionNote
+from app.services.song_patterns import song_review_rounds
 from app.services.student_summary import skill_mastery, weak_notes
 from app.api.course import _available, _path_and_lessons, _progress
 from app.services.music_engine.practice_scorer import (
@@ -63,8 +65,14 @@ class NoteResultIn(BaseModel):
 
 
 @router.post("/adaptive")
-def create_adaptive_practice(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    """Build seven review rounds and three confidence rounds from note mastery."""
+def create_adaptive_practice(db: Session = Depends(get_db), current_user: User = Depends(get_current_user),
+                             song_id: Optional[UUID] = None):
+    """Build seven review rounds and three confidence rounds from note mastery, or from one song's mistakes."""
+    if song_id is not None:
+        song = db.query(Song).filter(Song.id == song_id).first()
+        if not song or not (song.is_public or song.created_by == current_user.id):
+            raise HTTPException(status_code=404, detail="Song not found")
+        return song_review_rounds(db, current_user.id, song, datetime.now(timezone.utc))
     # Rounds must name lessons from the same path /course/lessons/{slug}/attempts saves answers to.
     _, lessons = _path_and_lessons(db)
     first_lesson = {}
