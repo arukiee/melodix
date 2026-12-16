@@ -105,3 +105,27 @@ def test_stages_one_to_seven_practise_the_easy_key_and_the_full_song_keeps_the_o
     full_song = curriculum["levels"][4]["missions"][0]["expectedEvents"]
     assert first[0]["note"] == "C4" and {e["note_id"] for e in first} <= source_ids  # D major moved to C major
     assert full_song[0]["note"] == "D4"
+
+
+def test_a_recording_imported_before_levels_existed_gets_them_when_opened():
+    from app.api.import_song import save_transcribed_melody
+    from app.models.difficulty_variant import DifficultyVariant
+    from app.models.song import Song
+    from app.models.user import User
+    from app.services.music_engine.practice_session_service import curriculum_for_song
+
+    db = sessionmaker(bind=create_engine("sqlite://"))()
+    Base.metadata.create_all(db.get_bind())
+    user = User(id=uuid.uuid4(), email="older@example.test", full_name="Older")
+    song = Song(id=uuid.uuid4(), title="Older import", bpm=120, educational_category="Beginner Foundation")
+    db.add_all([user, song])
+    db.flush()
+    melody = [(i * 0.5, i * 0.5 + 0.45, p, 80, 0.9) for i, p in enumerate([62, 64, 66, 67, 69, 71, 73, 74])]
+    save_transcribed_melody(db, song, user.id, melody, original_filename="o.wav", file_hash="6" * 64,
+                            audio_format="wav", file_size_bytes=1, source_type="USER_UPLOAD")
+    db.query(DifficultyNote).delete()
+    db.query(DifficultyVariant).delete()
+    db.commit()
+    _, curriculum = curriculum_for_song(db, song.id)
+    assert db.query(DifficultyVariant).filter_by(song_id=song.id).count() == 3
+    assert curriculum["levels"][0]["missions"][-1]["expectedEvents"][0]["note"] == "C4"

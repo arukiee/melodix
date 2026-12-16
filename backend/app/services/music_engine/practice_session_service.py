@@ -311,6 +311,17 @@ def get_easy_key_notes(db: Session, song: Song) -> list[Any] | None:
     variants = {variant.level: variant for variant in db.query(DifficultyVariant).filter(
         DifficultyVariant.transcription_id == transcription_id, DifficultyVariant.level.in_(("EASY", "HARD")))}
     if len(variants) < 2:
+        # A recording imported before levels existed gets them the first time it is opened.
+        # save_transcribed_melody (uploads and search imports) is the only writer of this pipeline version.
+        from app.models.transcription import Transcription
+        from app.services.music_engine.learnable import store_learnable_levels
+
+        transcription = db.get(Transcription, transcription_id)
+        job = transcription.processing_job if transcription else None
+        if job is not None and job.pipeline_version == "sync-1.0":
+            variants = store_learnable_levels(db, transcription, song.bpm)
+            db.commit()
+    if len(variants) < 2:
         return None
     rows = db.query(DifficultyNote).filter(
         (DifficultyNote.difficulty_variant_id == variants["EASY"].id)
