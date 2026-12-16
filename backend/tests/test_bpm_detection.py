@@ -1,10 +1,16 @@
-import pytest
 import sys
 from unittest.mock import MagicMock
-# Mock librosa before importing BPMDetector
-sys.modules['librosa'] = MagicMock()
-from app.services.music_engine.bpm_detector import BPMDetector
+
 import numpy as np
+import pytest
+
+from app.services.music_engine.bpm_detector import BPMDetector
+
+
+@pytest.fixture(autouse=True)
+def mock_librosa(monkeypatch):
+    monkeypatch.setitem(sys.modules, "librosa", MagicMock())
+
 
 def test_bpm_detector_confidence():
     detector = BPMDetector()
