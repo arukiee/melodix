@@ -390,6 +390,11 @@ def save_transcribed_melody(
             measure_number=None if beats is None else int(beats // 4) + 1,
             beat_position=None if beats is None else round(beats % 4 + 1, 3),
         ))
+    from app.services.music_engine.learnable import store_learnable_levels
+
+    db.flush()
+    db.expire(transcription, ["notes"])
+    store_learnable_levels(db, transcription, song.bpm)
     try:
         db.commit()
     except Exception:

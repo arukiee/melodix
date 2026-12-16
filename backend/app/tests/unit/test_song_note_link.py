@@ -88,3 +88,17 @@ def test_transcribed_notes_get_bar_and_beat_from_the_song_tempo():
     rows = db.query(TranscriptionNote).join(Transcription).filter(Transcription.song_id == song.id).order_by(
         TranscriptionNote.sequence_index)
     assert [(row.measure_number, row.beat_position) for row in rows] == [(1, 1.0), (1, 2.0), (2, 1.0), (2, 1.5)]
+
+
+def test_a_transcribed_song_gets_its_three_learnable_levels():
+    from app.api.import_song import save_transcribed_melody
+    from app.models.difficulty_variant import DifficultyVariant
+    db, user, _, _ = setup()
+    song = Song(id=uuid.uuid4(), title="Levels upload", bpm=100)
+    db.add(song)
+    db.flush()
+    melody = [(i * 0.6, i * 0.6 + 0.5, 60 + i % 5, 80, 0.9) for i in range(8)] + [(0.0, 2.4, 48, 70, 0.8)]
+    save_transcribed_melody(db, song, user.id, melody, original_filename="l.wav", file_hash="7" * 64,
+                            audio_format="wav", file_size_bytes=1, source_type="USER_UPLOAD")
+    levels = {v.level: v.note_count for v in db.query(DifficultyVariant).filter_by(song_id=song.id)}
+    assert set(levels) == {"EASY", "MEDIUM", "HARD"} and levels["MEDIUM"] == levels["EASY"] + 1
