@@ -280,6 +280,12 @@ export const practiceApi = {
     return response.data;
   },
 
+  /** End-of-run coach review, built from the run's saved note results. */
+  coachSession: async (sessionId: string): Promise<{ message: string; source: 'ollama' | 'rules' }> => {
+    const response = await apiClient.post(`/api/v1/practice/sessions/${sessionId}/coach`);
+    return response.data;
+  },
+
   /** Practice rounds built from this learner's mistakes on one song (rules, not a model). */
   getSongReview: async (songId: string): Promise<SongReview> => {
     const response = await apiClient.post<SongReview>(`/api/v1/practice/adaptive?song_id=${encodeURIComponent(songId)}`);

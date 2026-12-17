@@ -1,5 +1,6 @@
 import json
 import re
+from collections import Counter
 import logging
 from pydantic import BaseModel
 from typing import List, Dict, Any
@@ -133,16 +134,71 @@ def rule_feedback(facts: dict) -> str:
     return " ".join(parts)
 
 
-async def coach_message(facts: dict) -> dict:
-    """Ollama adds one encouraging sentence; every fact comes from the rule text, which is also the fallback.
+NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 
-    A small model rephrasing facts can swap note names (seen in testing), so the model may not state facts at all:
-    its sentence is dropped if it contains any number or note name.
-    """
-    plain = rule_feedback(facts)
+
+def _name(midi: int) -> str:
+    return f"{NOTE_NAMES[midi % 12]}{midi // 12 - 1}"
+
+
+def song_session_facts(rows: list, starts: dict | None = None, bars: dict | None = None) -> dict:
+    """Facts for one song run from its saved note results. starts/bars map transcription_note_id to time and bar."""
+    starts, bars = starts or {}, bars or {}
+    total = len(rows)
+    correct = sum(row.result_type == "correct" for row in rows)
+    counts = Counter(row.result_type for row in rows)
+    wrong = Counter((row.expected_pitch, row.played_pitch) for row in rows
+                    if row.result_type == "wrong_pitch" and row.played_pitch is not None)
+    bar_mistakes = Counter(bars[row.transcription_note_id] for row in rows
+                           if row.result_type != "correct" and bars.get(row.transcription_note_id) is not None)
+    # Timing drift: on-time-pitch notes in song order; later notes ahead of earlier ones means speeding up.
+    timed = sorted((starts[row.transcription_note_id], row.timing_offset_ms) for row in rows
+                   if row.timing_offset_ms is not None and row.result_type in ("correct", "early", "late")
+                   and row.transcription_note_id in starts)
+    drift = 0
+    if len(timed) >= 9:
+        third = len(timed) // 3
+        drift = round(sum(o for _, o in timed[-third:]) / third - sum(o for _, o in timed[:third]) / third)
+    return {
+        "total": total, "correct": correct, "accuracy": round(100 * correct / total) if total else 0,
+        "early": counts["early"], "late": counts["late"], "missed": counts["missed"],
+        "drift_ms": drift,
+        "worst_bar": bar_mistakes.most_common(1)[0] if bar_mistakes else None,
+        "wrong_pairs": [[_name(e), _name(p), n] for (e, p), n in wrong.most_common(3)],
+    }
+
+
+def song_feedback(facts: dict) -> str:
+    """Deterministic end-of-song review: overall, tempo, the hardest bar, the commonest wrong key, what to do next."""
+    if not facts["total"]:
+        return "No notes were saved for this run, so there is nothing to review yet."
+    parts = [f"You played {facts['correct']} of {facts['total']} notes right ({facts['accuracy']}%)."]
+    if facts["drift_ms"] <= -200:
+        parts.append("You sped up as the song went on: keep the beat steady to the end.")
+    elif facts["drift_ms"] >= 200:
+        parts.append("You slowed down as the song went on: keep the pace up to the end.")
+    elif facts["early"] > max(2, facts["late"] * 2):
+        parts.append("You often pressed too early: wait for each note to reach the line.")
+    elif facts["late"] > max(2, facts["early"] * 2):
+        parts.append("You were often a little late: look one note ahead.")
+    if facts["wrong_pairs"]:
+        target, played, times = facts["wrong_pairs"][0]
+        parts.append(f"You played {played} where the song needs {target}" + (f" {times} times." if times > 1 else "."))
+    if facts["missed"]:
+        parts.append(f"{facts['missed']} note{'s were' if facts['missed'] != 1 else ' was'} missed.")
+    if facts["worst_bar"]:
+        bar, count = facts["worst_bar"]
+        parts.append(f"Bar {bar} had the most mistakes ({count}). Loop it slowly, then play the song through again.")
+    elif facts["accuracy"] >= 90:
+        parts.append("Great run. Try it at full speed or move to the next stage.")
+    return " ".join(parts)
+
+
+async def encourage(plain: str, passed: bool) -> dict:
+    """Ollama adds one encouraging sentence in front of the rule text; anything with a number or note name is dropped."""
     prompt = (
         "You are a kind piano teacher for a beginner. Write ONE short encouraging sentence (under 20 words) for a "
-        f"learner who {'passed' if facts['passed'] else 'has not passed yet'} and will now read this feedback: "
+        f"learner who {'passed' if passed else 'has not passed yet'} and will now read this feedback: "
         f"\"{plain}\". Do not mention any numbers, scores, or note names. Return JSON: {{\"message\": \"...\"}}"
     )
     text = ""
@@ -154,3 +210,12 @@ async def coach_message(facts: dict) -> dict:
     if not isinstance(text, str) or not (0 < len(text.strip()) <= 160) or re.search(r"\d|\b[A-G](#|b)?\b", text):
         return {"message": plain, "source": "rules"}
     return {"message": f"{text.strip()} {plain}", "source": "ollama"}
+
+
+async def coach_message(facts: dict) -> dict:
+    """Ollama adds one encouraging sentence; every fact comes from the rule text, which is also the fallback.
+
+    A small model rephrasing facts can swap note names (seen in testing), so the model may not state facts at all:
+    its sentence is dropped if it contains any number or note name.
+    """
+    return await encourage(rule_feedback(facts), facts["passed"])

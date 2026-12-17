@@ -82,6 +82,7 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
   const handledRunRef = useRef(false);
   const hitEventsRef = useRef<Set<number>>(new Set());
   const coachHits = useRef<CoachHit[]>([]);
+  const [coachReview, setCoachReview] = useState<string | null>(null);
 
   // Initialize playback controller
   const controller = usePlaybackController(events, mission.bpm || 100, false);
@@ -150,6 +151,7 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
           timing_offset_ms: note.timingOffsetMs === null ? null : Math.round(note.timingOffsetMs),
           transcription_note_id: events[index].note_id ?? null,
         })));
+        practiceApi.coachSession(session.data.id).then(reply => setCoachReview(reply.message)).catch(() => setCoachReview(''));
       } catch (error) {
         setAnalysisError(error instanceof Error ? error.message : 'Could not save your note analysis.');
       } finally {
@@ -187,6 +189,7 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
     }
     playedNotesRef.current = [];
     coachHits.current = [];
+    setCoachReview(null);
     hitEventsRef.current.clear();
     handledRunRef.current = false;
     setIsComplete(false);
@@ -460,6 +463,13 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
           </>
         )}
       </section>
+
+      {coachReview !== null && !controller.isPlaying && (
+        <section aria-label="Coach review" aria-live="polite" style={{ width: 'min(980px, 100%)', padding: '16px 20px', borderRadius: '12px', border: '1px solid var(--border-color)', background: 'var(--bg-card)' }}>
+          <h2 style={{ margin: '0 0 8px', fontSize: '1.05rem' }}>Coach</h2>
+          <p style={{ margin: 0 }}>{coachReview || 'Feedback is not available right now. Your score is saved.'}</p>
+        </section>
+      )}
 
       {songReview && !controller.isPlaying && (
         <section aria-label="Song review" style={{ width: 'min(980px, 100%)', padding: '16px 20px', borderRadius: '12px', border: '1px solid var(--border-color)', background: 'var(--bg-card)' }}>

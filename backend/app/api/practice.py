@@ -167,6 +167,30 @@ def save_note_results(
     return {"saved": len(results)}
 
 
+def session_review_facts(db: Session, session_id) -> dict:
+    """Facts for the end-of-song review, from the run's saved note results (also shown to the teacher)."""
+    from app.services.ai_coach.coaching_service import song_session_facts
+    rows = db.query(PracticeNoteResult).filter(PracticeNoteResult.practice_session_id == session_id).all()
+    note_ids = {row.transcription_note_id for row in rows} - {None}
+    notes = db.query(TranscriptionNote.id, TranscriptionNote.start_time, TranscriptionNote.measure_number).filter(
+        TranscriptionNote.id.in_(note_ids)).all() if note_ids else []
+    return song_session_facts(rows, {n.id: n.start_time for n in notes},
+                              {n.id: n.measure_number for n in notes if n.measure_number is not None})
+
+
+@router.post("/sessions/{session_id}/coach")
+async def coach_song_session(session_id: UUID, db: Session = Depends(get_db),
+                             current_user: User = Depends(get_current_user)):
+    """End-of-song coach review for one of the learner's own runs."""
+    from app.services.ai_coach.coaching_service import encourage, song_feedback
+    session = db.query(PracticeSession).filter(
+        PracticeSession.id == session_id, PracticeSession.user_id == current_user.id).first()
+    if session is None:
+        raise HTTPException(status_code=404, detail="Practice session not found")
+    facts = session_review_facts(db, session.id)
+    return {**await encourage(song_feedback(facts), facts["accuracy"] >= 80), "facts": facts}
+
+
 # ---------------------------------------------------------------------------
 # /practice/score  — per-segment scoring schemas
 # ---------------------------------------------------------------------------

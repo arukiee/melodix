@@ -56,6 +56,7 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
   usePracticeClock(state === 'playing');
   const [cue, setCue] = useState('');
   const coachHits = useRef<CoachHit[]>([]);
+  const [coachReview, setCoachReview] = useState<string | null>(null);
   const held = useRef(new Map<number, ScoreSegmentPayload['student_notes'][number]>());
   const [countIn, setCountIn] = useState(0);
   const [playheadPosition, setPlayheadPosition] = useState(0);
@@ -199,6 +200,7 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
         });
         await practiceApi.saveNoteResults(session.data.id, alignedResults);
         sessionId.current = session.data.id;
+        practiceApi.coachSession(session.data.id).then(reply => setCoachReview(reply.message)).catch(() => setCoachReview(''));
       }
       const notes = result.segment.error_tags.flatMap(({ classification }) =>
         classification === 'extra' ? [] : [{ result: classification }]);
@@ -225,6 +227,7 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
     setPlayheadPosition(0);
     playedNotesRef.current = [];
     coachHits.current = [];
+    setCoachReview(null);
     held.current.clear();
     setCue('');
     attemptStartRef.current = null;
@@ -386,6 +389,7 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
           {scoreResult && <strong style={{ color: '#86efac' }}>Accuracy: {(scoreResult.segment.accuracy_score * 100).toFixed(1)}%</strong>}
           {scoreError && <div style={{ color: '#fca5a5', marginTop: '6px' }}>{scoreError}</div>}
           {feedbackLines?.map((line, index) => <div key={index} style={{ marginTop: '6px' }}>{line}</div>)}
+          {coachReview !== null && <p aria-live="polite" style={{ marginTop: '10px', color: 'var(--text-primary, #fff)' }}><strong>Coach:</strong> {coachReview || 'Feedback is not available right now. Your score is saved.'}</p>}
           <div style={{ display: 'flex', gap: '10px', marginTop: '16px' }}>
             <button onClick={startAttempt} style={{ padding: '9px 16px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: '#fff', cursor: 'pointer' }}>Try again</button>
             {suggestedDrill && <button type="button" onClick={() => chooseDrill(suggestedDrill)}>Practise this mistake</button>}
