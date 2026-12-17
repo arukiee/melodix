@@ -34,6 +34,7 @@ export interface TeacherDashboardData {
   need_review_count: number;
   avg_accuracy: string;
   to_grade_count: number;
+  open_doubts_count: number;
   students: StudentSummary[];
 }
 
@@ -297,10 +298,6 @@ export const studentClassroomApi = {
     return res.data;
   },
 
-  askQuestion: async (assignmentId: string, question: string) => {
-    await apiClient.post(`/students/me/assignments/${assignmentId}/question`, { question });
-  },
-
   submitAssignment: async (assignmentId: string, data: { practice_session_id: string }): Promise<StudentAssignment> => {
     const res = await apiClient.post<StudentAssignment>(`/students/me/assignments/${assignmentId}/submit`, data);
     return res.data;
@@ -320,3 +317,31 @@ export async function recordPracticeSession(input: PracticeSessionInput): Promis
   const res = await apiClient.post<{ id: string }>('/students/me/sessions', input);
   return res.data;
 }
+
+export interface Doubt {
+  id: string;
+  class_id: string;
+  class_name: string;
+  student_id: string;
+  student_name: string;
+  assignment_id?: string | null;
+  assignment_title?: string | null;
+  song_id?: string | null;
+  bar?: number | null;
+  status: 'open' | 'answered';
+  updated_at: string;
+  messages: { author: string; from_teacher: boolean; body: string; created_at: string }[];
+}
+
+export const doubtsApi = {
+  mine: async (classId?: string): Promise<Doubt[]> =>
+    (await apiClient.get<Doubt[]>('/students/me/doubts', { params: classId ? { class_id: classId } : {} })).data,
+  ask: async (data: { class_id: string; body: string; assignment_id?: string }): Promise<Doubt> =>
+    (await apiClient.post<Doubt>('/students/me/doubts', data)).data,
+  followUp: async (doubtId: string, body: string): Promise<Doubt> =>
+    (await apiClient.post<Doubt>(`/students/me/doubts/${doubtId}/messages`, { body })).data,
+  inbox: async (status?: 'open' | 'answered'): Promise<Doubt[]> =>
+    (await apiClient.get<Doubt[]>('/teacher/doubts', { params: status ? { status } : {} })).data,
+  reply: async (doubtId: string, body: string): Promise<Doubt> =>
+    (await apiClient.post<Doubt>(`/teacher/doubts/${doubtId}/messages`, { body })).data,
+};

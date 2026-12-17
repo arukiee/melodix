@@ -24,6 +24,7 @@ import { StudentDetail } from './views/StudentDetail';
 import { Lessons } from './views/Lessons';
 import { UploadLesson } from './views/UploadLesson';
 import { Assignments } from './views/Assignments';
+import { Doubts } from './views/Doubts';
 import { CreateAssignment } from './views/CreateAssignment';
 import { Friends } from './views/Friends';
 import { StudentClassrooms } from './views/StudentClassrooms';
@@ -116,6 +117,7 @@ function AppRoutes() {
         <Route path="/teacher/lessons" element={<ProtectedRoute requiredRole="teacher"><Layout role="teacher"><Lessons /></Layout></ProtectedRoute>} />
         <Route path="/teacher/lessons/upload" element={<ProtectedRoute requiredRole="teacher"><Layout role="teacher"><UploadLesson /></Layout></ProtectedRoute>} />
         <Route path="/teacher/assignments" element={<ProtectedRoute requiredRole="teacher"><Layout role="teacher"><Assignments /></Layout></ProtectedRoute>} />
+        <Route path="/teacher/doubts" element={<ProtectedRoute requiredRole="teacher"><Layout role="teacher"><Doubts /></Layout></ProtectedRoute>} />
         <Route path="/teacher/assignments/create" element={<ProtectedRoute requiredRole="teacher"><Layout role="teacher"><CreateAssignment /></Layout></ProtectedRoute>} />
         <Route path="/teacher/analytics" element={<ProtectedRoute requiredRole="teacher"><Layout role="teacher"><TeacherDashboard /></Layout></ProtectedRoute>} />
 

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
-import { Music, Home, Compass, BarChart2, User, Users, FileText, ChevronDown, BookOpen, Layers, Search, Settings } from 'lucide-react';
+import { Music, Home, Compass, BarChart2, User, Users, FileText, ChevronDown, BookOpen, Layers, Search, Settings, MessageCircle } from 'lucide-react';
 import { useUser } from '../context/UserContext';
 import { AccessibilityPanel } from './AccessibilityPanel';
 import { UniversalSearch } from './Library/UniversalSearch';
@@ -37,6 +37,7 @@ export function Layout({ children, role = 'student' }: LayoutProps) {
     { name: 'Classes', path: '/teacher/classes', icon: <Layers size={20} /> },
     { name: 'Lessons', path: '/teacher/lessons', icon: <BookOpen size={20} /> },
     { name: 'Assignments', path: '/teacher/assignments', icon: <FileText size={20} /> },
+    { name: 'Questions', path: '/teacher/doubts', icon: <MessageCircle size={20} /> },
     { name: 'Analytics', path: '/teacher/analytics', icon: <BarChart2 size={20} /> },
     { name: 'Profile', path: '/profile', icon: <User size={20} /> },
   ];

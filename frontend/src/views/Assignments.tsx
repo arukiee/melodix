@@ -297,22 +297,6 @@ export function Assignments() {
 
                     {sub.coach_review && <p style={{ fontSize: '13px', color: '#d1d5db', margin: '8px 0 0' }}><strong>Coach review ·</strong> {sub.coach_review}</p>}
 
-                    {sub.student_question && <>
-                      <p>Question · {sub.student_question}</p>
-                      {sub.teacher_reply ? <p>Your reply · {sub.teacher_reply}</p> :
-                        <form onSubmit={async event => {
-                          event.preventDefault();
-                          const reply = String(new FormData(event.currentTarget).get('reply')).trim();
-                          if (!reply) return;
-                          try {
-                            const updated = await teacherApi.gradeSubmission(sub.id, { teacher_reply: reply });
-                            setSubmissions(items => items.map(item => item.id === sub.id ? updated : item));
-                          } catch { alert('Could not save your reply. Please try again.'); }
-                        }}>
-                          <Input label="Reply to student" id={'reply-' + sub.id} name="reply" required maxLength={1000} />
-                          <Button type="submit" variant="secondary">Send reply</Button>
-                        </form>}
-                    </>}
                     {sub.has_audio && (
                       <div style={{ marginTop: '12px' }}>
                         {audioUrls[sub.id] ? (
