@@ -14,7 +14,8 @@ import { practiceApi } from '../../api/practice';
 import { FocusKeyboard } from './FocusKeyboard';
 import { NoteRunway } from './NoteRunway';
 import { scoreNotes, type NoteResultType } from '../../services/noteScoring';
-import { buildMistakeDrill, timingCue } from '../../services/mistakeDrill';
+import { buildMistakeDrill } from '../../services/mistakeDrill';
+import { coachPress, type CoachHit } from '../../services/liveCoach';
 import { apiClient } from '../../api/client';
 import { audioEngine } from '../../services/audioEngine';
 import { noteFromName } from '../../services/pianoNotes';
@@ -54,6 +55,7 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
   const [state, setState] = useState<AttemptState>('ready');
   usePracticeClock(state === 'playing');
   const [cue, setCue] = useState('');
+  const coachHits = useRef<CoachHit[]>([]);
   const held = useRef(new Map<number, ScoreSegmentPayload['student_notes'][number]>());
   const [countIn, setCountIn] = useState(0);
   const [playheadPosition, setPlayheadPosition] = useState(0);
@@ -222,6 +224,7 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
     setDrillAccuracy(null);
     setPlayheadPosition(0);
     playedNotesRef.current = [];
+    coachHits.current = [];
     held.current.clear();
     setCue('');
     attemptStartRef.current = null;
@@ -264,7 +267,9 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
     const press = { note: event.note, onset: (event.onset - start) / 1000, velocity: event.velocity, duration: 0 };
     playedNotesRef.current.push(press);
     if (event.source !== 'microphone') held.current.set(event.pitch, press);
-    setCue(timingCue(events, playedNotesRef.current, tempoScale));
+    // Song time and the slowed BPM, so the coach compares against the tempo the learner chose.
+    const cue = coachPress(events, coachHits.current, event.note, press.onset * tempoScale, (mission.bpm || 60) * tempoScale);
+    setCue(cue);
   };
 
   const release = (pitch: number) => {

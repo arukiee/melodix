@@ -10,6 +10,7 @@ import { FocusKeyboard } from './FocusKeyboard';
 import { NoteRunway } from './NoteRunway';
 import { usePlaybackController } from '../../services/usePlaybackController';
 import { noteFromName } from '../../services/pianoNotes';
+import { coachPress, type CoachHit } from '../../services/liveCoach';
 import { usePracticeClock } from '../../hooks/usePracticeClock';
 
 interface PerformModeWorkspaceProps {
@@ -80,6 +81,7 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
   const playedNotesRef = useRef<Array<{ pitch: number; time: number }>>([]);
   const handledRunRef = useRef(false);
   const hitEventsRef = useRef<Set<number>>(new Set());
+  const coachHits = useRef<CoachHit[]>([]);
 
   // Initialize playback controller
   const controller = usePlaybackController(events, mission.bpm || 100, false);
@@ -90,7 +92,9 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
   const recordNote = (note: string, onset: number) => {
     if (!controller.isPlaying || runStartedAtRef.current === null) return;
     const pitch = noteFromName(note)?.midi ?? null;
-    if (pitch !== null) playedNotesRef.current.push({ pitch, time: controller.timeAt(onset) });
+    const time = controller.timeAt(onset);
+    if (pitch !== null) playedNotesRef.current.push({ pitch, time });
+    const cue = coachPress(events, coachHits.current, note, time);
 
     const activeTargetIndex = events.findIndex((event, index) =>
       !hitEventsRef.current.has(index) &&
@@ -105,10 +109,10 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
     );
     if (activeTargetIndex >= 0) {
       hitEventsRef.current.add(activeTargetIndex);
-      setFeedback('On target — keep going.');
+      setFeedback(cue || 'On target — keep going.');
       setCorrect(hitEventsRef.current.size);
     } else {
-      setFeedback(activeTarget ? `Try ${activeTarget.note} next.` : 'Keep going — watch the next note.');
+      setFeedback(cue || (activeTarget ? `Try ${activeTarget.note} next.` : 'Keep going — watch the next note.'));
     }
   };
 
@@ -182,6 +186,7 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
       performanceSession.current = undefined;
     }
     playedNotesRef.current = [];
+    coachHits.current = [];
     hitEventsRef.current.clear();
     handledRunRef.current = false;
     setIsComplete(false);

@@ -7,6 +7,7 @@ import type { PracticeMission, LyricAlignment } from '../../api/practice';
 import { FocusKeyboard } from './FocusKeyboard';
 import { NoteRunway } from './NoteRunway';
 import { noteFromName } from '../../services/pianoNotes';
+import { keyHint } from '../../services/liveCoach';
 import { usePracticeClock } from '../../hooks/usePracticeClock';
 
 function notesMatch(expected: string, played: string) {
@@ -60,6 +61,7 @@ export const LearnModeWorkspace: React.FC<LearnModeWorkspaceProps> = ({ mission,
   const chord = events.filter(event => event.relative_time === events[noteIndex]?.relative_time);
   const [wrongCount, setWrongCount] = useState(0);
   const [wrongNote, setWrongNote] = useState<string | null>(null);
+  const [hint, setHint] = useState('');
   const [isPlayingMelody, setIsPlayingMelody] = useState(false);
   const [previewTime, setPreviewTime] = useState<number>();
   const starts = React.useMemo(() => phraseStarts(events), [events]);
@@ -125,6 +127,7 @@ export const LearnModeWorkspace: React.FC<LearnModeWorkspaceProps> = ({ mission,
   const advance = (count: number) => {
     const nextIndex = noteIndex + count;
     setWrongNote(null);
+    setHint('');
     if (loop && nextIndex >= (starts[page + 1] ?? events.length)) {
       setNoteIndex(starts[page]);
       return;
@@ -145,6 +148,7 @@ export const LearnModeWorkspace: React.FC<LearnModeWorkspaceProps> = ({ mission,
       wrongCountRef.current += 1;
       setWrongCount(wrongCountRef.current);
       setWrongNote(note);
+      setHint(keyHint(current.note, note));
       setTimeout(() => setWrongNote(null), 260);
       return;
     }
@@ -198,8 +202,8 @@ export const LearnModeWorkspace: React.FC<LearnModeWorkspaceProps> = ({ mission,
         wrongNote={wrongNote}
         onPianoNote={note => handleNotePlay(note.name)}
       />
-      <div style={{ color: 'var(--text-secondary, #9ca3af)', fontSize: '0.8rem' }}>
-        {chord.length > 1 ? chord.map(event => event.note).join(' + ') : noteIndex < events.length ? 'Play the highlighted key. Take your time.' : `Lesson complete · ${score}%`}
+      <div role="status" style={{ color: 'var(--text-secondary, #9ca3af)', fontSize: '0.8rem' }}>
+        {hint && chord.length <= 1 ? hint : chord.length > 1 ? chord.map(event => event.note).join(' + ') : noteIndex < events.length ? 'Play the highlighted key. Take your time.' : `Lesson complete · ${score}%`}
       </div>
     </main>
   );
