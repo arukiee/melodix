@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { letters, localVerdict, verdictFor } from '../src/services/pilotCards.js';
+import { letters, localVerdict, onsetWord, timedVerdict, verdictFor } from '../src/services/pilotCards.js';
 
 test('pattern credit maps to Got it, Almost and Try again', () => {
   assert.equal(verdictFor(true, 1), 'got_it');
@@ -20,4 +20,12 @@ test('retries are judged like the server: position by position', () => {
 test('prompts show letter names only', () => {
   assert.equal(letters('Meet middle C (C4). Tap C4.'), 'Meet middle C. Tap C.');
   assert.equal(letters('Choose C4, D4 or E4.'), 'Choose C, D or E.');
+});
+
+test('falling notes count only near the line', () => {
+  const target = ['C4', 'D4', 'E4'];
+  assert.equal(timedVerdict(target, [0, -250, 250], target), 'got_it');
+  assert.equal(timedVerdict(target, [0, 251, -400], target), 'almost');
+  assert.equal(timedVerdict(['-', '-', '-'], [0, 0, 0], target), 'try_again');
+  assert.deepEqual([onsetWord(10), onsetWord(-300), onsetWord(300), onsetWord(undefined)], ['On time', 'Early', 'Late', 'Missed']);
 });

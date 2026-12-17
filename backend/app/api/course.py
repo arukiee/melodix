@@ -410,8 +410,7 @@ def _drill_run_score(db: Session, user_id, lesson: CurriculumLesson, exercises=N
 
 def _pilot_scored(exercise) -> bool:
     concept = (exercise.content or {}).get("concept") or {}
-    # shortcut: falling phrases are not scored until the falling-note step adds timed scoring.
-    return concept.get("mode") == "scored" and exercise.exercise_type != "falling_phrase"
+    return concept.get("mode") == "scored"
 
 
 def _require_pilot_learner(user: User):
@@ -432,7 +431,11 @@ def _complete_pilot(db: Session, user: User, payload) -> dict:
             "pass_score": PASS_SCORE, "xp_awarded": 0, "next_lesson_slug": None}
 
 
-def _pilot_answer(db: Session, user: User, exercise: CurriculumExercise, answer: str, response_time_ms) -> dict:
+PILOT_ONSET_WINDOW_MS = 250  # on-screen taps land late; the song player's 150 ms fails most beginners
+
+
+def _pilot_answer(db: Session, user: User, exercise: CurriculumExercise, answer: str, response_time_ms,
+                  onset_errors_ms=()) -> dict:
     """Save the first answer to a scored pilot card in this run; later answers return that verdict unsaved."""
     _require_pilot_learner(user)
     if not _pilot_scored(exercise):
@@ -448,14 +451,18 @@ def _pilot_answer(db: Session, user: User, exercise: CurriculumExercise, answer:
         return {"id": str(first.id), "is_correct": first.correct, "credit": first.credit,
                 "skill_key": first.skill_key, "already_answered": True}
     given = (answer or "").strip().upper()
-    if exercise.exercise_type == "pattern":
+    if exercise.exercise_type in ("pattern", "falling_phrase"):
+        timed = exercise.exercise_type == "falling_phrase"
         targets = [str(note).upper() for note in concept["notes"]]
         played = [note.strip() for note in given.split(",")] if given else []
-        if len(played) != len(targets):
+        if len(played) != len(targets) or (timed and len(onset_errors_ms) != len(targets)):
             raise HTTPException(status_code=422, detail=f"Play all {len(targets)} notes first")
-        hits = [note == target for note, target in zip(played, targets)]
-        correct, credit, skill_key = all(hits), sum(hits) / len(hits), f"pattern:{'-'.join(targets)}"
-        notes = [CourseLessonAttempt(user_id=user.id, lesson_id=PILOT_ID, step="pattern", target_note=target,
+        # A missed note is sent as "-" with any error; a timed note also has to land near the line.
+        hits = [note == target and (not timed or abs(error) <= PILOT_ONSET_WINDOW_MS)
+                for note, target, error in zip(played, targets, onset_errors_ms if timed else targets)]
+        correct, credit = all(hits), sum(hits) / len(hits)
+        skill_key = f"{exercise.exercise_type}:{'-'.join(targets)}"
+        notes = [CourseLessonAttempt(user_id=user.id, lesson_id=PILOT_ID, step=exercise.exercise_type, target_note=target,
                                      played_note=note[:8], correct=hit) for note, target, hit in zip(played, targets, hits)]
     else:
         target = str(concept["target_note"]).upper()
@@ -666,7 +673,7 @@ def submit_course_attempt(
 ):
     exercise = db.query(CurriculumExercise).filter(CurriculumExercise.id == payload.exercise_id).first()
     if exercise is not None and exercise.lesson_id == PILOT_ID:
-        return _pilot_answer(db, current_user, exercise, payload.answer_given, payload.response_time_ms)
+        return _pilot_answer(db, current_user, exercise, payload.answer_given, payload.response_time_ms, payload.tap_errors_ms)
     _require_playable(current_user.id)
     if exercise is None:
         from fastapi import HTTPException
