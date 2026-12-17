@@ -328,7 +328,7 @@ def track_melody(
         hop_length=CREPE_HOP_LENGTH,
         fmin=32.70,                          # C1
         fmax=2093.00,                        # C7
-        model="full",
+        model="tiny",
         return_periodicity=True,
         batch_size=512,
         device=device,
