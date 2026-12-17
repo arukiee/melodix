@@ -13,6 +13,7 @@ from app.models.user import User
 from app.models.practice_session import PracticeSession
 from app.models.practice_note_result import PracticeNoteResult
 from app.models.song import Song
+from app.models.processing_job import ProcessingJob
 from app.models.transcription import Transcription
 from app.models.transcription_note import TranscriptionNote
 from app.services.song_patterns import song_review_rounds
@@ -28,6 +29,7 @@ from app.services.music_engine.practice_session_service import (
     record_job_score,
     start_job_session,
     complete_song_mission,
+    curriculum_for_job,
     curriculum_for_song,
     arrangement_status,
     reviewable_midi,
@@ -75,6 +77,21 @@ def _visible_song(db: Session, song_id: UUID, user: User) -> Song:
     if not song or song.deleted_at or not (song.is_public or song.created_by == user.id):
         raise HTTPException(status_code=404, detail="Song not found")
     return song
+
+
+def _own_job(db: Session, job_id: UUID, user: User) -> None:
+    """A processed job (and the private song made from it) exists only for the user who ran it."""
+    if not db.query(ProcessingJob.id).filter(ProcessingJob.id == job_id, ProcessingJob.user_id == user.id).first():
+        raise HTTPException(status_code=404, detail="Processing job not found.")
+
+
+def _mission_reference(curriculum: dict, mission_id: str, tempo_scale: float) -> list[dict]:
+    """The server's own notes for a mission, so a client cannot score against notes it chose."""
+    mission = next((m for level in curriculum["levels"] for m in level["missions"] if m["id"] == mission_id), None)
+    if not mission or not mission["expectedEvents"]:
+        raise HTTPException(status_code=409, detail="This part is unavailable. Reopen the song.")
+    return [{"note": e["note"], "onset": e["relative_time"] / tempo_scale,
+             "duration": e["duration"] / tempo_scale, "velocity": 64} for e in mission["expectedEvents"]]
 
 
 def _check_arrangement(db: Session, song: Song, reviewed: str | None, mission: str | None):
@@ -305,6 +322,7 @@ def get_job_practice(
     current_user: User = Depends(get_current_user),
 ):
     """Start or resume practice for the curriculum created from this job."""
+    _own_job(db, job_id, current_user)
     try:
         return start_job_session(db, current_user.id, job_id)
     except LookupError as exc:
@@ -323,6 +341,7 @@ def update_job_mission(
         raise HTTPException(status_code=400, detail="Only completed or in_progress mission updates are supported")
     if payload.status == "in_progress":
         return get_job_practice(job_id, db, current_user)
+    _own_job(db, job_id, current_user)
     try:
         return complete_job_mission(db, current_user.id, job_id, mission_id, payload.score)
     except LookupError as exc:
@@ -352,15 +371,15 @@ def score_practice_segment(
         _check_arrangement(db, song, payload.reviewed_mission_id, payload.mission_id)
         if payload.mission_id:
             _, lesson = curriculum_for_song(db, song.id)
-            mission = next((m for level in lesson["levels"] for m in level["missions"]
-                            if m["id"] == payload.mission_id), None)
-            if not mission or not mission["expectedEvents"]:
-                raise HTTPException(status_code=409, detail="This part is unavailable. Reopen the song.")
-            reference_dicts = [
-                {"note": e["note"], "onset": e["relative_time"] / payload.tempo_scale,
-                 "duration": e["duration"] / payload.tempo_scale, "velocity": 64}
-                for e in mission["expectedEvents"]
-            ]
+            reference_dicts = _mission_reference(lesson, payload.mission_id, payload.tempo_scale)
+    else:
+        _own_job(db, payload.processing_job_id, current_user)
+        if payload.mission_id:
+            try:
+                _, curriculum = curriculum_for_job(db, payload.processing_job_id)
+            except LookupError as exc:
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
+            reference_dicts = _mission_reference(curriculum, payload.mission_id, payload.tempo_scale)
 
     seg_score = score_segment(
         segment_id     = payload.segment_id,

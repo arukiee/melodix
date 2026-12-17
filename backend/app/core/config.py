@@ -1,10 +1,12 @@
 from typing import Annotated, Optional, ClassVar
 from uuid import UUID
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from functools import lru_cache
 
 import os
+
+DEFAULT_SECRET_KEY = "supersecretkey_please_change_in_production"
 
 class Settings(BaseSettings):
     env_file: ClassVar[str] = ".env.docker" if os.getenv("ENVIRONMENT") == "container" else ".env"
@@ -23,9 +25,16 @@ class Settings(BaseSettings):
         return [part.strip() for part in value.split(",") if part.strip()] if isinstance(value, str) else value
 
     # Core Security
-    SECRET_KEY: str = "supersecretkey_please_change_in_production"
+    SECRET_KEY: str = DEFAULT_SECRET_KEY
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7 # 7 days
+
+    @model_validator(mode="after")
+    def _require_real_secret(self):
+        # The default key is public in the source, so tokens signed with it can be forged.
+        if self.SECRET_KEY == DEFAULT_SECRET_KEY and self.ENVIRONMENT not in {"development", "test"}:
+            raise ValueError("Set SECRET_KEY: the default key is only allowed when ENVIRONMENT is development or test.")
+        return self
 
     # Databases & Cache
     DATABASE_URL: str = "sqlite:///./test.db"
