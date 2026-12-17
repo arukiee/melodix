@@ -200,7 +200,7 @@ export const courseApi = {
     const response = await apiClient.post('/api/v1/course/attempts', payload);
     return response.data;
   },
-  submitExerciseAttempt: async (exerciseId: string, answer: string, tapErrorsMs: number[] = [], responseTimeMs: number | null = null): Promise<{ is_correct: boolean; skill_key: string }> =>
+  submitExerciseAttempt: async (exerciseId: string, answer: string, tapErrorsMs: number[] = [], responseTimeMs: number | null = null): Promise<{ is_correct: boolean; skill_key: string; credit?: number | null; already_answered?: boolean }> =>
     (await apiClient.post('/api/v1/course/attempts', {
       exercise_id: exerciseId, answer_given: answer, input_source: 'on_screen', notes_played: [],
       response_time_ms: responseTimeMs, hints_used: 0, replays_used: 0, tap_errors_ms: tapErrorsMs,

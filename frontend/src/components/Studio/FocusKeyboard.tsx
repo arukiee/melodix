@@ -15,6 +15,8 @@ interface FocusKeyboardProps {
   melody?: boolean;
   onRelease?: (pitch: number) => void;
   midiRange?: { start: number; end: number };
+  /** Only these keys sound and answer; the rest are shown greyed out. */
+  playableNotes?: string[];
   activeNote?: string | PianoNote;
   wrongNote?: string | PianoNote | null;
   onNotePlay?: (note: string) => void;
@@ -22,7 +24,7 @@ interface FocusKeyboardProps {
   onNoteEvent?: (event: NoteEvent) => void;
 }
 
-export function FocusKeyboard({ notes, instruments, melody, onRelease, screenOnly, activeNote, wrongNote, onNotePlay, onPianoNote, onNoteEvent, hideNoteLabels = false, midiRange }: FocusKeyboardProps & { hideNoteLabels?: boolean }) {
+export function FocusKeyboard({ notes, instruments, melody, onRelease, screenOnly, activeNote, wrongNote, onNotePlay, onPianoNote, onNoteEvent, hideNoteLabels = false, midiRange, playableNotes }: FocusKeyboardProps & { hideNoteLabels?: boolean }) {
   const [activeKeys, setActiveKeys] = useState<Set<number>>(new Set());
   const [startMidi, setStartMidi] = useState(60);
   const eventRef = useRef(onNoteEvent);
@@ -33,6 +35,8 @@ export function FocusKeyboard({ notes, instruments, melody, onRelease, screenOnl
   onPianoNoteRef.current = onPianoNote;
   const active = typeof activeNote === 'string' ? noteFromName(activeNote) : activeNote;
   const wrong = typeof wrongNote === 'string' ? noteFromName(wrongNote) : wrongNote;
+  const playable = useMemo(() => playableNotes && new Set(playableNotes.map(name => noteFromName(name)?.midi)), [playableNotes]);
+  const locked = (midi: number) => !!playable && !playable.has(midi);
   const range = useMemo(() => {
     if (midiRange) return midiRange;
     if (!instruments || !notes.length) return { start: startMidi, end: startMidi + 12 };
@@ -49,10 +53,10 @@ export function FocusKeyboard({ notes, instruments, melody, onRelease, screenOnl
     const map: Record<string, PianoNote> = {};
     keys.forEach(key => {
       const note = noteForKeyboardKey(key, range.start, range.end);
-      if (note) map[key] = note;
+      if (note && !(playable && !playable.has(note.midi))) map[key] = note;
     });
     return map;
-  }, [range.end, range.start]);
+  }, [playable, range.end, range.start]);
   const laptopKeyForMidi = (midi: number) => screenOnly ? undefined : Object.entries(keyMap).find(([, mapped]) => mapped.midi === midi)?.[0];
 
   const voices = useRef(new Map<number, () => void>());
@@ -74,6 +78,7 @@ export function FocusKeyboard({ notes, instruments, melody, onRelease, screenOnl
   }, []);
 
   const playKey = async (note: PianoNote, event = noteEvent(note.name, note.midi, 100, 'on_screen')) => {
+    if (locked(note.midi)) return;
     // Mark the key pressed before awaiting audio: a quick tap's keyup can land during init and would leave it stuck.
     setActiveKeys(previous => new Set(previous).add(note.midi));
     onPianoNoteRef.current?.(note);
@@ -127,7 +132,8 @@ export function FocusKeyboard({ notes, instruments, melody, onRelease, screenOnl
         <button
           type="button"
           aria-label={`${note.name}${active?.midi === note.midi ? ', target note' : ''}${wrong?.midi === note.midi ? ', wrong key' : ''}`}
-          className={`${styles.whiteKey} ${active?.midi === note.midi ? styles.target : ''} ${wrong?.midi === note.midi ? styles.wrong : ''} ${activeKeys.has(midi) ? styles.pressed : ''}`}
+          disabled={locked(midi)}
+          className={`${styles.whiteKey} ${locked(midi) ? styles.locked : ''} ${active?.midi === note.midi ? styles.target : ''} ${wrong?.midi === note.midi ? styles.wrong : ''} ${activeKeys.has(midi) ? styles.pressed : ''}`}
           onMouseDown={() => void playKey(note)}
           onKeyDown={event => { if ((event.key === 'Enter' || event.key === ' ') && !event.repeat) { event.preventDefault(); event.stopPropagation(); void playKey(note); } }}
           onMouseUp={() => releaseKey(midi)}
@@ -137,14 +143,16 @@ export function FocusKeyboard({ notes, instruments, melody, onRelease, screenOnl
           onTouchCancel={() => releaseKey(midi)}
         >
           <small>{laptopKeyForMidi(midi)?.toUpperCase() ?? ''}</small>
-          {!hideNoteLabels && <span>{note.name}</span>}
+          {/* A limited keyboard is the course pilot, which shows letter names only. */}
+          {!hideNoteLabels && <span>{playable ? note.name.replace(/\d+$/, '') : note.name}</span>}
         </button>
         {blackNote && (
           <button
             type="button"
             aria-label={blackNote.name}
             onKeyDown={event => { if ((event.key === 'Enter' || event.key === ' ') && !event.repeat) { event.preventDefault(); event.stopPropagation(); void playKey(blackNote); } }}
-            className={`${styles.blackKey} ${activeKeys.has(blackNote.midi) ? styles.pressed : ''} ${active?.midi === blackNote.midi ? styles.target : ''} ${wrong?.midi === blackNote.midi ? styles.wrong : ''}`}
+            disabled={locked(blackNote.midi)}
+            className={`${styles.blackKey} ${locked(blackNote.midi) ? styles.locked : ''} ${activeKeys.has(blackNote.midi) ? styles.pressed : ''} ${active?.midi === blackNote.midi ? styles.target : ''} ${wrong?.midi === blackNote.midi ? styles.wrong : ''}`}
             onMouseDown={() => void playKey(blackNote)}
             onMouseUp={() => releaseKey(blackNote.midi)}
             onMouseLeave={event => { if (event.buttons) releaseKey(blackNote.midi); }}
@@ -164,7 +172,9 @@ export function FocusKeyboard({ notes, instruments, melody, onRelease, screenOnl
       {instruments && <InstrumentInput melody={!!melody}
         onEvent={event => void playKey(noteFromMidi(event.pitch), event)}
         onRelease={releaseKey} />}
-      {!screenOnly && <p className={styles.keyboardHint}>A S D F G H J K L ; ' = white keys · W E T Y U O P = black keys</p>}
+      {!screenOnly && <p className={styles.keyboardHint}>{playable
+        ? Object.entries(keyMap).sort(([, a], [, b]) => a.midi - b.midi).map(([key, note]) => hideNoteLabels ? key.toUpperCase() : `${key.toUpperCase()} = ${note.name.replace(/\d+$/, '')}`).join(' · ')
+        : "A S D F G H J K L ; ' = white keys · W E T Y U O P = black keys"}</p>}
       <div className={styles.keyboard} aria-label="Focus piano keyboard">{whiteKeys}</div>
     </section>
   );

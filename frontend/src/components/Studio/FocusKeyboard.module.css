@@ -121,3 +121,9 @@
   .keyWrap { flex-basis: 12.5%; min-width: 36px; }
   .blackKey { height: 92px; width: 24px; right: -12px; }
 }
+
+.whiteKey.locked,
+.blackKey.locked {
+  cursor: not-allowed;
+  opacity: 0.35;
+}
