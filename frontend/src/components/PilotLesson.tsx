@@ -74,7 +74,8 @@ export function PilotLesson({ lesson }: { lesson: InteractiveCourseLesson }) {
     setBusy(true); setError('');
     try {
       const saved = await courseApi.submitExerciseAttempt(exercise.id, notes.join(','), [], Math.round(performance.now() - shownAt.current));
-      setVerdict(verdictFor(saved.is_correct, saved.credit));
+      // After a reload the server keeps the run's first answer; judge this press on its own so the feedback matches it.
+      setVerdict(saved.already_answered ? localVerdict(notes, target) : verdictFor(saved.is_correct, saved.credit));
       setAnswered(true);
     } catch {
       setError('Your answer could not be saved. Check your connection and try again.');

@@ -29,8 +29,8 @@ export function Course() {
     <section style={{ maxWidth: 560, margin: '0 auto' }}>
       <h1>{course.title}</h1>
       <h2>{course.modules[0].units[0].title}</h2>
-      <p>Meet C4, D4 and E4. See how you’ll find each key by name and sound, then play a three-note pattern.</p>
-      <p>This is a read-only preview. Sound, piano keys and scoring aren’t available yet. Your progress stays the same.</p>
+      <p>Meet C, D and E. Find each key by name and by sound, then play a three-note pattern.</p>
+      <p>This is a trial of the new Unit 1. Your answers and stars are saved, but your XP and course progress stay the same.</p>
       <Link to={course.continue_target.href}>{course.continue_target.label}</Link>
     </section>
   );
