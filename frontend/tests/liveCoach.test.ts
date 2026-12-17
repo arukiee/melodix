@@ -1,3 +1,4 @@
+// Run: npx tsc --ignoreConfig --target ES2023 --lib ES2023,DOM --module NodeNext --moduleResolution NodeNext --outDir node_modules/.tmp/coach-tests --skipLibCheck --types node tests/liveCoach.test.ts src/services/liveCoach.ts src/services/pianoNotes.ts && node --test node_modules/.tmp/coach-tests/tests/liveCoach.test.js
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { coachPress, keyHint, paceCue, type CoachHit } from '../src/services/liveCoach.js';
