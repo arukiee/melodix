@@ -2,6 +2,7 @@ from pydantic import BaseModel
 from typing import Optional
 
 class SearchResult(BaseModel):
+    arrangement_status: str = "unavailable"
     id: str
     title: str
     artist: str

@@ -1,0 +1,106 @@
+.coursePath, .courseFlow {
+  --mint: #74e6b0;
+  --ink: #0c2019;
+  color: var(--text-primary);
+  margin: auto;
+  width: min(100%, 680px);
+  padding-bottom: 48px;
+}
+.coursePath header {
+  border-radius: 24px;
+  padding: clamp(18px, 4vw, 32px);
+  background: linear-gradient(115deg, #134539, #102722);
+  color: #fff;
+}
+.coursePath header h1 { font-size: clamp(22px, 4vw, 30px); margin: 6px 0 20px; }
+.coursePath a { color: inherit; }
+.coursePath header > a, .courseFlow button.next, .courseFlow [aria-label="Lesson result"] > button:first-of-type {
+  display: inline-block;
+  background: var(--mint);
+  color: var(--ink);
+  text-decoration: none;
+  font-weight: 750;
+  border: none;
+  padding: 14px 22px;
+  border-radius: 14px;
+  box-shadow: 0 4px #329c71;
+}
+.coursePath header p { margin: 18px 0 0; font-size: 14px; }
+.coursePath details { margin-top: 16px; }
+.coursePath summary { cursor: pointer; padding: 10px; font-weight: 650; }
+.courseUnit { padding: 28px 8px 0; }
+.courseUnit h2 { font-size: 18px; padding: 0 0 14px; border-bottom: 1px solid var(--border-color); }
+.courseUnit h2 small { float: right; color: var(--text-secondary); font-weight: 500; }
+.courseUnit > div { width: min(100%, 430px); margin: auto; }
+.courseUnit button {
+  display: grid;
+  grid-template-columns: 60px 1fr;
+  grid-template-rows: auto auto;
+  column-gap: 18px;
+  width: 100%;
+  text-align: left;
+  padding: 14px 0;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  position: relative;
+}
+.courseUnit button strong { align-self: end; font-size: 16px; }
+.courseUnit button span { color: var(--text-secondary); margin-top: 4px; }
+.courseUnit button svg {
+  align-self: center;
+  grid-row: span 2;
+  width: 56px;
+  height: 56px;
+  padding: 15px;
+  border-radius: 50%;
+  background: #27312f;
+  color: #adbbb7;
+  box-shadow: 0 5px #19201e;
+}
+.courseUnit > div:not(:last-child) button::after {
+  content: "";
+  position: absolute;
+  top: 76px;
+  left: 26px;
+  height: 20px;
+  border-left: 4px dotted #52675e;
+}
+.courseUnit button:not([aria-disabled="true"]) svg { background: var(--mint); color: var(--ink); box-shadow: 0 5px #329c71; }
+.courseUnit button[aria-current] svg { outline: 3px solid #74e6b055; outline-offset: 6px; }
+.courseUnit button:hover strong { text-decoration: underline; }
+.courseFlow { width: min(100%, 760px); padding: 22px 16px 40px; text-align: center; }
+.courseFlow > header { display: flex; align-items: center; gap: 18px; margin-bottom: clamp(24px, 6vh, 60px); }
+.courseFlow progress { flex: 1; width: 0; height: 12px; accent-color: var(--mint); }
+.courseFlow h1 { font-size: 15px; font-weight: 500; color: var(--text-secondary); }
+.courseFlow h2, .courseFlow h3 { margin: 12px 0; font-size: clamp(23px, 4vw, 32px); }
+.courseFlow p { margin: 14px auto; line-height: 1.5; }
+.courseFlow svg[viewBox="0 0 320 180"] { margin: 18px auto; max-width: 290px !important; }
+.courseFlow :where(button:not([aria-label]),select) {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-hover);
+  color: inherit;
+  border-radius: 12px;
+  padding: 12px 16px;
+  font: inherit;
+  font-weight: 600;
+  min-height: 44px;
+  cursor: pointer;
+}
+.courseFlow button:disabled { opacity: .6; cursor: default; }
+.courseFlow [role="group"], .courseFlow [aria-label="Song notes"], .courseFlow fieldset { justify-content: center; }
+.courseFlow [role="status"] { font-weight: 650; }
+.courseFlow [aria-label="Song player"] { min-width: 0; grid-template-columns: minmax(0,1fr); }
+.courseFlow [aria-label="Song notes"] { margin-block: 12px !important; }
+.courseFlow [aria-label="Song notes"] [aria-current] { color: var(--mint); border-color: currentColor !important; }
+.courseFlow [aria-label="Focus piano keyboard"] { padding-inline: 0; margin: 16px auto; }
+.courseFlow [aria-label="Focus piano keyboard"] > div { flex-basis: 12.5%; min-width: 35px; }
+.courseFlow section:has(> [aria-label="Focus piano keyboard"]) > p { display: none; }
+.courseFlow .playActions { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 56px; }
+@media (max-width: 500px) {
+  .courseFlow { padding: 12px; }
+  .courseFlow > header { gap: 10px; }
+  .courseFlow [aria-label="Note names"] button { min-width: 56px !important; }
+  .courseFlow [aria-label="Focus piano keyboard"] button[aria-label*="#"] { width: 23px; right: -12px; }
+}

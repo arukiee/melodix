@@ -34,10 +34,7 @@ export interface NoteScore {
 const GAP_COST = 0.75; // a miss plus an extra (1.5) costs more than one wrong key (1)
 const CHORD_WINDOW_S = 0.05;
 
-/**
- * Align played notes to the expected notes with dynamic time warping (an edit-distance DP that
- * allows misses and extras), so one early or extra note cannot shift every later match.
- */
+// Weighted edit distance on pitch. Timing is scored after traceback.
 function alignNotes(expected: ExpectedNote[], played: PlayedNote[]): Array<[number | null, number | null]> {
   const rows = expected.length;
   const cols = played.length;
@@ -45,8 +42,7 @@ function alignNotes(expected: ExpectedNote[], played: PlayedNote[]): Array<[numb
   for (let i = 1; i <= rows; i += 1) {
     for (let j = 1; j <= cols; j += 1) {
       const pitchCost = expected[i - 1].pitch === played[j - 1].pitch ? 0 : 1;
-      const timeCost = 0.5 * Math.min(1, Math.abs(played[j - 1].time - expected[i - 1].startTime) / 2);
-      cost[i][j] = Math.min(cost[i - 1][j - 1] + pitchCost + timeCost, cost[i - 1][j] + GAP_COST, cost[i][j - 1] + GAP_COST);
+      cost[i][j] = Math.min(cost[i - 1][j - 1] + pitchCost, cost[i - 1][j] + GAP_COST, cost[i][j - 1] + GAP_COST);
     }
   }
   const path: Array<[number | null, number | null]> = [];
@@ -55,8 +51,14 @@ function alignNotes(expected: ExpectedNote[], played: PlayedNote[]): Array<[numb
   while (i > 0 || j > 0) {
     if (i > 0 && j > 0) {
       const pitchCost = expected[i - 1].pitch === played[j - 1].pitch ? 0 : 1;
-      const timeCost = 0.5 * Math.min(1, Math.abs(played[j - 1].time - expected[i - 1].startTime) / 2);
-      if (Math.abs(cost[i][j] - (cost[i - 1][j - 1] + pitchCost + timeCost)) < 1e-9) {
+      // Resolve indistinguishable repeated pitches without charging timing as an edit.
+      if (i > 1 && !pitchCost && expected[i - 2].pitch === expected[i - 1].pitch &&
+          cost[i][j] === cost[i - 1][j] + GAP_COST &&
+          played[j - 1].time < (expected[i - 2].startTime + expected[i - 1].startTime) / 2) {
+        path.push([--i, null]);
+        continue;
+      }
+      if (Math.abs(cost[i][j] - (cost[i - 1][j - 1] + pitchCost)) < 1e-9) {
         path.push([i - 1, j - 1]); i -= 1; j -= 1; continue;
       }
     }
@@ -89,9 +91,18 @@ export function scoreNotes(
   // Order chord tones by pitch so simultaneous notes line up whichever key went down first.
   const order = expected.map((_, index) => index)
     .sort((a, b) => expected[a].startTime - expected[b].startTime || expected[a].pitch - expected[b].pitch);
-  const sortedPlayed = [...played]
-    .sort((a, b) => Math.round(a.time / CHORD_WINDOW_S) - Math.round(b.time / CHORD_WINDOW_S) || a.pitch - b.pitch || a.time - b.time);
   const sortedExpected = order.map(index => expected[index]);
+  const sortedPlayed = [...played];
+  for (let i = 0; i < sortedExpected.length; ) {
+    const onset = sortedExpected[i].startTime;
+    const start = i++;
+    while (i < sortedExpected.length && sortedExpected[i].startTime === onset) i++;
+    if (i - start < 2) continue;
+    const slots = played.flatMap((note, j) => Math.abs(note.time - onset) <= toleranceMs / 1000 ? [j] : []);
+    if (slots.length < 2 || played[slots[slots.length - 1]].time - played[slots[0]].time > toleranceMs / 1000) continue;
+    const tones = slots.map(j => played[j]).sort((a, b) => a.pitch - b.pitch);
+    slots.forEach((j, k) => { sortedPlayed[j] = tones[k]; });
+  }
 
   const notes: NoteResult[] = new Array(expected.length);
   const extraNotes: PlayedNote[] = [];

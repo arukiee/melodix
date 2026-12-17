@@ -5,6 +5,7 @@ from uuid import UUID
 
 
 class SongSchema(BaseModel):
+    arrangement_status: str = "unavailable"
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID

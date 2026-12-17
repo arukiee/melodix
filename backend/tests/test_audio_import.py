@@ -53,3 +53,50 @@ def test_audio_upload_rejects_non_audio():
     res = client.post("/api/v1/import/audio", headers={"Authorization": f"Bearer {token}"},
                       files={"file": ("notes.txt", io.BytesIO(b"hello" * 100), "text/plain")})
     assert res.status_code == 415
+
+
+def test_private_two_hand_midi_requires_review_and_keeps_the_source_score():
+    from pathlib import Path
+    import secrets
+
+    client = TestClient(create_app())
+
+    def register():
+        email = f"piano_{uuid.uuid4()}@example.com"
+        password = secrets.token_urlsafe(18)
+        res = client.post("/auth/register", json={"email": email, "password": password, "full_name": "Piano"})
+        assert res.is_success, res.text
+        token = client.post("/auth/login", data={"username": email, "password": password}).json()["access_token"]
+        return {"Authorization": f"Bearer {token}"}
+
+    owner, peer = register(), register()
+    fixture = Path(__file__).parents[1] / "app" / "tests" / "fixtures" / "Two Lanterns.mid"
+    imported = client.post("/api/v1/import/commit", headers=owner,
+                           files={"file": (fixture.name, fixture.read_bytes(), "audio/midi")})
+    assert imported.is_success, imported.text
+    song = imported.json()["song_id"]
+    path = f"/api/v1/practice/songs/{song}"
+    for headers, visible in [(owner, True), (peer, False)]:
+        library = client.get("/songs", headers=headers).json()
+        assert any(row["id"] == song for row in library) == visible
+    assert client.get(path, headers=peer).status_code == 404
+    lesson = client.get(path, headers=owner).json()
+    assert lesson["review_required"]
+    mission = lesson["levels"][0]["missions"][0]
+    target = mission["id"]
+    presses = [{"note": name, "onset": i / 0.75} for i, name in enumerate(["E4", "G4", "A4", "F4"])]
+    payload = dict(segment_id=target, song_id=song, mission_id=target, tempo_scale=0.75,
+                   student_notes=presses, reference_notes=[{"note": "A1", "onset": 0}])
+    score = "/api/v1/practice/score"
+    assert client.post(score, headers=owner, json=payload).status_code == 409
+    update = f"{path}/missions/{target}"
+    assert client.patch(update, headers=owner, json={"status": "completed"}).status_code == 409
+    payload["reviewed_mission_id"] = target
+    assert client.post(score, headers=peer, json=payload).status_code == 404
+    saved = client.post(score, headers=owner, json=payload)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["segment"]["accuracy_score"] == 1
+    assert client.patch(update, headers=owner, json={"status": "completed", "reviewed_mission_id": target}).is_success
+    resumed = client.get(path, headers=owner).json()
+    assert resumed["completed_mission_ids"] == [target]
+    assert resumed["current_mission_id"] == lesson["levels"][0]["missions"][1]["id"]

@@ -76,13 +76,19 @@ class ChordExtractor:
         Groups notes sharing the same onset measure/timestamp and labels chords using pitch class matching.
         Preserves accidentals and detects inversions.
         """
-        measure_groups: Dict[int, List[Dict[str, Any]]] = {}
+        groups = {}
         for note in notes:
-            m_idx = note.get("measure", 0)
-            measure_groups.setdefault(m_idx, []).append(note)
+            key = (note.get("measure", 0), note.get("beat"))
+            groups.setdefault(key, []).append(note)
 
         chords = []
-        for m_idx, group_notes in measure_groups.items():
+        for (m_idx, beat), group_notes in groups.items():
+            if beat is not None:
+                left = [n for n in group_notes if n.get("hand") == "LEFT"]
+                if len(left) >= 2:
+                    group_notes = left
+                if len(group_notes) < 2:
+                    continue
             parsed_notes = []
             for n in group_notes:
                 n_str = n.get("note", "C4")

@@ -99,7 +99,7 @@ function AppRoutes() {
         <Route path="/adaptive-practice" element={<ProtectedRoute requiredRole="student"><Layout role="student">{profile.coursePreview ? <Navigate replace to={profile.coursePreview} /> : <AdaptivePractice />}</Layout></ProtectedRoute>} />
         <Route path="/course/placement" element={<ProtectedRoute requiredRole="student"><Layout role="student">{profile.coursePreview ? <Navigate replace to="/course" /> : <CoursePlacement />}</Layout></ProtectedRoute>} />
         <Route path="/course/review" element={<ProtectedRoute requiredRole="student"><Layout role="student">{profile.coursePreview ? <Navigate replace to={profile.coursePreview} /> : <CourseReview />}</Layout></ProtectedRoute>} />
-        <Route path="/course/lessons/:lessonSlug" element={<ProtectedRoute requiredRole="student"><Layout role="student"><CourseLesson /></Layout></ProtectedRoute>} />
+        <Route path="/course/lessons/:lessonSlug" element={<ProtectedRoute requiredRole="student"><CourseLesson /></ProtectedRoute>} />
         <Route path="/practice-session" element={<ProtectedRoute requiredRole="student"><Layout role="student">{profile.coursePreview ? <Navigate replace to={profile.coursePreview} /> : <CourseLesson practiceSession />}</Layout></ProtectedRoute>} />
         <Route path="/progress" element={<ProtectedRoute requiredRole="student"><Layout role="student"><Progress /></Layout></ProtectedRoute>} />
         <Route path="/friends" element={<ProtectedRoute requiredRole="student"><Layout role="student"><Friends /></Layout></ProtectedRoute>} />

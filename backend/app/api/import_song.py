@@ -104,6 +104,9 @@ def _run_pipeline(file_bytes: bytes, filename: str):
 
     parsed = importer.parse(file_bytes)
 
+    if isinstance(importer, MIDIImporter):
+        parsed["title"] = Path(filename).stem[:200]
+
     # 2. Validate
     warnings = ImportValidator.validate(parsed)
 
@@ -228,16 +231,20 @@ async def commit_import(
     title = parsed.get("title") or file.filename or "Imported Song"
     composer = parsed.get("composer") or "Unknown"
 
+    source_type = "MIDI" if filename.lower().endswith((".mid", ".midi")) else None
     # Check for existing song
     # Only the importer's own copy is updated; imports never overwrite catalog songs.
     existing = db.query(Song).filter(
         Song.title == title,
+        Song.educational_category == "Imported",
         Song.composer == composer,
         Song.created_by == current_user.id,
     ).first()
 
     if existing:
         try:
+            if source_type:
+                existing.source_type = source_type
             existing.bpm = parsed.get("bpm", 60)
             existing.key_signature = parsed.get("key_signature")
             existing.time_signature = parsed.get("time_signature")
@@ -261,7 +268,7 @@ async def commit_import(
         bpm=parsed.get("bpm", 60),
         key_signature=parsed.get("key_signature"),
         time_signature=parsed.get("time_signature"),
-        educational_category="Imported",
+        source_type=source_type, educational_category="Imported",
         learning_objectives=[],
         skills_required=[],
         skills_reinforced=[],
@@ -311,7 +318,7 @@ def _vocal_tracking_available() -> bool:
 
 
 def _transcribe_melody(audio_path: str, filename: str) -> tuple[list, float]:
-    """Audio -> vocal pitch (Demucs + torchcrepe on a beat grid, plus left-hand chords, when installed; else Basic Pitch) -> playable notes.
+    """Audio -> vocal pitch (Demucs + torchcrepe on a beat grid, when installed; else Basic Pitch) -> playable notes.
 
     Returns cleaned (start, end, pitch, velocity, confidence) events and the detected BPM.
     """
@@ -351,11 +358,6 @@ def _transcribe_melody(audio_path: str, filename: str) -> tuple[list, float]:
             # Gaps under half a beat are breaths between syllables, not rests, so the notes keep their real lengths.
             half_beat = float(np.median(np.diff(beats))) / 2 if len(beats) > 1 else 0.25
             melody = fit_piano_range(hold_until_next_note(sorted(melody), half_beat))
-            # Left hand: the song's chords, heard from the backing instruments without the voice.
-            from app.services.music_engine.chord_detector import chords_from_audio, left_hand_chords
-
-            backing = sum(librosa.load(str(stems[name]), sr=22050, mono=True)[0] for name in ("bass", "other"))
-            melody = sorted(melody + left_hand_chords(chords_from_audio(backing, 22050, beats)))
             bpm = round(60.0 / float(np.median(np.diff(beats)))) if len(beats) > 1 else round(float(np.asarray(tempo).reshape(-1)[0]))
             return melody, bpm
         else:
@@ -511,7 +513,7 @@ async def import_audio(
 
     song = Song(
         title=title, composer="Unknown", difficulty="Level 1", bpm=bpm,
-        educational_category="Transcribed", learning_objectives=[], skills_required=[],
+        source_type="AUDIO", educational_category="Transcribed", learning_objectives=[], skills_required=[],
         skills_reinforced=[], prerequisite_lesson_slugs=[], missions=[], sections=[], steps=[],
         is_public=False, created_by=current_user.id,
     )

@@ -82,6 +82,12 @@ def test_assigned_performance_audio_is_saved_and_teacher_only(monkeypatch):
     with pytest.raises(HTTPException) as error:
         teacher.get_submission_audio(submission.id, db, another_teacher)
     assert error.value.status_code == 404
+    assert response.headers["cache-control"] == "private, no-store"
+    with pytest.raises(HTTPException, match="Assignment not found"):
+        teacher.list_submissions(assignment.id, db, another_teacher)
+    with pytest.raises(HTTPException, match="Submission not found"):
+        teacher.grade_submission(submission.id, teacher.SubmissionGrade(teacher_grade="A"), db, another_teacher)
+    assert submission.teacher_grade is None
     db.close()
 
 
@@ -117,3 +123,36 @@ def test_assignment_audio_rejects_mismatched_file_signature(monkeypatch):
         ))
     assert error.value.status_code == 415
     db.close()
+
+
+def test_private_assignment_question_and_grading_are_scoped_to_the_recipient():
+    db, owner, student, original, session = make_assignment_db()
+    other = User(id=uuid.uuid4(), email="other@example.test", full_name="Other", role="STUDENT")
+    db.add_all([other, ClassMembership(class_id=original.class_id, user_id=other.id, status="active")])
+    db.commit()
+    assignment = teacher.create_assignment(teacher.CreateAssignmentPayload(
+        target_class_id=str(original.class_id), song_id=str(original.song_id), target_student_id=student.id,
+    ), db, owner)
+    aid = uuid.UUID(assignment.id)
+    assert [a.id for a in student_classroom.list_student_assignments(db, other)] == [str(original.id)]
+    question = student_classroom.AssignmentQuestion(question="Which key is D?")
+    with pytest.raises(HTTPException, match="Assignment not found"):
+        student_classroom.ask_question(aid, question, db, other)
+    with pytest.raises(HTTPException, match="Assignment not found"):
+        student_classroom.submit_assignment(aid, student_classroom.SubmitAssignmentRequest(
+            practice_session_id=session.id), db, other)
+    student_classroom.ask_question(aid, question, db, student)
+    sub, = teacher.list_submissions(aid, db, owner)
+    assert sub.student_question == question.question
+    grade = teacher.SubmissionGrade(teacher_grade="A")
+    with pytest.raises(HTTPException, match="No submitted performance"):
+        teacher.grade_submission(uuid.UUID(sub.id), grade, db, owner)
+    reply = teacher.SubmissionGrade(teacher_reply="Between the two black keys.")
+    with pytest.raises(HTTPException, match="Submission not found"):
+        teacher.grade_submission(uuid.UUID(sub.id), reply, db, other)
+    assert teacher.grade_submission(uuid.UUID(sub.id), reply, db, owner).status == "not_started"
+    student_classroom.submit_assignment(aid, student_classroom.SubmitAssignmentRequest(
+        practice_session_id=session.id), db, student)
+    teacher.grade_submission(uuid.UUID(sub.id), grade, db, owner)
+    saved = next(a for a in student_classroom.list_student_assignments(db, student) if a.id == assignment.id)
+    assert saved.teacher_reply == reply.teacher_reply and saved.teacher_grade == "A"

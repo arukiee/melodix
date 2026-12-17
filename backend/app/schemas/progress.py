@@ -115,6 +115,8 @@ class AssignmentOut(BaseModel):
 
 
 class SubmissionOut(BaseModel):
+    student_question: Optional[str] = None
+    teacher_reply: Optional[str] = None
     id: str
     assignment_id: str
     student_id: str
@@ -132,5 +134,6 @@ class SubmissionOut(BaseModel):
 
 
 class SubmissionGrade(BaseModel):
-    teacher_grade: Optional[str] = None
+    teacher_reply: Optional[str] = Field(None, max_length=1000, pattern=r"\S")
+    teacher_grade: Optional[str] = Field(None, max_length=10)
     teacher_feedback: Optional[str] = None

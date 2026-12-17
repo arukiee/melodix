@@ -13,9 +13,8 @@ EFQ weights come from a single paper and are not independently verified — trea
 # Error-classification thresholds
 # ---------------------------------------------------------------------------
 
-# Onset timing tolerance (seconds).  ±30 ms is the JND for expressive micro-timing;
-# deviations within this window are NOT penalised.
-TIMING_ERROR_THRESHOLD_S: float = 0.030
+# Match the virtual piano window in frontend/src/services/noteScoring.ts.
+TIMING_ERROR_THRESHOLD_S: float = 0.150
 
 # Velocity tolerance (MIDI units, 0–127).  7 units ≈ 5 dB difference — below this
 # level a listener cannot reliably distinguish dynamic intent.

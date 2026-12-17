@@ -24,11 +24,13 @@ def update_users_me(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    if updates.role is not None and updates.role.upper() not in ("STUDENT", "TEACHER"):
+        raise HTTPException(status_code=403, detail="Choose student or teacher.")
     if updates.full_name is not None:
         current_user.full_name = updates.full_name
     if updates.avatar_url is not None:
         current_user.avatar_url = updates.avatar_url
-    if updates.role is not None and updates.role.upper() in ("STUDENT", "TEACHER", "ADMIN"):
+    if updates.role is not None:
         current_user.role = updates.role.upper()
     db.commit()
     db.refresh(current_user)

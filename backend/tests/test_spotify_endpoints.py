@@ -51,7 +51,7 @@ class TestSpotifyEndpoints(unittest.TestCase):
 
     @patch("app.services.music_engine.practice_session_service._get_song_notes", side_effect=[[], ["C4"]])
     @patch("app.services.orchestrator.source_discovery.SourceDiscoveryService.discover_and_analyze")
-    def test_select_spotify_track(self, mock_discover, _notes):
+    def test_metadata_does_not_trigger_automatic_source_substitution(self, mock_discover, _notes):
         mock_discover.return_value = uuid.uuid4()
 
         payload = {
@@ -64,16 +64,9 @@ class TestSpotifyEndpoints(unittest.TestCase):
         }
 
         response = self.client.post("/songs/select", json=payload)
-        self.assertEqual(response.status_code, 200)
-        data = response.json()
-        self.assertTrue(data["success"])
-        self.assertIsNotNone(data["song_id"])
-        self.assertIsNone(data["processing_job_id"])  # converted in the request; client opens the song
-        
-        # Confirm payload contains ZERO YouTube metadata
-        self.assertNotIn("youtube", str(data).lower())
-        self.assertNotIn("channel", str(data).lower())
-        self.assertNotIn("video", str(data).lower())
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("Upload", response.json()["detail"])
+        mock_discover.assert_not_called()
 
     @patch("app.services.music_engine.practice_session_service._get_song_notes", return_value=[])
     @patch("app.services.orchestrator.source_discovery.SourceDiscoveryService.discover_and_analyze")

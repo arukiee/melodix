@@ -28,6 +28,7 @@ def _to_event(note: Any, base_time: float = 0.0) -> Dict[str, Any]:
     return {
         "id": eid,
         "note": note.note_name,
+        "midi": getattr(note, "midi_number", None),
         "relative_time": max(0.0, getattr(note, "start_time", 0.0) - base_time),
         "duration": getattr(note, "duration", 0.5),
         "hand": getattr(note, "hand", "RIGHT").lower(),
@@ -95,21 +96,17 @@ class LearningPlanGenerator:
         # Gather all right-hand and left-hand notes across all sections
         # ------------------------------------------------------------------
         all_right_notes: List[Any] = []
-        all_left_notes: List[Any] = []
         all_notes: List[Any] = []
 
         for section in sections:
             section_notes = section.get("notes", [])
             all_notes.extend(section_notes)
             for n in section_notes:
-                if getattr(n, "hand", "RIGHT") == "LEFT":
-                    all_left_notes.append(n)
-                else:
+                if getattr(n, "hand", "RIGHT") != "LEFT":
                     all_right_notes.append(n)
 
         # Sort by start time
         all_right_notes.sort(key=lambda n: getattr(n, "start_time", 0.0))
-        all_left_notes.sort(key=lambda n: getattr(n, "start_time", 0.0))
         all_notes.sort(key=lambda n: getattr(n, "start_time", 0.0))
 
         # ------------------------------------------------------------------
@@ -281,6 +278,8 @@ class LearningPlanGenerator:
                 section_notes=section_notes,
                 section_start=section.get("start_time", 0.0),
             )
+            if not lh_events:
+                continue
             combined = sorted(rh_events + lh_events, key=lambda e: e.get("relative_time", 0.0))
             level4_missions.append(_make_mission(
                 title=f"Melody + Roots — {section['display_label']}",
@@ -321,12 +320,6 @@ class LearningPlanGenerator:
         # Level 5 — Full Song Performance (original tempo, both hands, original arrangement)
         # ------------------------------------------------------------------
         all_events_full = [_to_event(n) for n in all_notes]
-        if all_left_notes:
-            # Final stage: melody over a moving left hand (broken chords) instead of held blocks.
-            all_events_full = sorted(
-                [_to_event(n) for n in all_right_notes] + _broken_chords(all_left_notes, 60.0 / bpm),
-                key=lambda e: e.get("relative_time", 0.0),
-            )
         level5_mission = _make_mission(
             title="Full Song — Original Arrangement",
             mission_type="performance",
@@ -431,6 +424,17 @@ class LearningPlanGenerator:
             "missions": [level5_mission],
         })
 
+        # Source seconds must follow the same tempo as each mission's count-in.
+        for group in levels + phases:
+            for mission in group["missions"]:
+                scale = bpm / mission["bpm"]
+                mission["expectedEvents"] = [
+                    {**event, "beat": round(event["relative_time"] * bpm / 60, 8),
+                     "relative_time": event["relative_time"] * scale,
+                     "duration": event["duration"] * scale}
+                    for event in mission["expectedEvents"]
+                ]
+
         return {
             "lesson_id": str(uuid.uuid4()),
             "overall_progress": 0,
@@ -447,83 +451,11 @@ class LearningPlanGenerator:
     ) -> List[Dict[str, Any]]:
         """Build simplified left-hand bass: one bass note per measure/chord change."""
         left_notes = [n for n in section_notes if getattr(n, "hand", "RIGHT") == "LEFT"]
-        source = left_notes if left_notes else [
-            n for n in section_notes if getattr(n, "hand", "RIGHT") != "LEFT"
+        # Melody-only sources have no verified left-hand answer key.
+        by_chord: Dict[float, List[Any]] = {}
+        for n in left_notes:
+            by_chord.setdefault(round(getattr(n, "start_time", 0.0), 3), []).append(n)
+        return [
+            _to_event(min(group, key=lambda n: getattr(n, "midi_number", 60) or 60), section_start)
+            for _, group in sorted(by_chord.items())
         ]
-
-        if not source:
-            return []
-
-        if left_notes:
-            # Real left-hand chords: one root (the lowest chord note) per chord, held as long as the chord.
-            by_chord: Dict[float, List[Any]] = {}
-            for n in left_notes:
-                by_chord.setdefault(round(getattr(n, "start_time", 0.0), 3), []).append(n)
-            return [
-                {
-                    "id": str(uuid.uuid4()),
-                    "note": min(group, key=lambda n: getattr(n, "midi_number", 60) or 60).note_name,
-                    "relative_time": max(0.0, chord_start - section_start),
-                    "duration": getattr(group[0], "duration", 2.0),
-                    "hand": "left",
-                }
-                for chord_start, group in sorted(by_chord.items())
-            ]
-
-        by_measure: Dict[int, List[Any]] = {}
-        for n in source:
-            m_num = getattr(n, "measure_number", 0) or 0
-            by_measure.setdefault(m_num, []).append(n)
-
-        result: List[Dict[str, Any]] = []
-        for m_num in sorted(by_measure.keys()):
-            notes_in_m = by_measure[m_num]
-            # Lowest pitch
-            bass = min(
-                notes_in_m,
-                key=lambda n: getattr(n, "midi_number", 60) or 60,
-            )
-            note_name = bass.note_name
-            if not left_notes:
-                note_name = _drop_octave(note_name)
-
-            result.append({
-                "id": str(uuid.uuid4()),
-                "note": note_name,
-                "relative_time": max(0.0, getattr(bass, "start_time", 0.0) - section_start),
-                "duration": 2.0,
-                "hand": "left",
-            })
-
-        return result
-
-
-def _broken_chords(left_notes: List[Any], beat: float) -> List[Dict[str, Any]]:
-    """Turn held left-hand chords into a one-note-per-beat pattern: root, fifth, third, fifth."""
-    from app.services.music_engine.transcription_service import midi_to_note_name
-
-    by_chord: Dict[float, List[Any]] = {}
-    for n in left_notes:
-        by_chord.setdefault(round(getattr(n, "start_time", 0.0), 3), []).append(n)
-    events = []
-    for chord_start, group in sorted(by_chord.items()):
-        pitches = sorted(getattr(n, "midi_number", 48) for n in group)
-        pattern = [pitches[0], pitches[-1], pitches[len(pitches) // 2], pitches[-1]]
-        beats = max(1, round(getattr(group[0], "duration", beat) / beat))
-        for i in range(beats):
-            events.append({
-                "id": str(uuid.uuid4()),
-                "note": midi_to_note_name(pattern[i % 4]),
-                "relative_time": chord_start + i * beat,
-                "duration": beat,
-                "hand": "left",
-            })
-    return events
-
-
-def _drop_octave(note_name: str) -> str:
-    import re
-    m = re.match(r"^([A-G][#b]?)(\d+)$", note_name)
-    if m:
-        return f"{m.group(1)}{max(1, int(m.group(2)) - 1)}"
-    return note_name

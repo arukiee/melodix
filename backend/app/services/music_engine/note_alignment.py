@@ -1,5 +1,6 @@
 """Pure sequence alignment for played and reference note events."""
 from dataclasses import dataclass
+from .score_constants import TIMING_ERROR_THRESHOLD_S
 from typing import Any, Dict, List, Optional
 
 
@@ -31,6 +32,22 @@ def _pitch_distance(left: Dict[str, Any], right: Dict[str, Any]) -> int:
 def align_notes(played: List[Dict[str, Any]], reference: List[Dict[str, Any]], gap_cost: float = 1.0) -> List[AlignedNote]:
     """Needleman–Wunsch alignment; timing is intentionally excluded from cost."""
     rows, cols = len(reference), len(played)
+    # Within a chord, key-down order is arbitrary. Keep the original indices for feedback.
+    order = list(range(cols))
+    for i in range(rows):
+        onset = reference[i].get("onset")
+        if onset is None or i and reference[i - 1].get("onset") == onset:
+            continue
+        end = i + 1
+        while end < rows and reference[end].get("onset") == onset:
+            end += 1
+        if end == i + 1:
+            continue
+        rank = {_pitch(reference[k]): k for k in range(i, end)}
+        positions = [j for j in range(cols) if abs(played[j].get("onset", 0) - onset) <= TIMING_ERROR_THRESHOLD_S]
+        if positions and played[positions[-1]].get("onset", 0) - played[positions[0]].get("onset", 0) <= TIMING_ERROR_THRESHOLD_S:
+            for j, original in zip(positions, sorted(positions, key=lambda n: rank.get(_pitch(played[n]), end))):
+                order[j] = original
     costs = [[0.0] * (cols + 1) for _ in range(rows + 1)]
     back = [[""] * (cols + 1) for _ in range(rows + 1)]
     for i in range(1, rows + 1):
@@ -39,7 +56,7 @@ def align_notes(played: List[Dict[str, Any]], reference: List[Dict[str, Any]], g
         costs[0][j], back[0][j] = j * gap_cost, "extra"
     for i in range(1, rows + 1):
         for j in range(1, cols + 1):
-            distance = _pitch_distance(reference[i - 1], played[j - 1])
+            distance = _pitch_distance(reference[i - 1], played[order[j - 1]])
             substitution = min(2.0, distance / 6.0)
             choices = ((costs[i - 1][j - 1] + substitution, "pair"),
                        (costs[i - 1][j] + gap_cost, "missed"),
@@ -49,10 +66,15 @@ def align_notes(played: List[Dict[str, Any]], reference: List[Dict[str, Any]], g
     i, j = rows, cols
     while i or j:
         action = back[i][j]
+        # If the same pitch occurs twice and only one was played, break the edit tie by proximity.
+        if (i >= 2 and j and costs[i][j] == costs[i - 1][j] + gap_cost
+                and _pitch(reference[i - 2]) == _pitch(reference[i - 1]) == _pitch(played[order[j - 1]])
+                and played[order[j - 1]].get("onset", 0) < (reference[i - 2].get("onset", 0) + reference[i - 1].get("onset", 0)) / 2):
+            action = "missed"
         if action == "pair":
-            result.append(AlignedNote(i - 1, j - 1)); i -= 1; j -= 1
+            result.append(AlignedNote(i - 1, order[j - 1])); i -= 1; j -= 1
         elif action == "missed":
             result.append(AlignedNote(i - 1, None)); i -= 1
         else:
-            result.append(AlignedNote(None, j - 1)); j -= 1
+            result.append(AlignedNote(None, order[j - 1])); j -= 1
     return list(reversed(result))

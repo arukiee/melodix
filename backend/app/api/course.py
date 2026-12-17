@@ -162,7 +162,7 @@ def _latest_placement_answer(db, user_id):
         CourseLessonAttempt.created_at.desc(), CourseLessonAttempt.id.desc()).first()
 
 
-SUGGESTED_SONG_TITLES = ("Mary Had a Little Lamb", "Ode to Joy", "Twinkle Twinkle Little Star")
+SUGGESTED_SONG_TITLES = ("Jingle Bells", "Mary Had a Little Lamb", "Ode to Joy", "Twinkle Twinkle Little Star")
 
 
 def _song_suggestions(db, lessons, progress: dict) -> list:

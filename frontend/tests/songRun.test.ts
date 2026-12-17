@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createRun, expireNotes, playTimed, playWaiting, runScore, runSummary, noteResults } from '../src/services/songRun.js';
+import { createRun, expireNotes, finishTimed, playTimed, playWaiting, runScore, runSummary, noteResults } from '../src/services/songRun.js';
 
 const notes = [0, 750, 1500, 2250].map(start_ms => ({ midi: 60, start_ms, duration_ms: 700 }));
 
@@ -71,4 +71,20 @@ test('the run summary counts timing slips and names wrong keys for the coach', (
   expireNotes(run, 3000, 150);     // last note missed
   assert.deepEqual(runSummary(run), { missed: 1, early: 1, late: 1, wrong_pairs: [[60, 62]] });
   assert.deepEqual(noteResults(run), [{ outcome: 'wrong', played: 62 }, { outcome: 'late' }, { outcome: 'early' }, { outcome: 'missed' }]);
+});
+
+test('final alignment handles a stray press inside the window, a skip and a long hold', () => {
+  const run = createRun([64, 64, 64, 67, 60].map((midi, i) =>
+    ({ midi, start_ms: [0, 1000, 2000, 4000, 5000][i], duration_ms: i === 2 ? 2000 : 1000 })));
+  for (const [time, pitch] of [[0,64],[1950,62],[2000,64],[4000,67],[5000,60]]) playTimed(run,pitch,time,150);
+  finishTimed(run, 150);
+  assert.deepEqual(run.outcomes, ['correct', 'wrong', 'correct', 'correct', 'correct']);
+});
+
+test('an insertion does not consume the next correctly played key', () => {
+  const run = createRun(notes);
+  playTimed(run, 62, -50, 150);
+  notes.forEach(note => playTimed(run, note.midi, note.start_ms, 150));
+  assert.equal(finishTimed(run, 150), 1);
+  assert.equal(runScore(run).score, 1000);
 });

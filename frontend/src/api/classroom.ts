@@ -93,6 +93,8 @@ export interface TeacherAssignment {
 }
 
 export interface SubmissionItem {
+  student_question?: string;
+  teacher_reply?: string;
   id: string;
   assignment_id: string;
   student_id: string;
@@ -126,6 +128,8 @@ export interface Classmate {
 }
 
 export interface StudentAssignment {
+  student_question?: string;
+  teacher_reply?: string;
   id: string;
   class_id: string;
   class_name: string;
@@ -237,6 +241,7 @@ export const teacherApi = {
 
   createAssignment: async (payload: {
     target_class_id: string;
+    target_student_id?: string;
     song_id: string;
     title?: string;
     instructions?: string;
@@ -262,7 +267,7 @@ export const teacherApi = {
     return res.data;
   },
 
-  gradeSubmission: async (submissionId: string, data: { teacher_grade?: string; teacher_feedback?: string }): Promise<SubmissionItem> => {
+  gradeSubmission: async (submissionId: string, data: { teacher_reply?: string; teacher_grade?: string; teacher_feedback?: string }): Promise<SubmissionItem> => {
     const res = await apiClient.patch<SubmissionItem>(`/teacher/submissions/${submissionId}`, data);
     return res.data;
   },
@@ -290,6 +295,10 @@ export const studentClassroomApi = {
     return res.data;
   },
 
+  askQuestion: async (assignmentId: string, question: string) => {
+    await apiClient.post(`/students/me/assignments/${assignmentId}/question`, { question });
+  },
+
   submitAssignment: async (assignmentId: string, data: { practice_session_id: string }): Promise<StudentAssignment> => {
     const res = await apiClient.post<StudentAssignment>(`/students/me/assignments/${assignmentId}/submit`, data);
     return res.data;
@@ -300,7 +309,7 @@ export const studentClassroomApi = {
     form.append('practice_session_id', data.practice_session_id);
     const extension = data.audio.type.split(';', 1)[0].split('/')[1] || 'webm';
     form.append('audio', data.audio, `performance.${extension}`);
-    const res = await apiClient.post<StudentAssignment>(`/students/me/assignments/${assignmentId}/submit-audio`, form);
+    const res = await apiClient.post<StudentAssignment>(`/students/me/assignments/${assignmentId}/submit-audio`, form, { headers: { 'Content-Type': 'multipart/form-data' } });
     return res.data;
   },
 };

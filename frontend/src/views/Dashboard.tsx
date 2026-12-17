@@ -52,6 +52,8 @@ export function Dashboard() {
               <><p role="alert">Your course could not be loaded</p><Button onClick={loadNext}>Retry</Button></>
             ) : upNext ? (
               <>
+                {newLearner && profile.preferences.defaultInstrument === 'On-screen piano' &&
+                  <p>Use the built-in piano. Click or tap the keys to play.</p>}
                 <Button variant="primary" onClick={() => navigate(upNext.href)}>
                   <PlayCircle size={18} /> {newLearner ? upNext.label : 'Continue Learning'}
                 </Button>

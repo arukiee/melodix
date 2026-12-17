@@ -34,6 +34,8 @@ class ClassmateOut(BaseModel):
     avatar_url: Optional[str] = None
 
 class StudentAssignmentOut(BaseModel):
+    student_question: Optional[str] = None
+    teacher_reply: Optional[str] = None
     id: str
     class_id: str
     class_name: str
@@ -151,6 +153,8 @@ def join_classroom_by_code(
 
         # Auto-create pending submissions for active assignments
         for a in cls.assignments:
+            if a.target_student_id not in (None, current_user.id):
+                continue
             sub = db.query(AssignmentSubmission).filter(
                 AssignmentSubmission.assignment_id == a.id,
                 AssignmentSubmission.student_id == current_user.id
@@ -162,6 +166,8 @@ def join_classroom_by_code(
     active_members = [m for m in cls.memberships if m.status == "active"]
     pending_count = 0
     for a in cls.assignments:
+        if a.target_student_id not in (None, current_user.id):
+            continue
         sub = db.query(AssignmentSubmission).filter(
             AssignmentSubmission.assignment_id == a.id,
             AssignmentSubmission.student_id == current_user.id
@@ -203,6 +209,8 @@ def list_student_classrooms(
         # Count assignments pending for this student
         pending_count = 0
         for a in cls.assignments:
+            if a.target_student_id not in (None, current_user.id):
+                continue
             sub = db.query(AssignmentSubmission).filter(
                 AssignmentSubmission.assignment_id == a.id,
                 AssignmentSubmission.student_id == current_user.id
@@ -263,6 +271,8 @@ def get_student_classroom_detail(
     # Class assignments
     assignments = []
     for a in cls.assignments:
+        if a.target_student_id not in (None, current_user.id):
+            continue
         song = a.song
         sub = db.query(AssignmentSubmission).filter(
             AssignmentSubmission.assignment_id == a.id,
@@ -285,11 +295,13 @@ def get_student_classroom_detail(
             status=sub.status if sub else "not_started",
             is_overdue=bool(
                 a.due_date
-                and a.due_date < datetime.now(timezone.utc)
+                and a.due_date.replace(tzinfo=timezone.utc) < datetime.now(timezone.utc)
                 and (not sub or sub.status not in {"submitted", "graded"})
             ),
             best_accuracy=sub.best_accuracy if sub else None,
             best_phase=sub.best_phase if sub else None,
+            student_question=sub.student_question if sub else None,
+            teacher_reply=sub.teacher_reply if sub else None,
             teacher_grade=sub.teacher_grade if sub else None,
             teacher_feedback=sub.teacher_feedback if sub else None,
             submitted_at=sub.submitted_at.isoformat() if sub and sub.submitted_at else None,
@@ -329,6 +341,8 @@ def list_student_assignments(
 
     result = []
     for a in assignments:
+        if a.target_student_id not in (None, current_user.id):
+            continue
         song = a.song
         cls = a.classroom
         sub = db.query(AssignmentSubmission).filter(
@@ -352,17 +366,43 @@ def list_student_assignments(
             status=sub.status if sub else "not_started",
             is_overdue=bool(
                 a.due_date
-                and a.due_date < datetime.now(timezone.utc)
+                and a.due_date.replace(tzinfo=timezone.utc) < datetime.now(timezone.utc)
                 and (not sub or sub.status not in {"submitted", "graded"})
             ),
             best_accuracy=sub.best_accuracy if sub else None,
             best_phase=sub.best_phase if sub else None,
+            student_question=sub.student_question if sub else None,
+            teacher_reply=sub.teacher_reply if sub else None,
             teacher_grade=sub.teacher_grade if sub else None,
             teacher_feedback=sub.teacher_feedback if sub else None,
             submitted_at=sub.submitted_at.isoformat() if sub and sub.submitted_at else None,
         ))
 
     return result
+
+
+class AssignmentQuestion(BaseModel):
+    question: str = Field(max_length=1000, pattern=r"\S")
+
+
+@router.post("/assignments/{assignment_id}/question")
+def ask_question(assignment_id: uuid.UUID, payload: AssignmentQuestion,
+                 db: Session = Depends(get_db), current_user: User = Depends(get_current_active_student)):
+    assignment = db.query(ClassSongAssignment).join(ClassMembership,
+        ClassMembership.class_id == ClassSongAssignment.class_id).filter(
+        ClassSongAssignment.id == assignment_id, ClassMembership.user_id == current_user.id,
+        ClassMembership.status == "active").first()
+    if not assignment or assignment.target_student_id not in (None, current_user.id):
+        raise HTTPException(status_code=404, detail="Assignment not found")
+    sub = db.query(AssignmentSubmission).filter_by(assignment_id=assignment_id, student_id=current_user.id).first()
+    if not sub:
+        sub = AssignmentSubmission(assignment_id=assignment_id, student_id=current_user.id)
+        db.add(sub)
+    if sub.student_question:
+        raise HTTPException(status_code=409, detail="Question already sent")
+    sub.student_question = payload.question.strip()
+    db.commit()
+    return {"ok": True}
 
 
 @router.post("/assignments/{assignment_id}/submit", response_model=StudentAssignmentOut)
@@ -373,7 +413,7 @@ def submit_assignment(
     current_user: User = Depends(get_current_active_student)
 ):
     ca = db.query(ClassSongAssignment).filter(ClassSongAssignment.id == assignment_id).first()
-    if not ca:
+    if not ca or ca.target_student_id not in (None, current_user.id):
         raise HTTPException(status_code=404, detail="Assignment not found")
 
     membership = db.query(ClassMembership).filter(
@@ -457,7 +497,7 @@ async def submit_assignment_with_audio(
     current_user: User = Depends(get_current_active_student),
 ):
     ca = db.query(ClassSongAssignment).filter(ClassSongAssignment.id == assignment_id).first()
-    if not ca:
+    if not ca or ca.target_student_id not in (None, current_user.id):
         raise HTTPException(status_code=404, detail="Assignment not found")
 
     membership = db.query(ClassMembership).filter(

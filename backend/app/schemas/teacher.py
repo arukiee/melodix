@@ -1,3 +1,4 @@
+from uuid import UUID
 from pydantic import BaseModel, ConfigDict
 from typing import Optional, List, Dict, Any
 
@@ -112,6 +113,7 @@ class TeacherAssignmentItem(BaseModel):
     graded_count: int = 0
 
 class CreateAssignmentPayload(BaseModel):
+    target_student_id: Optional[UUID] = None
     title: Optional[str] = None
     instructions: Optional[str] = None
     due_date: Optional[str] = None

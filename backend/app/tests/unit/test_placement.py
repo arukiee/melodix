@@ -328,3 +328,19 @@ def test_placement_migration_upgrade_downgrade_upgrade():
             ]
             migration["upgrade"]()
             assert conn.execute(text("SELECT placed_at FROM course_lesson_progress")).scalars().all() == [None, None]
+
+
+def test_experience_does_not_place_a_new_learner_or_change_their_goal(learner):
+    from app.api.users import complete_onboarding
+    from app.schemas.user import ProfileUpdate
+
+    db, user = learner
+    complete_onboarding(ProfileUpdate(skill_level="Advanced", daily_practice_goal=10), db, user)
+    db.expire_all()
+    assert get_course(db, user)["continue_target"]["href"].endswith("s1-u1-drills")
+    stats = get_stats(0, db, user)
+    assert (stats.practice_minutes_today, stats.daily_goal_minutes) == (0, 10)
+    take_check(db, user, miss=2)
+    db.expire_all()
+    assert get_course(db, user)["continue_target"]["href"].endswith("s1-u2-drills")
+    assert get_stats(0, db, user).daily_goal_minutes == 10

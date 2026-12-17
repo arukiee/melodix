@@ -1,3 +1,4 @@
+import { scoreNotes, type PlayedNote } from './noteScoring.js';
 import { scoreSong, type SongNoteResult, type SongScore } from './songScoring.js';
 
 export interface RunNote { midi: number; start_ms: number; duration_ms: number }
@@ -5,6 +6,7 @@ export type NoteOutcome = 'pending' | 'correct' | 'early' | 'late' | 'wrong' | '
 
 export interface SongRun {
   notes: RunNote[];
+  presses: PlayedNote[];
   results: Array<SongNoteResult | undefined>;
   outcomes: NoteOutcome[];
   pointer: number;
@@ -20,7 +22,7 @@ export const TIMING_HIT_MS = 100;
 // Array.from fills every slot; Array(n) leaves holes that .some/.every skip, which ended songs after one note.
 export function createRun(notes: RunNote[]): SongRun {
   return {
-    notes,
+    notes, presses: [],
     results: Array.from({ length: notes.length }, () => undefined),
     outcomes: Array.from({ length: notes.length }, (): NoteOutcome => 'pending'),
     pointer: 0,
@@ -46,6 +48,7 @@ export function expireNotes(run: SongRun, nowMs: number, toleranceMs: number) {
 
 /** Timed mode: judges a key press against the current note. Presses outside the window are ignored, so repeats can't inflate the score. */
 export function playTimed(run: SongRun, midi: number, nowMs: number, toleranceMs: number): { index: number; outcome: NoteOutcome } | { index: -1; outcome: 'early' } | null {
+  if (nowMs >= -toleranceMs) run.presses.push({ pitch: midi, time: nowMs / 1000 });
   if (run.done) return null;
   expireNotes(run, nowMs, toleranceMs);
   const index = run.pointer;
@@ -76,6 +79,26 @@ export function playWaiting(run: SongRun, midi: number): { index: number; outcom
   record(run, index, { pitch_match: firstTry, timing_match: firstTry }, firstTry ? 'correct' : 'wrong');
   run.pointer += 1;
   return { index, outcome: firstTry ? 'correct' : 'wrong' };
+}
+
+// Live hints follow the cursor. Only the alignment of the complete take determines the timed grade.
+export function finishTimed(run: SongRun, toleranceMs: number) {
+  const result = scoreNotes(run.notes.map(n => ({
+    pitch: n.midi, startTime: n.start_ms / 1000, duration: n.duration_ms / 1000,
+  })), run.presses, toleranceMs);
+  result.notes.forEach((note, index) => {
+    const missed = note.result === 'missed';
+    const wrong = note.result === 'wrong_pitch';
+    run.outcomes[index] = note.result === 'wrong_pitch' ? 'wrong' : note.result;
+    run.played[index] = wrong ? note.playedPitch ?? undefined : undefined;
+    run.results[index] = {
+      pitch_match: !wrong && !missed,
+      timing_match: note.timingOffsetMs !== null && Math.abs(note.timingOffsetMs) <= toleranceMs,
+      missed,
+    };
+  });
+  run.done = true;
+  return result.extraNotes.length;
 }
 
 export function runScore(run: SongRun): SongScore {

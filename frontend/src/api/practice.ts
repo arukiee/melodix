@@ -9,6 +9,8 @@ export type MissionStatus = 'locked' | 'available' | 'in_progress' | 'completed'
 
 export interface ExpectedEvent {
   id?: string;            // optional stable ID for lyric-event linking
+  midi?: number | null;
+  beat?: number;
   note: string;
   relative_time: number;
   duration: number;
@@ -114,6 +116,8 @@ export interface PracticePhase {
 
 export interface PracticeSessionResponse {
   lesson_id: string;
+  arrangement_status?: import('./search').ArrangementStatus;
+  review_required?: boolean;
   overall_progress: number;
   processing_job_id?: string;
   song_id?: string;
@@ -201,6 +205,8 @@ export interface AnalysisResult {
 }
 
 export interface ScoreSegmentPayload {
+  reviewed_mission_id?: string;
+  tempo_scale?: number;
   segment_id: string;
   processing_job_id?: string;
   song_id?: string;
@@ -289,11 +295,12 @@ export const practiceApi = {
     songId: string,
     missionId: string,
     status: 'completed' | 'in_progress',
-    score?: number
+    score?: number,
+    reviewed_mission_id?: string
   ): Promise<PracticeSessionResponse> => {
     const response = await apiClient.patch<PracticeSessionResponse>(
       `/api/v1/practice/songs/${songId}/missions/${missionId}`,
-      { status, score }
+      { status, score, reviewed_mission_id }
     );
     return response.data;
   },

@@ -51,3 +51,33 @@ def test_empty_attempt_marks_every_reference_missed():
     scored = score_segment("x", [], notes(["C4", "D4"]))
     assert scored.accuracy_score == 0
     assert [note["classification"] for note in scored.error_tags] == ["missed", "missed"]
+
+
+def test_piano_window_matches_studio_after_count_in():
+    ref = notes(["E4", "E4", "F4"])
+    played = notes(["E4", "E4", "F4"])
+    for note, offset in zip(played, [0.058, -0.140, 0.160]):
+        note["onset"] += offset
+    score = score_segment("hook", played, ref)
+    assert [tag["classification"] for tag in score.error_tags] == ["correct", "correct", "late"]
+
+
+def test_repeated_pitch_is_matched_once_on_the_right_beat():
+    ref = notes(["E4", "E4"])
+    for index in range(2):
+        result = score_segment("hook", [ref[index]], ref)
+        assert result.error_tags[index]["classification"] == "correct"
+        assert result.error_tags[1 - index]["classification"] == "missed"
+
+
+def test_chord_key_order_preserves_original_press_indices():
+    ref = [{"note": name, "onset": 0} for name in ("C4", "E4", "G4")]
+    result = score_segment("chord", list(reversed(ref)), ref)
+    assert result.accuracy_score == 1
+    assert [tag["student_index"] for tag in result.error_tags] == [2, 1, 0]
+
+
+def test_chord_order_across_clock_boundaries():
+    ref = [{"note": name, "onset": 1} for name in ("C4", "E4", "G4")]
+    played = [dict(note, onset=t) for note, t in zip(reversed(ref), [1.02, 1.04, 1.10])]
+    assert score_segment("chord", played, ref).accuracy_score == 1

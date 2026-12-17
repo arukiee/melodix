@@ -222,6 +222,7 @@ def get_student_detail(
         .join(ClassMembership, ClassMembership.class_id == Classroom.id)
         .filter(Classroom.teacher_id == current_user.id, Classroom.is_archived.is_(False),
                 ClassMembership.user_id == student_id, ClassMembership.status == "active",
+                or_(ClassSongAssignment.target_student_id.is_(None), ClassSongAssignment.target_student_id == student_id),
                 ClassSongAssignment.id.notin_(handed_in))
         .order_by(ClassSongAssignment.due_date.is_(None), ClassSongAssignment.due_date, ClassSongAssignment.created_at)
         .all()
@@ -551,6 +552,8 @@ def add_student_to_class(
 
         # Also auto-create not-started submissions for existing class assignments.
         for a in cls.assignments:
+            if a.target_student_id not in (None, student.id):
+                continue
             sub = db.query(AssignmentSubmission).filter(
                 AssignmentSubmission.assignment_id == a.id,
                 AssignmentSubmission.student_id == student.id
@@ -650,8 +653,16 @@ def create_assignment(
         except Exception:
             parsed_due_date = None
 
+    if not song.is_public:
+        raise HTTPException(status_code=404, detail="Choose a public library song")
+    if payload.target_student_id and not db.query(ClassMembership).filter_by(
+        class_id=cid, user_id=payload.target_student_id, status="active"
+    ).first():
+        raise HTTPException(status_code=404, detail="Student not in this classroom")
+
     ca = ClassSongAssignment(
         class_id=cid,
+        target_student_id=payload.target_student_id,
         song_id=sid,
         assigned_by=current_user.id,
         title=payload.title.strip() if payload.title else song.title,
@@ -668,6 +679,8 @@ def create_assignment(
         ClassMembership.class_id == cid,
         ClassMembership.status == "active"
     ).all()
+    if ca.target_student_id:
+        active_members = [m for m in active_members if m.user_id == ca.target_student_id]
     for m in active_members:
         db.add(AssignmentSubmission(assignment_id=ca.id, student_id=m.user_id, status="not_started"))
 
@@ -806,6 +819,7 @@ def list_submissions(
             status=s.status or "not_started",
             best_accuracy=s.best_accuracy,
             best_phase=s.best_phase,
+            student_question=s.student_question, teacher_reply=s.teacher_reply,
             teacher_grade=s.teacher_grade,
             teacher_feedback=s.teacher_feedback,
             has_audio=bool(s.audio_object_name),
@@ -862,12 +876,20 @@ def grade_submission(
     if not sub:
         raise HTTPException(status_code=404, detail="Submission not found")
 
+    grading = payload.teacher_grade is not None or payload.teacher_feedback is not None
+    if grading and sub.status not in ("submitted", "graded"):
+        raise HTTPException(status_code=409, detail="No submitted performance to grade")
+    if payload.teacher_reply is not None:
+        if not sub.student_question:
+            raise HTTPException(status_code=409, detail="No question to answer")
+        sub.teacher_reply = payload.teacher_reply.strip()
     if payload.teacher_grade is not None:
         sub.teacher_grade = payload.teacher_grade
     if payload.teacher_feedback is not None:
         sub.teacher_feedback = payload.teacher_feedback
-    sub.status = "graded"
-    sub.graded_at = datetime.now(timezone.utc)
+    if grading:
+        sub.status = "graded"
+        sub.graded_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(sub)
 
@@ -879,6 +901,7 @@ def grade_submission(
         status=sub.status,
         best_accuracy=sub.best_accuracy,
         best_phase=sub.best_phase,
+        student_question=sub.student_question, teacher_reply=sub.teacher_reply,
         teacher_grade=sub.teacher_grade,
         teacher_feedback=sub.teacher_feedback,
         has_audio=bool(sub.audio_object_name),

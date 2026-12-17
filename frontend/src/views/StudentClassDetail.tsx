@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, BookOpen, Users, Clock, Play, Award, Target, CalendarDays, Star } from 'lucide-react';
 import { studentClassroomApi, type StudentClassroomDetail, type StudentAssignment } from '../api/classroom';
+import { Button } from '../components/Button';
+import { Input } from '../components/Input';
 import styles from './ClassDetail.module.css';
 
 export function StudentClassDetail() {
@@ -140,6 +142,21 @@ export function StudentClassDetail() {
                       </div>
                     </div>
 
+                    {assignment.student_question ? <>
+                      <p>Your question · {assignment.student_question}</p>
+                      <p>{assignment.teacher_reply ? 'Teacher · ' + assignment.teacher_reply : 'Awaiting reply'}</p>
+                    </> : <form onSubmit={async event => {
+                      event.preventDefault();
+                      const question = String(new FormData(event.currentTarget).get('question')).trim();
+                      if (!question || !id) return;
+                      try {
+                        await studentClassroomApi.askQuestion(assignment.id, question);
+                        await loadClassroom(id);
+                      } catch { alert('Could not send your question. Please try again.'); }
+                    }}>
+                      <Input label="Ask your teacher" id={'question-' + assignment.id} name="question" required maxLength={1000} />
+                      <Button type="submit" variant="secondary">Send question</Button>
+                    </form>}
                     {assignment.instructions && (
                       <p style={{ fontSize: '13px', color: '#aaa', margin: '8px 0 14px', lineHeight: 1.5 }}>
                         {assignment.instructions}

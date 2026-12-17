@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import * as Tone from 'tone';
+import { useChordSelection } from './Studio/LearnModeWorkspace';
 import { FocusKeyboard } from './Studio/FocusKeyboard';
 import { StaffNote } from './StaffNote';
 import { noteFromMidi } from '../services/pianoNotes';
-import { playNote, unlockAudio } from '../services/lessonAudio';
+import { playNote, stopAll } from '../services/lessonAudio';
 
 /** Teaching content shown before each Section 1 unit's drills. The unit list mirrors backend/app/db/section_one_seed.json. */
 type Concept = { kind: 'note'; midi: number; finger: number } | { kind: 'rhythm'; name: string; beats: number; symbol: string } | { kind: 'rest' };
@@ -18,33 +19,22 @@ const BPM = 80;
 const BUTTON = { padding: '8px 16px', borderRadius: 8, border: '1px solid var(--border-hover)', background: 'var(--bg-elevated)', color: 'var(--text-primary)', fontWeight: 600, cursor: 'pointer' } as const;
 const BEAT_MS = 60000 / BPM;
 
-function Unit1Basics() {
-  return <>
-    <h3>The keyboard</h3>
-    <p>Black keys come in groups of two and three. Find a group of <strong>two black keys</strong>: the white key just to its left is <strong>C</strong>.</p>
-    <p>The C nearest the middle of a piano is <strong>middle C</strong> (written C4). On the keyboard below it is the first key, marked with the A key on your computer.</p>
-    <h3>The treble clef and staff</h3>
-    <p>Music is written on five lines called the staff. The curly sign 𝄞 is the treble clef, used for the right hand. Middle C sits on a short extra line just below the staff.</p>
-    <h3>Your hand</h3>
-    <p>Fingers are numbered 1 to 5: thumb is 1, little finger is 5. Sit tall, keep your wrist level, and curve your fingers as if holding a small ball.</p>
-  </>;
-}
-
 function HoldTheKey({ beats, name }: { beats: number; name: string }) {
   const [held, setHeld] = useState(0);
   const [verdict, setVerdict] = useState('');
   const started = useRef<number | null>(null);
   const timer = useRef<number | null>(null);
   const target = beats * BEAT_MS;
-  useEffect(() => () => { if (timer.current) window.clearInterval(timer.current); }, []);
+  useEffect(() => () => { if (timer.current) window.clearInterval(timer.current); stopAll(); }, []);
   const down = () => {
     if (started.current !== null) return;
-    unlockAudio(); playNote(noteFromMidi(60));
+    void playNote(noteFromMidi(60), 12);
     started.current = performance.now(); setVerdict('');
     timer.current = window.setInterval(() => setHeld(performance.now() - started.current!), 30);
   };
   const up = () => {
     if (started.current === null) return;
+    stopAll();
     const length = performance.now() - started.current;
     started.current = null;
     if (timer.current) window.clearInterval(timer.current);
@@ -55,7 +45,7 @@ function HoldTheKey({ beats, name }: { beats: number; name: string }) {
   };
   return <div>
     <p>Hold C for one {name.toLowerCase()} ({beats} beat{beats === 1 ? '' : 's'} at {BPM} beats per minute). Press and hold the button, or hold Space while it is focused.</p>
-    <button type="button" style={BUTTON} onPointerDown={down} onPointerUp={up} onPointerLeave={up}
+    <button type="button" style={BUTTON} onPointerDown={down} onPointerUp={up} onPointerLeave={up} onPointerCancel={up} onBlur={up}
       onKeyDown={event => { if (event.key === ' ' && !event.repeat) { event.preventDefault(); down(); } }}
       onKeyUp={event => { if (event.key === ' ') up(); }}>Hold C</button>
     <div role="progressbar" aria-label="How long you held the key" aria-valuemin={0} aria-valuemax={100}
@@ -81,18 +71,66 @@ function Metronome({ beats }: { beats: number }) {
   </p>;
 }
 
+export function NotePractice({ retry, onDone, unit = 2 }: { retry?: boolean; unit?: number; onDone: () => void }) {
+  const pattern = unit === 5 ? [64, 64, 62, 60, 62, 64, 64, 64] : retry ? [60, 62] : [62, 60, 62, 60, 62];
+  const [index, setIndex] = useState(0);
+  const [missed, setMissed] = useState(false);
+  const target = pattern[index];
+  const replay = (midi: number) => playNote(noteFromMidi(midi));
+  const name = unit === 5 ? 'E4' : 'D4';
+  const cue = unit === 5 ? 'E is just right of the two black keys.' : 'D is between the two black keys.';
+  return <>
+    <h2>{retry ? 'Quick retry · no points' : index === 0 ? 'Find ' + name : unit === 5 ? 'Mary Had a Little Lamb' : 'Play C and D'}</h2>
+    {!retry && index === 0 && <p>{cue}</p>}
+    <button type="button" style={BUTTON} onClick={() => replay(60)}>Reference C4</button>{' '}
+    <button type="button" style={BUTTON} onClick={() => replay(unit === 5 ? 64 : 62)}>Hear {name}</button>
+    <p role="status">{missed
+      ? target === 64 ? cue : target === 62 ? 'Listen again. D is between the two black keys.' : 'C is just left of the two black keys.'
+      : !retry && index === 0 ? 'Play the highlighted key.' :
+        <>Play at your own pace · {pattern.slice(retry ? 0 : 1).map((pitch, i) =>
+          <span key={i} style={{ opacity: i + (retry ? 0 : 1) < index ? 0.45 : 1 }}> {noteFromMidi(pitch).name[0]} </span>)}</>}
+    </p>
+    <FocusKeyboard notes={[]} midiRange={{ start: 60, end: 72 }}
+      activeNote={missed || (!retry && index < 3) ? noteFromMidi(target) : undefined}
+      onPianoNote={({ midi }) => {
+        if (midi !== target) {
+          setMissed(true);
+          replay(target);
+          return;
+        }
+        setMissed(false);
+        if (index + 1 === pattern.length) onDone();
+        else setIndex(index + 1);
+      }} />
+  </>;
+}
+
 export function UnitIntro({ unit, onStart }: { unit: number; onStart: () => void }) {
   const concept = UNITS[unit];
+  const [ready, setReady] = useState(unit > 2 && unit !== 5);
+  const [missed, setMissed] = useState(false);
+  const [chordDone, setChordDone] = useState(false);
+  const { select, check } = useChordSelection();
   if (!concept) return <button type="button" style={BUTTON} onClick={onStart}>Start the drills</button>;
-  return <section aria-label={`Unit ${unit} introduction`} style={{ padding: 20, borderRadius: 12, background: 'var(--bg-card)', border: '1px solid var(--border-color)' }}>
-    <h2>Before you start</h2>
-    {unit === 1 && <Unit1Basics />}
+  return <section aria-label={`Unit ${unit} introduction`}>
     {concept.kind === 'note' && <>
-      <h3>Meet {noteFromMidi(concept.midi).name.replace(/\d+$/, '')}</h3>
-      <p>{noteFromMidi(concept.midi).name} is played with right-hand finger {concept.finger}. Here it is on the staff and on the keyboard. Press it to hear it.</p>
-      <StaffNote midi={concept.midi} />
-      <p><button type="button" style={BUTTON} onClick={() => { unlockAudio(); playNote(noteFromMidi(concept.midi)); }}>Hear {noteFromMidi(concept.midi).name}</button></p>
-      <FocusKeyboard notes={[]} midiRange={{ start: 60, end: 72 }} activeNote={noteFromMidi(concept.midi)} onNotePlay={() => undefined} />
+      {(unit === 2 || unit === 5) && !ready ? <NotePractice unit={unit} onDone={() => setReady(true)} /> : <>
+        <h2>{unit === 1 ? 'Find middle C' : 'Meet ' + noteFromMidi(concept.midi).name}</h2>
+        <p>{unit === 1 ? 'Play the white key just left of the two black keys.' : 'Use right-hand finger ' + concept.finger + '.'}</p>
+        <StaffNote midi={concept.midi} />
+        <button type="button" onClick={() => playNote(noteFromMidi(concept.midi))}>Hear {noteFromMidi(concept.midi).name}</button>
+        {unit === 7 && (chordDone ? <p role="status">You found C major.</p> : <>
+          <p>Try a C major chord. Play C4, E4 and G4 together or select one at a time.</p>
+          {check(['C4', 'E4', 'G4'], () => setChordDone(true))}
+        </>)}
+        <FocusKeyboard notes={[]} midiRange={{ start: 60, end: 72 }} activeNote={noteFromMidi(concept.midi)}
+          onPianoNote={note => {
+            if (unit === 7 && !chordDone) select(note.name);
+            setMissed(note.midi !== concept.midi);
+            if (note.midi === concept.midi) setReady(true);
+          }} />
+        {unit === 1 && <p role="status">{missed ? 'Try the highlighted C with your right thumb.' : ready ? 'That’s middle C!' : 'Tap C4 or press A.'}</p>}
+      </>}
     </>}
     {concept.kind === 'rhythm' && <>
       <h3>{concept.name} <span aria-hidden="true" style={{ fontSize: 32 }}>{concept.symbol}</span></h3>
@@ -105,6 +143,6 @@ export function UnitIntro({ unit, onStart }: { unit: number; onStart: () => void
       <p>A rest is a beat of silence. Count it like a note, but do not press any key.</p>
       <Metronome beats={1} />
     </>}
-    <button type="button" onClick={onStart} style={{ ...BUTTON, marginTop: 16 }}>Start the drills</button>
+    {ready && <button type="button" className="next" onClick={onStart}>Start the drills</button>}
   </section>;
 }

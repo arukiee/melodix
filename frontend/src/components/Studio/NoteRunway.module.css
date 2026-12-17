@@ -35,7 +35,7 @@
 
 .track {
   position: relative;
-  grid-column: 2 / 4;
+  grid-column: 1 / 4;
   grid-row: 2;
   min-height: 86px;
   padding: 18px;
@@ -51,8 +51,10 @@
 }
 
 .note {
+  position: relative;
   min-width: 58px;
-  height: 50px;
+  height: 64px;
+  padding-bottom: 12px;
   display: grid;
   place-items: center;
   flex: 0 0 58px;
@@ -72,10 +74,16 @@
 .early, .late { background: rgba(245,158,11,0.72); border-color: #fcd34d; }
 .missed { background: rgba(148,163,184,0.28); border-color: #94a3b8; }
 .extra { background: transparent; border: 1px dashed #f87171; color: #fca5a5; }
-.playhead { position: absolute; top: 8px; bottom: 8px; width: 2px; transform: translateX(-1px); background: #f8fafc; box-shadow: 0 0 10px rgba(248,250,252,0.8); pointer-events: none; transition: left 60ms linear; }
 
 @media (max-width: 640px) {
   .wrapper { grid-template-columns: auto 1fr auto; gap: 8px; }
   .track { padding: 14px; min-height: 72px; }
-  .note { min-width: 48px; height: 42px; flex-basis: 48px; }
+  .note { min-width: 48px; height: 60px; flex-basis: 48px; }
+}
+.replayButton + .track { grid-column: 2 / 4; }
+.track { justify-content: center; }
+.note small { font-size: 10px; line-height: 1; }
+@media (max-width: 640px) {
+  .track { padding: 8px; gap: 6px; }
+  .note { min-width: 44px; flex-basis: 21%; }
 }

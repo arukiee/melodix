@@ -11,6 +11,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 import uuid
 from typing import Any
+from types import SimpleNamespace
 
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
@@ -253,6 +254,7 @@ def curriculum_for_job(db: Session, job_id: uuid.UUID) -> tuple[ProcessingJob, d
     bpm = job.provenance.tempo_value if job.provenance and job.provenance.tempo_value else 100.0
     sections = MusicStructureEngine.analyze_structure(notes, bpm)
     curriculum = LearningPlanGenerator.generate_curriculum(sections, bpm)
+    curriculum["arrangement_status"] = "unverified" if notes else "unavailable"
     return job, _stabilize_ids(curriculum, job_id, song_id=job.song_id)
 
 
@@ -267,11 +269,27 @@ def _get_song_notes(db: Session, song: Song) -> list[Any]:
     if job and job.transcription and job.transcription.notes:
         notes = [n for n in job.transcription.notes if getattr(n, "validation_action", None) != "DISCARD"]
         if notes:
+            # Older public seeds flattened holds. Preserve existing note IDs and saved history.
+            if song.is_public and job.transcription.model_name == "seeded_melody":
+                from app.db.seed_notes import SONG_DEFINITIONS, seed_timeline
+                score = next((s for s in SONG_DEFINITIONS if s["title"] == song.title and s["artist"] == song.artist and "beats" in s), None)
+                if score and [n.midi_number for n in notes] == score["notes"]:
+                    return [SimpleNamespace(id=n.id, note_name=n.note_name, midi_number=n.midi_number,
+                            hand=n.hand, start_time=start, end_time=start + length, duration=length,
+                            measure_number=beat // 4 + 1, beat_position=beat % 4 + 1)
+                            for n, (start, length, beat) in zip(notes, seed_timeline(score))]
             return notes
 
-    from app.services.music_engine.transcription_service import midi_to_note_name
     bpm = float(song.bpm or 80.0)
     beat_dur = 60.0 / bpm
+
+    for mission in song.missions or []:
+        if isinstance(mission, dict) and mission.get("timedNotes"):
+            return [SimpleNamespace(
+                note_name=n["note"], midi_number=n["midi"], hand=n["hand"],
+                start_time=n["beat"] * beat_dur, duration=n["duration"] * beat_dur,
+                end_time=(n["beat"] + n["duration"]) * beat_dur, validation_action="KEEP",
+            ) for n in mission["timedNotes"]]
 
     notes_list: list[tuple[str, float, float]] = []
     if song.missions:
@@ -299,7 +317,6 @@ def get_easy_key_notes(db: Session, song: Song) -> list[Any] | None:
     None when the song has no learnable levels (hand-seeded songs). Each note keeps its source note's id,
     so practice results still link to the song note.
     """
-    from types import SimpleNamespace
 
     from app.models.difficulty_note import DifficultyNote
     from app.models.difficulty_variant import DifficultyVariant
@@ -335,6 +352,33 @@ def get_easy_key_notes(db: Session, song: Song) -> list[Any] | None:
             for row in sorted(rows, key=lambda row: (row.start_time, row.midi_number))]
 
 
+def arrangement_status(db: Session, song: Song, notes=None) -> str:
+    """Validate the teaching excerpt, never a recording inferred from its title."""
+    from app.db.seed_notes import SONG_DEFINITIONS, midi_to_name, seed_timeline
+
+    if notes is None:
+        notes = _get_song_notes(db, song)
+    if not notes:
+        return "unavailable"
+    if not song.is_public:
+        return "unverified"
+    seed = next((s for s in SONG_DEFINITIONS if s["title"] == song.title
+                 and s["artist"] == song.artist and s["bpm"] == song.bpm), None)
+    if not seed or len(notes) != len(seed["notes"]):
+        return "unverified"
+    for n, pitch, (start, duration, _) in zip(notes, seed["notes"], seed_timeline(seed)):
+        if (getattr(n, "midi_number", None) != pitch or n.note_name != midi_to_name(pitch)
+                or not abs(n.start_time - start) < 0.001 or not abs(n.duration - duration) < 0.001
+                or not abs(n.end_time - start - duration) < 0.001):
+            return "unverified"
+    return "validated"
+
+
+def reviewable_midi(song: Song) -> bool:
+    return (not song.is_public and song.educational_category == "Imported" and song.source_type == "MIDI"
+            and any(isinstance(m, dict) and m.get("timedNotes") for m in song.missions or []))
+
+
 def curriculum_for_song(db: Session, song_id: uuid.UUID) -> tuple[Song, dict[str, Any]]:
     """Build curriculum directly from a stored catalog song without requiring an ephemeral job ID."""
     song = db.query(Song).filter(Song.id == song_id).first()
@@ -346,7 +390,8 @@ def curriculum_for_song(db: Session, song_id: uuid.UUID) -> tuple[Song, dict[str
     def build(notes):
         return LearningPlanGenerator.generate_curriculum(MusicStructureEngine.analyze_structure(notes, bpm), bpm)
 
-    curriculum = build(_get_song_notes(db, song))
+    notes = _get_song_notes(db, song)
+    curriculum = build(notes)
     easy_notes = get_easy_key_notes(db, song)
     if easy_notes:
         # Stages 1-7 (levels 1-4) in the easy key; stage 8, the full song, stays in the original key.
@@ -354,6 +399,8 @@ def curriculum_for_song(db: Session, song_id: uuid.UUID) -> tuple[Song, dict[str
         curriculum = build(easy_notes)
         curriculum["levels"][4] = original_full_song
         curriculum["phases"][-1]["missions"] = original_full_song["missions"]
+    curriculum["arrangement_status"] = arrangement_status(db, song, notes)
+    curriculum["review_required"] = reviewable_midi(song)
     stabilized = _stabilize_ids(curriculum, song.id, song_id=song.id)
     return song, stabilized
 

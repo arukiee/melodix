@@ -88,7 +88,7 @@ SONG_DEFINITIONS: List[Dict[str, Any]] = [
         "difficulty": "Beginner",
         "bpm": 110,
         "notes": [64, 64, 64, 64, 64, 64, 64, 67, 60, 62, 64],
-        "note_duration": 0.5,
+        "beats": [1, 1, 2, 1, 1, 2, 1, 1, 1, 1, 4],
     },
     {
         "title": "Canon in D — Melody Excerpt",
@@ -122,6 +122,17 @@ SONG_DEFINITIONS: List[Dict[str, Any]] = [
     },
 ]
 
+def seed_timeline(song_def):
+    beat = 0
+    for index in range(len(song_def["notes"])):
+        if "beats" in song_def:
+            length = song_def["beats"][index]
+            yield beat * 60 / song_def["bpm"], length * 60 / song_def["bpm"], beat
+            beat += length
+        else:
+            yield index * song_def["note_duration"], song_def["note_duration"], index
+
+
 def seed_transcriptions_and_notes(db: Session):
     # Ensure all tables exist
     Base.metadata.create_all(bind=engine)
@@ -148,13 +159,12 @@ def seed_transcriptions_and_notes(db: Session):
     for song_def in SONG_DEFINITIONS:
         title = song_def["title"]
         midi_notes = song_def["notes"]
-        note_dur = song_def["note_duration"]
-        total_duration = len(midi_notes) * note_dur
+        timeline = list(seed_timeline(song_def))
+        total_duration = timeline[-1][0] + timeline[-1][1]
 
         # 2. Find or create the song
-        song = db.query(Song).filter(Song.title == title).first()
-        if not song:
-            song = db.query(Song).filter(Song.title.ilike(f"%{title}%")).first()
+        song = db.query(Song).filter(Song.title == title, Song.artist == song_def["artist"],
+                                     Song.is_public.is_(True), Song.deleted_at.is_(None)).first()
         if not song:
             song = Song(
                 id=uuid.uuid4(),
@@ -306,11 +316,11 @@ def seed_transcriptions_and_notes(db: Session):
 
         created_notes = []
         for idx, midi in enumerate(midi_notes):
-            start_t = idx * note_dur
-            end_t = (idx + 1) * note_dur
+            start_t, note_dur, beat = timeline[idx]
+            end_t = start_t + note_dur
             pitch_name = midi_to_name(midi)
-            measure_num = (idx // 4) + 1
-            beat_pos = float((idx % 4) + 1)
+            measure_num = (beat // 4) + 1
+            beat_pos = float((beat % 4) + 1)
 
             note_row = TranscriptionNote(
                 transcription_id=transcription.id,

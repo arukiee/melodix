@@ -118,5 +118,6 @@
   .keyboard { height: 160px; justify-content: flex-start; }
   .whiteKey { padding-top: 10px; padding-bottom: 14px; }
   .whiteKey small { margin-bottom: 88px; }
-  .blackKey { height: 92px; }
+  .keyWrap { flex-basis: 12.5%; min-width: 36px; }
+  .blackKey { height: 92px; width: 24px; right: -12px; }
 }

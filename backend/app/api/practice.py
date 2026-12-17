@@ -28,6 +28,9 @@ from app.services.music_engine.practice_session_service import (
     record_job_score,
     start_job_session,
     complete_song_mission,
+    curriculum_for_song,
+    arrangement_status,
+    reviewable_midi,
     record_song_score,
     start_song_session,
 )
@@ -52,6 +55,7 @@ class PracticeSessionResponse(BaseModel):
     attempts: Dict[str, Any] = {}
 
 class MissionUpdatePayload(BaseModel):
+    reviewed_mission_id: Optional[str] = None
     status: str
     score: Optional[float] = None
 
@@ -68,9 +72,17 @@ class NoteResultIn(BaseModel):
 def _visible_song(db: Session, song_id: UUID, user: User) -> Song:
     """A private (e.g. transcribed) song exists only for the user who made it."""
     song = db.query(Song).filter(Song.id == song_id).first()
-    if not song or not (song.is_public or song.created_by == user.id):
+    if not song or song.deleted_at or not (song.is_public or song.created_by == user.id):
         raise HTTPException(status_code=404, detail="Song not found")
     return song
+
+
+def _check_arrangement(db: Session, song: Song, reviewed: str | None, mission: str | None):
+    if reviewable_midi(song):
+        if not mission or reviewed != mission:
+            raise HTTPException(status_code=409, detail="Review this MIDI part before scoring.")
+    elif arrangement_status(db, song) != "validated":
+        raise HTTPException(status_code=409, detail="Preview only. Upload a checked MIDI arrangement to practise.")
 
 
 @router.post("/adaptive")
@@ -183,6 +195,8 @@ class ScoreRequest(BaseModel):
     processing_job_id: Optional[UUID] = None
     song_id: Optional[UUID] = None
     mission_id: Optional[str] = None
+    reviewed_mission_id: Optional[str] = None
+    tempo_scale: float = Field(default=1, ge=0.25, le=1)
     student_notes: List[StudentNoteEvent]
     reference_notes: List[StudentNoteEvent]   # echoed from phrase expectedEvents
     prior_segment_scores: Optional[List[Dict[str, Any]]] = None
@@ -249,7 +263,8 @@ def update_song_mission(
         raise HTTPException(status_code=400, detail="Only completed or in_progress mission updates are supported")
     if payload.status == "in_progress":
         return get_song_practice(song_id, db, current_user)
-    _visible_song(db, song_id, current_user)
+    song = _visible_song(db, song_id, current_user)
+    _check_arrangement(db, song, payload.reviewed_mission_id, mission_id)
     try:
         return complete_song_mission(db, current_user.id, song_id, mission_id, payload.score)
     except LookupError as exc:
@@ -308,6 +323,21 @@ def score_practice_segment(
     student_dicts   = [n.model_dump() for n in payload.student_notes]
     reference_dicts = [n.model_dump() for n in payload.reference_notes]
 
+    if payload.song_id:
+        song = _visible_song(db, payload.song_id, current_user)
+        _check_arrangement(db, song, payload.reviewed_mission_id, payload.mission_id)
+        if payload.mission_id:
+            _, lesson = curriculum_for_song(db, song.id)
+            mission = next((m for level in lesson["levels"] for m in level["missions"]
+                            if m["id"] == payload.mission_id), None)
+            if not mission or not mission["expectedEvents"]:
+                raise HTTPException(status_code=409, detail="This part is unavailable. Reopen the song.")
+            reference_dicts = [
+                {"note": e["note"], "onset": e["relative_time"] / payload.tempo_scale,
+                 "duration": e["duration"] / payload.tempo_scale, "velocity": 64}
+                for e in mission["expectedEvents"]
+            ]
+
     seg_score = score_segment(
         segment_id     = payload.segment_id,
         student_notes  = student_dicts,
@@ -330,8 +360,6 @@ def score_practice_segment(
         summary = build_session_summary(all_scores)
         session_summary_obj = SessionSummary(**summary)
 
-    if payload.song_id:
-        _visible_song(db, payload.song_id, current_user)
     target_id = payload.song_id or payload.processing_job_id
     if target_id and payload.mission_id:
         tags = [tag for error in seg_score.error_tags for tag in error["tags"]]

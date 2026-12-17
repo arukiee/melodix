@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Flame, Star } from 'lucide-react';
+import { Star, X } from 'lucide-react';
 import { courseApi, runRefusal, type InteractiveCourseLesson, type LessonCompleteResult } from '../api/course';
 import { ExerciseRenderer, type ExerciseResult } from '../components/ExerciseRenderer';
 import { SongPlayer, type SongNoteResults } from '../components/SongPlayer';
-import { UnitIntro } from '../components/UnitIntro';
+import { NotePractice, UnitIntro } from '../components/UnitIntro';
+import { playNote } from '../services/lessonAudio';
+import { noteFromMidi } from '../services/pianoNotes';
 import { Button } from '../components/Button';
 import type { SongScore } from '../services/songScoring';
 import { useGamification } from '../hooks/useGamification';
@@ -55,10 +57,12 @@ export function SectionOneLesson() {
   const [busy, setBusy] = useState(false);
   const [canSkipExercise, setCanSkipExercise] = useState(false);
   const [feedback, setFeedback] = useState('');
+  const [songProgress, setSongProgress] = useState(0);
   const [songScore, setSongScore] = useState<SongScore | null>(null);
   const [songNotes, setSongNotes] = useState<SongNoteResults | undefined>();
   const [coach, setCoach] = useState<string | null>(null);
   const [awaitNext, setAwaitNext] = useState(false);
+  const [retryD, setRetryD] = useState(false);
   const [introDone, setIntroDone] = useState(false);
   const [complete, setComplete] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -109,7 +113,11 @@ export function SectionOneLesson() {
       setAnswers(value => answer.is_correct ? { ...value, correct: value.correct + 1 } : { ...value, wrong: value.wrong + 1 });
       if (!answer.is_correct) {
         // Wrong answers wait for the learner, so the correction on screen can be read before moving on.
-        setFeedback('Not quite. Look at the correction, then continue.');
+        if (lesson.slug === 's1-u2-drills' && index < 2) {
+          setRetryD(true);
+          playNote(noteFromMidi(62));
+          setFeedback('Listen to D again. It sits between the two black keys.');
+        } else setFeedback('Not quite. Look at the correction, then continue.');
         setAwaitNext(true);
         setBusy(false);
         return;
@@ -127,8 +135,9 @@ export function SectionOneLesson() {
   };
 
   const restartRun = (message = '') => {
+    setRetryD(false);
     setIndex(0); setRetryKey(value => value + 1); setCanSkipExercise(false);
-    setSongScore(null); setComplete(false); setResult(null); setSaving(false); setFeedback(''); setRunNotice(message);
+    setSongProgress(0); setSongScore(null); setComplete(false); setResult(null); setSaving(false); setFeedback(''); setRunNotice(message);
     setAnswers({ correct: 0, wrong: 0 }); setSaveError(''); setCoach(null); setAwaitNext(false);
     lessonStartedAt.current = performance.now();
   };
@@ -172,29 +181,27 @@ export function SectionOneLesson() {
   if (lesson.lesson_type === 'preview') return <UnitPreview lesson={lesson} />;
   if (!game && !gameError) return <p role="status">Loading your progress…</p>;
   const isSong = Boolean(lesson.song);
-  return <main style={{ maxWidth: 980, margin: '0 auto', padding: '12px 0 32px', color: 'var(--text-primary)' }}>
-    <button type="button" onClick={() => navigate('/course')} style={{ color: 'inherit' }}>← Back to Section 1</button>
-    <header style={{ margin: '20px 0' }}>
-      <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', color: 'var(--text-secondary)' }}>
-        <span>{game?.xp ?? 0} XP</span>
-        <span><Flame size={16} color="#fb923c" /> {game?.streak_days ?? 0} day streak</span>
-      </div>
-      {gameError && <p role="status">{gameError} <button type="button" onClick={() => void refreshGame()}>Retry</button></p>}
-      <h1>{lesson.title}</h1><p>{lesson.learning_goal}</p>
-      {lesson.scoring && !result && <p style={{ color: 'var(--text-secondary)' }}>
-        Passing score: {lesson.scoring.pass_score}/{lesson.scoring.max_score} · Three stars: {lesson.scoring.star_scores[2]}/{lesson.scoring.max_score} · Maximum: {lesson.scoring.max_score}/{lesson.scoring.max_score}
-      </p>}
-      {runNotice && <p role="alert" style={{ color: '#fbbf24' }}>{runNotice}</p>}
+  return <main className="courseFlow">
+    <header>
+      <button type="button" title="Back to Course" onClick={() => navigate('/course')}><X aria-hidden="true" size={18} /><span className="sr-only">Exit</span></button>
+      <progress aria-label="Lesson progress" max={isSong ? 1 : exercises.length + 1}
+        value={complete ? (isSong ? 1 : exercises.length + 1) : isSong ? songProgress : introDone ? index + 1 : 0} />
+      <h1>{lesson.title}</h1>
     </header>
+    {gameError && <p role="status">{gameError} <button type="button" onClick={() => void refreshGame()}>Retry</button></p>}
+    <div>
+      {runNotice && <p role="alert" style={{ color: '#fbbf24' }}>{runNotice}</p>}
+    </div>
 
     {isSong && lesson.song ? <>
-      {!complete && songScore === null && <SongPlayer song={lesson.song} onScore={(score, notes) => { setSongScore(score); setSongNotes(notes); setComplete(true); }} />}
+      {!complete && songScore === null && <SongPlayer song={lesson.song} onProgress={setSongProgress} onScore={(score, notes) => { setSongScore(score); setSongNotes(notes); setComplete(true); }} />}
     </> : !complete && !introDone && index === 0 ? <UnitIntro unit={Number(/^s1-u(\d+)-/.exec(lesson.slug)?.[1] ?? 0)} onStart={() => { setIntroDone(true); lessonStartedAt.current = performance.now(); }} />
+    : !complete && retryD && index === 2 ? <NotePractice retry onDone={() => setRetryD(false)} />
     : !complete && exercise ? <>
-      <p>Exercise {index + 1} of {exercises.length}</p>
+
       <ExerciseRenderer key={`${exercise.id}-${retryKey}`} exercise={{ ...exercise, payload: exercise.payload }} onComplete={result => void answerExercise(result)} />
       {canSkipExercise && <button type="button" disabled={busy} onClick={continueToNextExercise}>Continue anyway</button>}
-      {awaitNext && <button type="button" autoFocus onClick={() => { setAwaitNext(false); continueToNextExercise(); }}>Continue</button>}
+      {awaitNext && <button type="button" className="next" autoFocus onClick={() => { setAwaitNext(false); continueToNextExercise(); }}>Continue</button>}
     </> : null}
 
     {complete && !result && <section style={{ marginTop: 24, padding: 20, background: 'var(--bg-card)', borderRadius: 12 }}>

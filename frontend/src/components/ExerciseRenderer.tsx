@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import * as Tone from 'tone';
 import { FocusKeyboard } from './Studio/FocusKeyboard';
 import { StaffNote } from './StaffNote';
-import { noteFromMidi } from '../services/pianoNotes';
+import { playNote, stopAll } from '../services/lessonAudio';
+import { noteFromMidi, noteFromName } from '../services/pianoNotes';
 
 export interface Exercise {
   id: string;
@@ -33,7 +34,7 @@ export function ExerciseRenderer({ exercise, onComplete }: { exercise: Exercise;
   const [completed, setCompleted] = useState(false);
   const [wrong, setWrong] = useState(false);
   const finishTimer = useRef<number | null>(null);
-  const pitchSynth = useRef<Tone.Synth | null>(null);
+  const previews = useRef<number[]>([]);
   // Response time runs from when the exercise appeared, or from the last time its sound was played.
   const promptAt = useRef(performance.now());
   const elapsedMs = () => Math.round(performance.now() - promptAt.current);
@@ -45,7 +46,8 @@ export function ExerciseRenderer({ exercise, onComplete }: { exercise: Exercise;
   useEffect(() => () => {
     if (finishTimer.current !== null) window.clearTimeout(finishTimer.current);
     Tone.Transport.stop(); Tone.Transport.cancel();
-    pitchSynth.current?.dispose();
+    previews.current.forEach(window.clearTimeout);
+    stopAll();
   }, []);
 
   useEffect(() => {
@@ -61,9 +63,8 @@ export function ExerciseRenderer({ exercise, onComplete }: { exercise: Exercise;
   const earNote = String(payload.correct_note ?? 'C4');
   const earOptions = Array.isArray(payload.options) ? payload.options.map(String) : [];
   const playEarNote = async () => {
-    await Tone.start();
-    pitchSynth.current ??= new Tone.Synth().toDestination();
-    pitchSynth.current.triggerAttackRelease(earNote, '4n');
+    const note = noteFromName(earNote);
+    if (note) await playNote(note);
     promptAt.current = performance.now();
   };
   useEffect(() => {
@@ -127,16 +128,15 @@ export function ExerciseRenderer({ exercise, onComplete }: { exercise: Exercise;
     return next;
   });
 
-  const playOrderNotes = async () => {
-    await Tone.start();
-    pitchSynth.current ??= new Tone.Synth().toDestination();
-    const start = Tone.now() + 0.1;
+  const playOrderNotes = () => {
+    previews.current.forEach(window.clearTimeout);
     promptAt.current = performance.now();
-    [...notesToOrder].reverse().forEach((midi, index) => pitchSynth.current?.triggerAttackRelease(noteFromMidi(midi).name, '8n', start + index * 0.55));
+    previews.current = [...notesToOrder].reverse().map((midi, index) =>
+      window.setTimeout(() => void playNote(noteFromMidi(midi), 0.25), index * 550));
   };
 
   if (exercise.type === 'locate_note') return <div><StaffNote midi={targetMidi} /><p>Tap the note shown on the staff.</p>
-    <FocusKeyboard notes={[]} midiRange={{ start: 60, end: 84 }} activeNote={flash && !wrong ? noteFromMidi(flash) : undefined} wrongNote={wrong && flash ? noteFromMidi(flash) : null} onNotePlay={() => undefined} onPianoNote={note => noteAnswer(note.midi)} /></div>;
+    <FocusKeyboard notes={[]} midiRange={{ start: 60, end: Math.max(72, targetMidi) }} activeNote={flash && !wrong ? noteFromMidi(flash) : undefined} wrongNote={wrong && flash ? noteFromMidi(flash) : null} onNotePlay={() => undefined} onPianoNote={note => noteAnswer(note.midi)} /></div>;
 
   if (exercise.type === 'note_match') {
     // Letters first: beginners name C-G on the staff; octave numbers come later in the course.

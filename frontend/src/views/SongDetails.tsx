@@ -1,4 +1,5 @@
 import { useNavigate, useParams, Link } from 'react-router-dom';
+import { arrangementLabels, type ArrangementStatus } from '../api/search';
 import { ArrowLeft } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
@@ -7,6 +8,7 @@ import { apiClient } from '../api/client';
 import styles from './SongDetails.module.css';
 
 interface SongDetailData {
+  arrangement_status?: ArrangementStatus;
   id: string;
   title: string;
   composer?: string;
@@ -99,13 +101,14 @@ export function SongDetails() {
         <div className={styles.info}>
           <h1 className={styles.title}>{songTitle}</h1>
           <p className={styles.composer}>{composer}</p>
+          {song.arrangement_status && <p>{arrangementLabels[song.arrangement_status]}</p>}
           
           <div className={styles.actions}>
             <Button 
               variant="primary" 
-              onClick={handleStartPractice}
+              onClick={song.arrangement_status === 'unavailable' ? () => navigate('/upload') : handleStartPractice}
             >
-              Start learning
+              {song.arrangement_status === 'unavailable' ? 'Upload MIDI' : song.arrangement_status === 'unverified' ? 'Review notes' : 'Start learning'}
             </Button>
           </div>
 

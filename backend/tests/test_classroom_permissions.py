@@ -21,6 +21,8 @@ def test_roles_and_teacher_ownership():
     try:
         student = headers(db, "student1@melodix.app")
         assert client.get("/teacher/dashboard", headers=student).status_code == 403
+        assert client.patch("/users/me", json={"role": "ADMIN"}, headers=student).status_code == 403
+        assert client.get("/users/me", headers=student).json()["role"] == "STUDENT"
         admin = headers(db, "admin@melodix.app")
         assert client.get("/students/me/classes", headers=admin).status_code == 403
         teacher = headers(db, "teacher@melodix.app")

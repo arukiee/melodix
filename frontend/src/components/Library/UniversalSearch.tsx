@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Search, Loader, Clock, X, Music, AlertCircle } from 'lucide-react';
-import { searchApi, type SearchResult } from '../../api/search';
+import { arrangementLabels, searchApi, type SearchResult } from '../../api/search';
 import { SearchHistoryManager } from '../../services/SearchHistoryManager';
 import { SongDetailModal } from './SongDetailModal';
 
@@ -38,17 +38,9 @@ export const UniversalSearch: React.FC = () => {
     setIsOpen(true);
     setError(null);
     try {
-      const cached = SearchHistoryManager.getCachedResults(trimmed);
-      if (cached && cached.length > 0) {
-        setResults(cached);
-      } else {
-        const res = await searchApi.searchSongs(trimmed, {}, controller.signal);
-        const validResults = res || [];
-        setResults(validResults);
-        if (validResults.length > 0) {
-          SearchHistoryManager.cacheResults(trimmed, validResults);
-        }
-      }
+      const results = await searchApi.searchSongs(trimmed, {}, controller.signal);
+      if (controller.signal.aborted) return;
+      setResults(results ?? []);
       SearchHistoryManager.addSearchTerm(trimmed);
     } catch (err: any) {
       if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') {
@@ -59,11 +51,14 @@ export const UniversalSearch: React.FC = () => {
       setError(err?.response?.data?.detail || err?.message || "Search failed");
       setResults([]);
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   };
 
   const handleQueryChange = (val: string) => {
+    abortControllerRef.current?.abort();
+    setResults([]);
+    setLoading(false);
     setQuery(val);
     setIsOpen(true);
 
@@ -249,8 +244,9 @@ export const UniversalSearch: React.FC = () => {
                     <div style={{ fontWeight: '600', fontSize: '0.95rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {res.title}
                     </div>
+                    <small>{arrangementLabels[res.arrangement_status ?? 'unavailable']}</small>
                     <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', marginTop: '2px' }}>
-                      <span>{res.artist}</span>
+                      <span>{res.artist} · {res.provider}</span>
                       {res.duration && (
                         <>
                           <span> • </span>

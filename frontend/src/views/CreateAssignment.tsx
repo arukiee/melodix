@@ -5,7 +5,7 @@ import { motion } from 'framer-motion';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
 import { apiClient } from '../api/client';
-import { teacherApi, type ClassroomItem } from '../api/classroom';
+import { teacherApi, type ClassMember, type ClassroomItem } from '../api/classroom';
 import styles from './CreateAssignment.module.css';
 
 type Step = 'form' | 'processing' | 'success';
@@ -28,6 +28,17 @@ export function CreateAssignment() {
   // Form State
   const [title, setTitle] = useState('');
   const [targetClassId, setTargetClassId] = useState(preselectedClassId);
+  const [members, setMembers] = useState<ClassMember[]>([]);
+  const [studentId, setStudentId] = useState('');
+  useEffect(() => {
+    let active = true;
+    setMembers([]);
+    setStudentId('');
+    if (targetClassId) teacherApi.getClassDetail(targetClassId)
+      .then(data => { if (active) setMembers(data.members); })
+      .catch(() => { if (active) setError('Unable to load the classroom roster.'); });
+    return () => { active = false; };
+  }, [targetClassId]);
   const [songId, setSongId] = useState('');
   const [targetPhase, setTargetPhase] = useState<number>(1);
   const [targetAccuracy, setTargetAccuracy] = useState<number>(85);
@@ -79,6 +90,7 @@ export function CreateAssignment() {
     try {
       await teacherApi.createAssignment({
         target_class_id: targetClassId,
+        target_student_id: studentId || undefined,
         song_id: songId,
         title: title.trim() || undefined,
         instructions: instructions.trim() || undefined,
@@ -135,6 +147,13 @@ export function CreateAssignment() {
                 )}
               </div>
 
+              <label className={styles.inputGroup}>
+                <span className={styles.label}>Assign to</span>
+                <select className={styles.select} value={studentId} onChange={event => setStudentId(event.target.value)}>
+                  <option value="">Whole class</option>
+                  {members.map(member => <option value={member.id} key={member.id}>{member.name}</option>)}
+                </select>
+              </label>
               {/* Song Selector */}
               <div className={styles.inputGroup}>
                 <label className={styles.label}>Song from Melodix Library *</label>
@@ -223,7 +242,7 @@ export function CreateAssignment() {
             <CheckCircle size={56} color="var(--status-success)" style={{ marginBottom: '16px' }} />
             <h2 style={{ fontSize: '24px', fontWeight: 600 }}>Assignment Created!</h2>
             <p style={{ color: 'var(--text-secondary)', marginTop: '8px', marginBottom: '24px' }}>
-              The assignment has been posted to the classroom and student submissions initialized.
+              {studentId ? 'Assigned to the selected student.' : 'Assigned to the whole class.'}
             </p>
             <Button variant="primary" onClick={() => navigate('/teacher/assignments')}>
               View Assignments

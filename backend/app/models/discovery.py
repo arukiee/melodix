@@ -103,6 +103,7 @@ class ClassSongAssignment(Base):
 
     title = Column(String(255), nullable=True)  # optional override; defaults to song title
     instructions = Column(Text, nullable=True)
+    target_student_id = Column(ConditionalUUID, nullable=True)
     target_phase = Column(Integer, nullable=True)  # which phase student must reach (1/2/3)
     target_accuracy = Column(Float, nullable=True)  # override mastery threshold per assignment
     due_date = Column(DateTime(timezone=True), nullable=True)
@@ -131,6 +132,8 @@ class AssignmentSubmission(Base):
         nullable=True,
         index=True,
     )
+    student_question = Column(Text)
+    teacher_reply = Column(Text)
     teacher_grade = Column(String(10), nullable=True)  # e.g. A, B, C or numeric
     teacher_feedback = Column(Text, nullable=True)
     audio_object_name = Column(String(512), nullable=True)

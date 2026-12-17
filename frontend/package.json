@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "test:notes": "tsc --ignoreConfig --target ES2023 --lib ES2023,DOM --module NodeNext --moduleResolution NodeNext --outDir node_modules/.tmp/piano-note-tests --skipLibCheck --types node tests/pianoNotes.test.ts src/services/pianoNotes.ts src/services/lessonAudio.ts && node --test node_modules/.tmp/piano-note-tests/tests/pianoNotes.test.js",
+    "test:notes": "tsc --ignoreConfig --target ES2023 --lib ES2023,DOM --module NodeNext --moduleResolution NodeNext --outDir node_modules/.tmp/piano-note-tests --skipLibCheck --types node src/types/soundfont-player.d.ts tests/pianoNotes.test.ts src/services/pianoNotes.ts src/services/lessonAudio.ts && node --test node_modules/.tmp/piano-note-tests/tests/pianoNotes.test.js",
     "test:learning": "tsc --ignoreConfig --target ES2023 --lib ES2023,DOM --module NodeNext --moduleResolution NodeNext --outDir node_modules/.tmp/learning-tests --skipLibCheck --types node tests/learning.test.ts src/services/songScoring.ts src/services/gamification.ts && node --test node_modules/.tmp/learning-tests/tests/learning.test.js",
     "lint": "oxlint",
     "preview": "vite preview",
