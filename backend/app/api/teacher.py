@@ -161,6 +161,11 @@ def get_teacher_dashboard(
         need_review_count=sum(1 for _, row in rows if row["struggling"]),
         # Mean of the students who have enough answers; "--" when none do.
         avg_accuracy=f"{round(sum(percents) / len(percents))}%" if percents else "--",
+        to_grade_count=db.query(AssignmentSubmission).join(
+            ClassSongAssignment, ClassSongAssignment.id == AssignmentSubmission.assignment_id).join(
+            Classroom, Classroom.id == ClassSongAssignment.class_id).filter(
+            Classroom.teacher_id == current_user.id, AssignmentSubmission.status == "submitted",
+            AssignmentSubmission.student_id.in_(_active_member_ids(Classroom.id))).count(),
         students=[_student_item(s, row) for s, row in rows],
     )
 
@@ -790,6 +795,28 @@ def delete_assignment(
     return None
 
 
+def _submission_out(db: Session, s: AssignmentSubmission) -> SubmissionOut:
+    from app.api.practice import session_review_facts
+    from app.services.ai_coach.coaching_service import song_feedback
+    return SubmissionOut(
+        id=str(s.id),
+        assignment_id=str(s.assignment_id),
+        student_id=str(s.student_id),
+        student_name=s.student.full_name or s.student.email.split("@")[0] if s.student else "Unknown",
+        status=s.status or "not_started",
+        best_accuracy=s.best_accuracy,
+        best_phase=s.best_phase,
+        student_question=s.student_question, teacher_reply=s.teacher_reply,
+        teacher_grade=s.teacher_grade,
+        teacher_feedback=s.teacher_feedback,
+        has_audio=bool(s.audio_object_name),
+        submitted_at=s.submitted_at,
+        graded_at=s.graded_at,
+        # The coach's review of the submitted run, so the teacher sees what went wrong before listening.
+        coach_review=song_feedback(session_review_facts(db, s.practice_session_id)) if s.practice_session_id else None,
+    )
+
+
 @router.get("/assignments/{assignment_id}/submissions", response_model=List[SubmissionOut])
 def list_submissions(
     assignment_id: uuid.UUID,
@@ -810,24 +837,7 @@ def list_submissions(
         AssignmentSubmission.student_id.in_(_active_member_ids(assignment.class_id)),
     ).all()
 
-    return [
-        SubmissionOut(
-            id=str(s.id),
-            assignment_id=str(s.assignment_id),
-            student_id=str(s.student_id),
-            student_name=s.student.full_name or s.student.email.split("@")[0] if s.student else "Unknown",
-            status=s.status or "not_started",
-            best_accuracy=s.best_accuracy,
-            best_phase=s.best_phase,
-            student_question=s.student_question, teacher_reply=s.teacher_reply,
-            teacher_grade=s.teacher_grade,
-            teacher_feedback=s.teacher_feedback,
-            has_audio=bool(s.audio_object_name),
-            submitted_at=s.submitted_at,
-            graded_at=s.graded_at,
-        )
-        for s in subs
-    ]
+    return [_submission_out(db, s) for s in subs]
 
 
 @router.get("/submissions/{submission_id}/audio")
@@ -893,18 +903,4 @@ def grade_submission(
     db.commit()
     db.refresh(sub)
 
-    return SubmissionOut(
-        id=str(sub.id),
-        assignment_id=str(sub.assignment_id),
-        student_id=str(sub.student_id),
-        student_name=sub.student.full_name or sub.student.email.split("@")[0] if sub.student else "Unknown",
-        status=sub.status,
-        best_accuracy=sub.best_accuracy,
-        best_phase=sub.best_phase,
-        student_question=sub.student_question, teacher_reply=sub.teacher_reply,
-        teacher_grade=sub.teacher_grade,
-        teacher_feedback=sub.teacher_feedback,
-        has_audio=bool(sub.audio_object_name),
-        submitted_at=sub.submitted_at,
-        graded_at=sub.graded_at,
-    )
+    return _submission_out(db, sub)

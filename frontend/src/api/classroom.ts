@@ -33,6 +33,7 @@ export interface TeacherDashboardData {
   total_students: number;
   need_review_count: number;
   avg_accuracy: string;
+  to_grade_count: number;
   students: StudentSummary[];
 }
 
@@ -107,6 +108,7 @@ export interface SubmissionItem {
   has_audio?: boolean;
   submitted_at?: string;
   graded_at?: string;
+  coach_review?: string | null;
 }
 
 // Student Classroom Types

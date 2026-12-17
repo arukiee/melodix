@@ -28,6 +28,7 @@ export function TeacherDashboard() {
 
   const [students, setStudents] = useState<RosterStudent[]>([]);
   const [needReviewCount, setNeedReviewCount] = useState<number>(0);
+  const [toGradeCount, setToGradeCount] = useState<number>(0);
   const [avgAccuracy, setAvgAccuracy] = useState<string>('--');
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isLoadingStudents, setIsLoadingStudents] = useState(true);
@@ -43,6 +44,7 @@ export function TeacherDashboard() {
         ]);
         setStudents(data.students || []);
         setNeedReviewCount(data.need_review_count || 0);
+        setToGradeCount(data.to_grade_count || 0);
         setAvgAccuracy(data.avg_accuracy || '--');
         setAssignments(assignmentData);
       } catch (err) {
@@ -94,6 +96,14 @@ export function TeacherDashboard() {
             {loadError ? '--' : needReviewCount}
           </span>
         </div>
+        <div className={styles.statDivider} />
+        <button type="button" className={styles.statItem} onClick={() => navigate('/teacher/assignments?filter=active')}
+          style={{ background: 'none', border: 0, cursor: 'pointer', color: 'inherit', font: 'inherit' }}>
+          <span className={styles.statLabel}>To grade</span>
+          <span className={styles.statValue} style={{ color: toGradeCount > 0 ? 'var(--status-warning)' : 'var(--text-primary)' }}>
+            {loadError ? '--' : toGradeCount}
+          </span>
+        </button>
         <div className={styles.statDivider} />
         <div className={styles.statItem}>
           <span className={styles.statLabel}>Avg Accuracy</span>

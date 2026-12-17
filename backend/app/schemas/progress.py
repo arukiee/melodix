@@ -129,6 +129,7 @@ class SubmissionOut(BaseModel):
     has_audio: bool = False
     submitted_at: Optional[datetime] = None
     graded_at: Optional[datetime] = None
+    coach_review: Optional[str] = None
 
     model_config = {"from_attributes": True}
 

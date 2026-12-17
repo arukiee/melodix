@@ -156,3 +156,25 @@ def test_private_assignment_question_and_grading_are_scoped_to_the_recipient():
     teacher.grade_submission(uuid.UUID(sub.id), grade, db, owner)
     saved = next(a for a in student_classroom.list_student_assignments(db, student) if a.id == assignment.id)
     assert saved.teacher_reply == reply.teacher_reply and saved.teacher_grade == "A"
+
+
+def test_teacher_sees_coach_review_and_to_grade_count(monkeypatch):
+    from app.models.practice_note_result import PracticeNoteResult
+    db, teacher_user, student, assignment, session = make_assignment_db()
+    db.add_all([PracticeNoteResult(practice_session_id=session.id, user_id=student.id, expected_pitch=62,
+                                   played_pitch=62 if i else 64, result_type="correct" if i else "wrong_pitch")
+                for i in range(4)])
+    db.commit()
+    student_classroom.submit_assignment(assignment.id, student_classroom.SubmitAssignmentRequest(
+        practice_session_id=session.id), db, student)
+
+    review = teacher.list_submissions(assignment.id, db, teacher_user)[0].coach_review
+    assert review.startswith("You played 3 of 4 notes right (75%).") and "E4 where the song needs D4" in review
+    monkeypatch.setattr(teacher, "_overview", lambda db, s: {"sort_key": 0, "struggling": False,
+                                                             "summary": {"accuracy": {"percent": None}}})
+    monkeypatch.setattr(teacher, "_student_item", lambda s, row: None)
+    monkeypatch.setattr(teacher, "TeacherDashboardResponse", lambda **kw: kw)
+    assert teacher.get_teacher_dashboard(db, teacher_user)["to_grade_count"] == 1
+    submission = db.query(AssignmentSubmission).one()
+    teacher.grade_submission(submission.id, teacher.SubmissionGrade(teacher_grade="8/10"), db, teacher_user)
+    assert teacher.get_teacher_dashboard(db, teacher_user)["to_grade_count"] == 0
