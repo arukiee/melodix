@@ -7,6 +7,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.models.course_learning import CourseAttempt, CourseConfusionPair, CourseLearnerItem
+from app.db.course_pilot import PILOT_ID
 from app.models.curriculum import CurriculumExercise
 
 
@@ -21,7 +22,7 @@ def generate_targeted_practice(
     learners = db.query(CourseLearnerItem).filter(CourseLearnerItem.user_id == user_id).all()
     attempts = db.query(CourseAttempt).filter(CourseAttempt.user_id == user_id).all()
     confusions = db.query(CourseConfusionPair).filter(CourseConfusionPair.user_id == user_id).all()
-    exercises = db.query(CurriculumExercise).all()
+    exercises = db.query(CurriculumExercise).filter(CurriculumExercise.lesson_id != PILOT_ID).all()  # never the pilot's cards
     if not exercises:
         return []
 

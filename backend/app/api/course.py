@@ -372,19 +372,24 @@ def _utc(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
-def _drill_run_score(db: Session, user_id, lesson: CurriculumLesson) -> int:
+def _run_window(db: Session, user_id, lesson_id):
+    """(start of the current run, earliest answer that still counts toward it)."""
+    now = datetime.now(timezone.utc)
+    last_run = db.query(CourseLessonRun.created_at).filter_by(user_id=user_id, lesson_id=lesson_id).order_by(
+        CourseLessonRun.created_at.desc()).first()
+    run_start = _utc(last_run[0]) if last_run else None
+    return run_start, max(filter(None, [run_start, now - timedelta(hours=RUN_WINDOW_HOURS)]))
+
+
+def _drill_run_score(db: Session, user_id, lesson: CurriculumLesson, exercises=None) -> int:
     """Score this run from the first answer to each exercise, or refuse a partial or expired run (409).
 
     Only lesson-run answers (POST /course/attempts from the lesson screen) may write
     user_exercise_attempts. Review and placement answers write course_lesson_attempts only,
-    so they can never enter a run score.
+    so they can never enter a run score. A row's credit (0-1) replaces its correct flag when set.
     """
-    now = datetime.now(timezone.utc)
-    last_run = db.query(CourseLessonRun.created_at).filter_by(user_id=user_id, lesson_id=lesson.id).order_by(
-        CourseLessonRun.created_at.desc()).first()
-    run_start = _utc(last_run[0]) if last_run else None
-    since = max(filter(None, [run_start, now - timedelta(hours=RUN_WINDOW_HOURS)]))
-    exercise_ids = [exercise.id for exercise in lesson.exercises]
+    run_start, since = _run_window(db, user_id, lesson.id)
+    exercise_ids = [exercise.id for exercise in (lesson.exercises if exercises is None else exercises)]
     rows = db.query(UserExerciseAttempt).filter(
         UserExerciseAttempt.user_id == user_id, UserExerciseAttempt.exercise_id.in_(exercise_ids),
         *([UserExerciseAttempt.attempted_at > run_start] if run_start else []),
@@ -392,7 +397,7 @@ def _drill_run_score(db: Session, user_id, lesson: CurriculumLesson) -> int:
     first: dict = {}
     for row in rows:
         if _utc(row.attempted_at) >= since:
-            first.setdefault(row.exercise_id, row.correct)
+            first.setdefault(row.exercise_id, float(row.correct) if row.credit is None else row.credit)
     if not exercise_ids or len(first) < len(exercise_ids):
         answered_before = {row.exercise_id for row in rows}
         expired = len(answered_before) == len(exercise_ids) and bool(exercise_ids)
@@ -400,7 +405,68 @@ def _drill_run_score(db: Session, user_id, lesson: CurriculumLesson) -> int:
             "code": "run_expired" if expired else "run_incomplete",
             "message": "This run timed out, start again" if expired else "Answer every exercise first",
         })
-    return round(sum(bool(value) for value in first.values()) / len(exercise_ids) * 1000)
+    return round(sum(first.values()) / len(exercise_ids) * 1000)
+
+
+def _pilot_scored(exercise) -> bool:
+    concept = (exercise.content or {}).get("concept") or {}
+    # shortcut: falling phrases are not scored until the falling-note step adds timed scoring.
+    return concept.get("mode") == "scored" and exercise.exercise_type != "falling_phrase"
+
+
+def _require_pilot_learner(user: User):
+    if user.id not in settings.COURSE_PILOT_STUDENT_IDS:
+        raise HTTPException(status_code=404, detail="Lesson not found")
+
+
+def _complete_pilot(db: Session, user: User, payload) -> dict:
+    """Save a pilot run: score and stars only. No progress row, XP or quests, so it never changes the learner's path."""
+    _require_pilot_learner(user)
+    lesson = pilot_path().modules[0].units[0].lessons[0]
+    score = _drill_run_score(db, user.id, lesson, [exercise for exercise in lesson.exercises if _pilot_scored(exercise)])
+    stars = stars_for_score(score)
+    db.add(CourseLessonRun(user_id=user.id, lesson_id=PILOT_ID, score=score, stars=stars,
+                           duration_seconds=payload.duration_seconds))
+    db.commit()
+    return {"status": "preview", "score": score, "stars": stars, "passed": score >= PASS_SCORE,
+            "pass_score": PASS_SCORE, "xp_awarded": 0, "next_lesson_slug": None}
+
+
+def _pilot_answer(db: Session, user: User, exercise: CurriculumExercise, answer: str, response_time_ms) -> dict:
+    """Save the first answer to a scored pilot card in this run; later answers return that verdict unsaved."""
+    _require_pilot_learner(user)
+    if not _pilot_scored(exercise):
+        raise HTTPException(status_code=422, detail="This card is not scored")
+    concept = exercise.content["concept"]
+    run_start, since = _run_window(db, user.id, PILOT_ID)
+    earlier = db.query(UserExerciseAttempt).filter(
+        UserExerciseAttempt.user_id == user.id, UserExerciseAttempt.exercise_id == exercise.id,
+        *([UserExerciseAttempt.attempted_at > run_start] if run_start else []),
+    ).order_by(UserExerciseAttempt.attempted_at).all()
+    first = next((row for row in earlier if _utc(row.attempted_at) >= since), None)
+    if first is not None:
+        return {"id": str(first.id), "is_correct": first.correct, "credit": first.credit,
+                "skill_key": first.skill_key, "already_answered": True}
+    given = (answer or "").strip().upper()
+    if exercise.exercise_type == "pattern":
+        targets = [str(note).upper() for note in concept["notes"]]
+        played = [note.strip() for note in given.split(",")] if given else []
+        if len(played) != len(targets):
+            raise HTTPException(status_code=422, detail=f"Play all {len(targets)} notes first")
+        hits = [note == target for note, target in zip(played, targets)]
+        correct, credit, skill_key = all(hits), sum(hits) / len(hits), f"pattern:{'-'.join(targets)}"
+        notes = [CourseLessonAttempt(user_id=user.id, lesson_id=PILOT_ID, step="pattern", target_note=target,
+                                     played_note=note[:8], correct=hit) for note, target, hit in zip(played, targets, hits)]
+    else:
+        target = str(concept["target_note"]).upper()
+        correct, credit, skill_key = given == target, None, skill_key_for(exercise.exercise_type, concept)
+        notes = [CourseLessonAttempt(user_id=user.id, lesson_id=PILOT_ID, step=exercise.exercise_type, target_note=target,
+                                     played_note=given[:8], correct=correct, response_time_ms=response_time_ms)]
+    row = UserExerciseAttempt(user_id=user.id, exercise_id=exercise.id, skill_key=skill_key, correct=correct, credit=credit)
+    db.add_all([row, *notes])
+    db.commit()
+    return {"id": str(row.id), "is_correct": correct, "credit": credit, "skill_key": skill_key,
+            "notes": [{"target": item.target_note, "played": item.played_note, "correct": item.correct} for item in notes]}
 
 
 @router.post("/lessons/{lesson_id_or_slug}/complete")
@@ -411,6 +477,8 @@ def complete_course_lesson(
     current_user: User = Depends(get_current_active_student),
 ):
     from uuid import UUID, uuid4, uuid5 as UUIDType
+    if lesson_id_or_slug in (PILOT_SLUG, str(PILOT_ID)):
+        return _complete_pilot(db, current_user, payload)
     _require_playable(current_user.id, lesson_id_or_slug)
     course = select_course_path(db, current_user.id)
     lessons = course.lessons
@@ -596,8 +664,10 @@ def submit_course_attempt(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_student),
 ):
-    _require_playable(current_user.id)
     exercise = db.query(CurriculumExercise).filter(CurriculumExercise.id == payload.exercise_id).first()
+    if exercise is not None and exercise.lesson_id == PILOT_ID:
+        return _pilot_answer(db, current_user, exercise, payload.answer_given, payload.response_time_ms)
+    _require_playable(current_user.id)
     if exercise is None:
         from fastapi import HTTPException
         raise HTTPException(status_code=404, detail="Exercise not found")

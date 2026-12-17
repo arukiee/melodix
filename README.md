@@ -14,6 +14,7 @@ pip install -r requirements.txt
 cp ../.env.example .env   # first setup only
 alembic upgrade head
 python -m app.db.seed_section_one
+python -m app.db.seed_course_pilot   # Unit 1 pilot rows (unpublished); safe to rerun
 uvicorn main:app --reload
 ```
 

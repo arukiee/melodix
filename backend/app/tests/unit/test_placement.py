@@ -140,12 +140,14 @@ def test_preview_is_read_only_even_with_old_progress_and_open_plans(learner, mon
             (answer_review, (ReviewAnswerIn(token=review["token"], index=0),)),
             (submit_course_attempt, (CourseAttemptIn(exercise_id=old["exercise_id"], input_source="on_screen"),)),
             (log_lesson_attempt, (PILOT_SLUG, LessonAttemptIn(step="find", played_note="C4"))),
-            (complete_course_lesson, (PILOT_SLUG, LessonCompleteIn())),
             (save_course_note_results, (user.id, [])),
         ]:
             with pytest.raises(HTTPException) as denied:
                 action(*args, db, user)
             assert denied.value.status_code == 403
+        with pytest.raises(HTTPException) as unanswered:  # Step 2: the pilot run can finish, but only once answered
+            complete_course_lesson(PILOT_SLUG, LessonCompleteIn(), db, user)
+        assert unanswered.value.status_code == 409
     assert [db.query(model).count() for model in tables] == counts
     assert get_course(db, user) == before
     assert get_course_lesson(old["slug"], db, user) == old
