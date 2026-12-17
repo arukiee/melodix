@@ -4,13 +4,13 @@ import { Square, Play, Pause, RotateCcw, CheckCircle2 } from 'lucide-react';
 import type { PracticeMission, ExpectedEvent, SongReview, SongReviewRound } from '../../api/practice';
 import { practiceApi } from '../../api/practice';
 import { apiClient } from '../../api/client';
-import { scoreNotes, type NoteResult } from '../../services/noteScoring';
+import { scoreNotes, type NoteResult, type PlayedNote } from '../../services/noteScoring';
 import { audioEngine } from '../../services/audioEngine';
 import { FocusKeyboard } from './FocusKeyboard';
 import { NoteRunway } from './NoteRunway';
 import { usePlaybackController } from '../../services/usePlaybackController';
-import { noteFromName } from '../../services/pianoNotes';
-import { coachPress, type CoachHit } from '../../services/liveCoach';
+import { noteFromMidi, noteFromName } from '../../services/pianoNotes';
+import { coachPress, coachRelease, type CoachHit } from '../../services/liveCoach';
 import { usePracticeClock } from '../../hooks/usePracticeClock';
 
 interface PerformModeWorkspaceProps {
@@ -59,7 +59,7 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
   const [isRecording, setIsRecording] = useState(false);
   const [feedback, setFeedback] = useState('Choose your input and start when ready.');
   const [mistakeResults, setMistakeResults] = useState<NoteResult[]>([]);
-  const [breakdown, setBreakdown] = useState<{ pitch: number; timing: number; rhythm: number } | null>(null);
+  const [breakdown, setBreakdown] = useState<{ pitch: number; timing: number; rhythm: number; hold: number | null } | null>(null);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [analysisSaving, setAnalysisSaving] = useState(false);
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
@@ -78,7 +78,8 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const runStartedAtRef = useRef<number | null>(null);
-  const playedNotesRef = useRef<Array<{ pitch: number; time: number }>>([]);
+  const playedNotesRef = useRef<PlayedNote[]>([]);
+  const heldRef = useRef(new Map<number, PlayedNote>());
   const handledRunRef = useRef(false);
   const hitEventsRef = useRef<Set<number>>(new Set());
   const coachHits = useRef<CoachHit[]>([]);
@@ -94,19 +95,24 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
     if (!controller.isPlaying || runStartedAtRef.current === null) return;
     const pitch = noteFromName(note)?.midi ?? null;
     const time = controller.timeAt(onset);
-    if (pitch !== null) playedNotesRef.current.push({ pitch, time });
+    if (pitch !== null) {
+      const played = { pitch, time };
+      playedNotesRef.current.push(played);
+      heldRef.current.set(pitch, played);
+    }
     const cue = coachPress(events, coachHits.current, note, time);
 
+    // Judge the press at its own time, not at the last drawn frame.
     const activeTargetIndex = events.findIndex((event, index) =>
       !hitEventsRef.current.has(index) &&
-      controller.currentTime >= event.relative_time - 0.15 &&
-      controller.currentTime <= event.relative_time + event.duration &&
+      time >= event.relative_time - 0.15 &&
+      time <= event.relative_time + event.duration &&
       notesMatch(event.note, note)
     );
     const activeTarget = events.find((event, index) =>
       !hitEventsRef.current.has(index) &&
-      controller.currentTime >= event.relative_time - 0.15 &&
-      controller.currentTime <= event.relative_time + event.duration
+      time >= event.relative_time - 0.15 &&
+      time <= event.relative_time + event.duration
     );
     if (activeTargetIndex >= 0) {
       hitEventsRef.current.add(activeTargetIndex);
@@ -115,6 +121,15 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
     } else {
       setFeedback(cue || (activeTarget ? `Try ${activeTarget.note} next.` : 'Keep going — watch the next note.'));
     }
+  };
+
+  const releaseNote = (pitch: number) => {
+    const played = heldRef.current.get(pitch);
+    heldRef.current.delete(pitch);
+    if (!played || !controller.isPlaying) return;
+    played.duration = Math.max(0, controller.timeAt(performance.now()) - played.time);
+    const hint = coachRelease(events, noteFromMidi(pitch).name, played.time, played.time + played.duration);
+    if (hint) setFeedback(hint);
   };
 
   const handleRunFinish = async () => {
@@ -127,7 +142,7 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
     );
     setCorrect(result.notes.filter(note => note.result === 'correct').length);
     setMistakeResults(result.notes);
-    setBreakdown({ pitch: result.pitchAccuracy, timing: result.timingAccuracy, rhythm: result.rhythmAccuracy });
+    setBreakdown({ pitch: result.pitchAccuracy, timing: result.timingAccuracy, rhythm: result.rhythmAccuracy, hold: result.holdAccuracy });
     setIsComplete(true);
     setFeedback('Performance complete.');
     if (!isTargetedDrill) setPerformanceScore(Math.round(result.accuracy * 100));
@@ -188,6 +203,7 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
       performanceSession.current = undefined;
     }
     playedNotesRef.current = [];
+    heldRef.current.clear();
     coachHits.current = [];
     setCoachReview(null);
     hitEventsRef.current.clear();
@@ -343,6 +359,7 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
                   { label: 'Right Keys', value: `${Math.round(breakdown.pitch * 100)}%`, color: '#60a5fa' },
                   { label: 'On Time', value: `${Math.round(breakdown.timing * 100)}%`, color: '#60a5fa' },
                   { label: 'Rhythm', value: `${Math.round(breakdown.rhythm * 100)}%`, color: '#60a5fa' },
+                  ...(breakdown.hold === null ? [] : [{ label: 'Held Right', value: `${Math.round(breakdown.hold * 100)}%`, color: '#60a5fa' }]),
                 ] : []),
               ].map(({ label, value, color }) => (
                 <div key={label} style={{
@@ -498,6 +515,7 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
         notes={events.map(event => event.note)}
         activeNote={controller.activeNotes[0]}
         onNoteEvent={event => recordNote(event.note, event.onset)}
+        onRelease={releaseNote}
       />
     </main>
   );

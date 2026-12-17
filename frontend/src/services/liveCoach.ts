@@ -1,4 +1,5 @@
 import { noteFromName, WHITE_PITCH_CLASSES } from './pianoNotes.js';
+import { holdResult } from './noteScoring.js';
 
 /** One correctly played note: when the song wanted it and when it was pressed, in seconds on the same clock. */
 export interface CoachHit { expected: number; played: number }
@@ -65,4 +66,24 @@ export function coachPress(
   }
   hits.length = 0;
   return keyHint(events[nearest].note, note);
+}
+
+/**
+ * The live coach for one key release: says so when the right note was let go too soon or held well into the next.
+ * Times are song seconds, on the same clock as coachPress.
+ */
+export function coachRelease(
+  events: { note: string; relative_time: number; duration: number }[], note: string, pressed: number, released: number, bpm?: number,
+): string {
+  const played = midiOf(note);
+  const target = events
+    .filter(event => midiOf(event.note) === played && Math.abs(event.relative_time - pressed) <= 0.6)
+    .sort((a, b) => Math.abs(a.relative_time - pressed) - Math.abs(b.relative_time - pressed))[0];
+  if (!target) return '';
+  const result = holdResult(target.duration, released - pressed);
+  const beats = bpm ? Math.round(target.duration * bpm / 60 * 4) / 4 : 0;
+  const length = beats ? ` for ${beats === 1 ? '1 beat' : `${beats} beats`}` : '';
+  if (result === 'short') return `Hold ${note} longer${length}: you let go too soon.`;
+  if (result === 'long') return `Let go of ${note} sooner, so the next note starts cleanly.`;
+  return '';
 }

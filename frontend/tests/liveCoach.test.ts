@@ -1,7 +1,7 @@
 // Run: npx tsc --ignoreConfig --target ES2023 --lib ES2023,DOM --module NodeNext --moduleResolution NodeNext --outDir node_modules/.tmp/coach-tests --skipLibCheck --types node tests/liveCoach.test.ts src/services/liveCoach.ts src/services/pianoNotes.ts && node --test node_modules/.tmp/coach-tests/tests/liveCoach.test.js
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { coachPress, keyHint, paceCue, type CoachHit } from '../src/services/liveCoach.js';
+import { coachPress, coachRelease, keyHint, paceCue, type CoachHit } from '../src/services/liveCoach.js';
 
 test('key hints count white keys, single steps and octaves', () => {
   assert.equal(keyHint('D4', 'E4'), 'You played E4. D4 is 1 white key to the left.');
@@ -35,4 +35,13 @@ test('coachPress hints at the nearest note, accepts any chord note and praises s
   let cue = '';
   long.forEach(event => { cue = coachPress(long, hits, 'C4', event.relative_time); });
   assert.equal(cue, '8 in a row. Nice and steady!');
+});
+
+test('release: a held note let go too soon or far too late gets a cue', () => {
+  const song = [{ note: 'C4', relative_time: 0, duration: 1 }, { note: 'D4', relative_time: 1, duration: 0.25 }];
+  assert.equal(coachRelease(song, 'C4', 0.02, 0.3, 120), 'Hold C4 longer for 2 beats: you let go too soon.');
+  assert.equal(coachRelease(song, 'C4', 0.02, 0.95), '');
+  assert.equal(coachRelease(song, 'C4', 0, 2), 'Let go of C4 sooner, so the next note starts cleanly.');
+  assert.equal(coachRelease(song, 'D4', 1, 1.02, 120), '');
+  assert.equal(coachRelease(song, 'E4', 0, 0.1), '');
 });

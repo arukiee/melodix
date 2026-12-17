@@ -81,3 +81,14 @@ def test_chord_order_across_clock_boundaries():
     ref = [{"note": name, "onset": 1} for name in ("C4", "E4", "G4")]
     played = [dict(note, onset=t) for note, t in zip(reversed(ref), [1.02, 1.04, 1.10])]
     assert score_segment("chord", played, ref).accuracy_score == 1
+
+
+def test_release_is_judged_on_held_notes_only():
+    from app.services.music_engine.practice_scorer import score_segment
+    reference = [{"note": "C4", "onset": 0.0, "duration": 1.0}, {"note": "D4", "onset": 1.0, "duration": 1.0},
+                 {"note": "E4", "onset": 2.0, "duration": 0.2}]
+    played = [{"note": "C4", "onset": 0.0, "duration": 0.3}, {"note": "D4", "onset": 1.0, "duration": 2.0},
+              {"note": "E4", "onset": 2.0, "duration": 0.05}]
+    tags = [error["tags"] for error in score_segment("s", played, reference).error_tags]
+    assert tags == [["correct", "held_short"], ["correct", "held_long"], ["correct"]]
+    assert score_segment("s", played, reference).accuracy_score == 1.0

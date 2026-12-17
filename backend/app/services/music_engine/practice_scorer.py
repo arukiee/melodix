@@ -32,6 +32,21 @@ def _timing_expressiveness(aligned: List[tuple[NoteEvent, NoteEvent]]) -> Option
     return round(max(0.0, 5.0 * (1.0 - min(1.0, statistics.pstdev(offsets) / 0.25))), 3)
 
 
+MIN_JUDGED_HOLD_S = 0.3  # shorter notes are not judged on release: a quick tap is fine
+
+
+def hold_tag(reference: NoteEvent, played: NoteEvent) -> Optional[str]:
+    """held_short below 60% of the note, held_long once it runs half the note (plus 0.25 s) past its end."""
+    expected, held = reference.get("duration"), played.get("duration")
+    if expected is None or held is None or float(expected) < MIN_JUDGED_HOLD_S:
+        return None
+    if float(held) < 0.6 * float(expected):
+        return "held_short"
+    if float(held) > 1.5 * float(expected) + 0.25:
+        return "held_long"
+    return None
+
+
 def score_segment(segment_id: str, student_notes: List[NoteEvent], reference_notes: List[NoteEvent]) -> SegmentScore:
     alignment = align_notes(student_notes, reference_notes)
     errors: List[Dict[str, Any]] = []
@@ -57,6 +72,9 @@ def score_segment(segment_id: str, student_notes: List[NoteEvent], reference_not
             else:
                 classification, tags = "correct", ["correct"]
                 correct += 1
+            hold = None if distance else hold_tag(ref, stu)
+            if hold:
+                tags = [*tags, hold]
         errors.append({"position": position, "reference_index": pair.reference_index, "student_index": pair.played_index,
                        "ref_note": ref.get("note") if ref else None, "stu_note": stu.get("note") if stu else None,
                        "classification": classification, "tags": tags})

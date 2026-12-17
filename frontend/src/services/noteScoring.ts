@@ -9,13 +9,19 @@ export interface ExpectedNote {
 export interface PlayedNote {
   pitch: number;
   time: number;
+  /** Seconds the key was held, when the release was seen. */
+  duration?: number;
 }
+
+export type HoldResult = 'ok' | 'short' | 'long';
 
 export interface NoteResult {
   expectedPitch: number;
   playedPitch: number | null;
   result: NoteResultType;
   timingOffsetMs: number | null;
+  /** How long the right key was held against the note's length; null when not judged. */
+  hold: HoldResult | null;
 }
 
 export interface NoteScore {
@@ -29,6 +35,19 @@ export interface NoteScore {
   timingAccuracy: number;
   /** Tempo-independent: do the gaps between notes keep the song's proportions? */
   rhythmAccuracy: number;
+  /** Of the right keys whose release was seen, how many were held for about the note's length. */
+  holdAccuracy: number | null;
+}
+
+/** Notes shorter than this are not judged on release: a quick tap is fine. */
+export const MIN_JUDGED_HOLD_S = 0.3;
+
+/** Short below 60% of the note; long once it runs half the note (plus a little) into the next one. */
+export function holdResult(expectedDuration: number, heldDuration: number | undefined): HoldResult | null {
+  if (heldDuration === undefined || !(expectedDuration >= MIN_JUDGED_HOLD_S)) return null;
+  if (heldDuration < expectedDuration * 0.6) return 'short';
+  if (heldDuration > expectedDuration * 1.5 + 0.25) return 'long';
+  return 'ok';
 }
 
 const GAP_COST = 0.75; // a miss plus an extra (1.5) costs more than one wrong key (1)
@@ -112,7 +131,7 @@ export function scoreNotes(
     const target = sortedExpected[e];
     const slot = order[e];
     if (p === null) {
-      notes[slot] = { expectedPitch: target.pitch, playedPitch: null, result: 'missed', timingOffsetMs: null };
+      notes[slot] = { expectedPitch: target.pitch, playedPitch: null, result: 'missed', timingOffsetMs: null, hold: null };
       continue;
     }
     const candidate = sortedPlayed[p];
@@ -123,10 +142,12 @@ export function scoreNotes(
       pitchPairs.push([target, candidate]);
       result = Math.abs(offsetMs) <= toleranceMs ? 'correct' : offsetMs < 0 ? 'early' : 'late';
     }
-    notes[slot] = { expectedPitch: target.pitch, playedPitch: candidate.pitch, result, timingOffsetMs: offsetMs };
+    const hold = candidate.pitch === target.pitch ? holdResult(target.duration, candidate.duration) : null;
+    notes[slot] = { expectedPitch: target.pitch, playedPitch: candidate.pitch, result, timingOffsetMs: offsetMs, hold };
   }
 
   const correct = notes.filter((note) => note.result === 'correct').length;
+  const holds = notes.filter(note => note.hold !== null);
   return {
     notes,
     extraNotes,
@@ -134,5 +155,6 @@ export function scoreNotes(
     pitchAccuracy: expected.length ? pitchPairs.length / expected.length : 1,
     timingAccuracy: pitchPairs.length ? correct / pitchPairs.length : 0,
     rhythmAccuracy: rhythmAccuracy(pitchPairs),
+    holdAccuracy: holds.length ? holds.filter(note => note.hold === 'ok').length / holds.length : null,
   };
 }

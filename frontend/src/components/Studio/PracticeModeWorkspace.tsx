@@ -15,7 +15,9 @@ import { FocusKeyboard } from './FocusKeyboard';
 import { NoteRunway } from './NoteRunway';
 import { scoreNotes, type NoteResultType } from '../../services/noteScoring';
 import { buildMistakeDrill } from '../../services/mistakeDrill';
-import { coachPress, type CoachHit } from '../../services/liveCoach';
+import { coachPress, coachRelease, type CoachHit } from '../../services/liveCoach';
+
+const EARLY_GRACE_MS = 150;
 import { apiClient } from '../../api/client';
 import { audioEngine } from '../../services/audioEngine';
 import { noteFromName } from '../../services/pianoNotes';
@@ -146,6 +148,7 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
         studentNotes.map(note => ({
           pitch: noteFromName(note.note)?.midi ?? -1,
           time: note.onset,
+          duration: note.duration,
         })),
       );
       showResults(liveScore.notes, liveScore.extraNotes.map(note => String(note.pitch)));
@@ -266,8 +269,9 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
 
   const handleKeyPress = (event: NoteEvent) => {
     const start = attemptStartRef.current;
-    if (start === null || event.onset < start || !['playing', 'counting'].includes(stateRef.current)) return;
-    const press = { note: event.note, onset: (event.onset - start) / 1000, velocity: event.velocity, duration: 0 };
+    // A press just before the downbeat is an early first note, not a stray key: keep it (on time when within 150 ms).
+    if (start === null || event.onset < start - EARLY_GRACE_MS || !['playing', 'counting'].includes(stateRef.current)) return;
+    const press = { note: event.note, onset: Math.max(0, (event.onset - start) / 1000), velocity: event.velocity, duration: 0 };
     playedNotesRef.current.push(press);
     if (event.source !== 'microphone') held.current.set(event.pitch, press);
     // Song time and the slowed BPM, so the coach compares against the tempo the learner chose.
@@ -280,6 +284,10 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
     if (press && attemptStartRef.current !== null) {
       press.duration = Math.max(0, (performance.now() - attemptStartRef.current) / 1000 - press.onset);
       held.current.delete(pitch);
+      if (stateRef.current === 'playing') {
+        const hint = coachRelease(events, press.note, press.onset * tempoScale, (press.onset + press.duration) * tempoScale, mission.bpm || 60);
+        if (hint) setCue(hint);
+      }
     }
   };
 
@@ -316,7 +324,11 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
       ? `Note ${error.position + 1} was missed`
       : error.tags.includes('pitch_error')
         ? `You played ${error.stu_note} where ${error.ref_note} was expected`
-        : `${error.ref_note} was ${error.classification}`) ?? [];
+        : error.classification !== 'correct'
+          ? `${error.ref_note} was ${error.classification}`
+          : error.tags.includes('held_short')
+            ? `${error.ref_note} was let go too soon: hold it for its full length`
+            : `${error.ref_note} was held too long, into the next note`) ?? [];
 
   return (
     <main style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '24px', padding: '48px clamp(12px, 3vw, 28px) 36px', background: 'var(--bg-primary, #0f0f23)', color: 'var(--text-primary, #fff)', fontFamily: 'Inter, system-ui, sans-serif' }}>

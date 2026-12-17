@@ -54,3 +54,13 @@ assert(scoreOde(presses, 7700, 120).notes.every(n => n.result === 'late'), 'no f
 const triad = [60, 64, 67].map(pitch => ({ pitch, startTime: 1, duration: 2 }));
 const rolled = scoreNotes(triad, [{ pitch: 67, time: 1.02 }, { pitch: 64, time: 1.04 }, { pitch: 60, time: 1.10 }]);
 assert(rolled.accuracy === 1 && Math.round(rolled.notes[0].timingOffsetMs!) === 100, 'chord across clock boundaries');
+
+// Releases: a two-beat note let go after a tap is short; held into the next bar is long; quick notes are not judged.
+const held = [{ pitch: 60, startTime: 0, duration: 1 }, { pitch: 62, startTime: 1, duration: 1 }, { pitch: 64, startTime: 2, duration: 0.2 }];
+const releases = scoreNotes(held, [
+  { pitch: 60, time: 0, duration: 0.3 }, { pitch: 62, time: 1, duration: 0.9 }, { pitch: 64, time: 2, duration: 0.05 },
+]);
+assert(releases.notes.map(n => n.hold).join() === 'short,ok,', 'hold verdicts');
+assert(releases.accuracy === 1 && releases.holdAccuracy === 0.5, 'holds do not change accuracy');
+assert(scoreNotes(held, [{ pitch: 60, time: 0, duration: 2.5 }]).notes[0].hold === 'long', 'held too long');
+assert(scoreNotes(held, [{ pitch: 60, time: 0 }]).holdAccuracy === null, 'no release seen');
