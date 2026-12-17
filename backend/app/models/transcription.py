@@ -30,7 +30,7 @@ class Transcription(Base):
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
     # Relationships
-    notes = relationship("TranscriptionNote", back_populates="transcription")
+    notes = relationship("TranscriptionNote", back_populates="transcription", order_by="TranscriptionNote.sequence_index")
     processing_job = relationship("ProcessingJob", back_populates="transcription")
     audio_asset = relationship("AudioAsset", back_populates="transcriptions")
     difficulty_variants = relationship("DifficultyVariant", back_populates="transcription")

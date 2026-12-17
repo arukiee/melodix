@@ -68,8 +68,9 @@ def test_jingle_bells_keeps_long_notes_at_each_selected_tempo():
     assert len(levels[0]["missions"][0]["expectedEvents"]) == 6
     for mission in levels[1]["missions"][-2:]:
         events = mission["expectedEvents"]
-        assert [n["beat"] for n in events] == [0, 1, 2, 4, 5, 6, 8, 9, 10, 11, 12]
-        assert [round(n["duration"] * mission["bpm"] / 60, 5) for n in events] == [1,1,2,1,1,2,1,1,1,1,4]
+        # The chorus's first line: "Jin-gle bells, jin-gle bells, jin-gle all the way".
+        assert [n["beat"] for n in events[:11]] == [0, 1, 2, 4, 5, 6, 8, 9, 10, 11.5, 12]
+        assert [round(n["duration"] * mission["bpm"] / 60, 5) for n in events[:11]] == [1,1,2,1,1,2,1,1,1.5,0.5,4]
 
 
 def test_catalog_identity_requires_an_exact_unique_arrangement():
@@ -109,3 +110,20 @@ def test_catalog_identity_requires_an_exact_unique_arrangement():
             with pytest.raises(HTTPException) as error:
                 asyncio.run(select_spotify_track(request.model_copy(update={"artist": artist}), db, None))
             assert error.value.status_code == 422
+
+
+def test_seeded_songs_are_whole_tunes_with_held_notes():
+    from app.db.seed_notes import bar_position, seed_timeline
+    songs = {s["title"]: s for s in SONG_DEFINITIONS}
+    assert all(len(s["notes"]) == len(s["beats"]) for s in SONG_DEFINITIONS)
+    twinkle = songs["Twinkle Twinkle Little Star"]
+    assert len(twinkle["notes"]) == 42 and sum(twinkle["beats"]) == 48
+    assert twinkle["notes"][-7:] == twinkle["notes"][7:14]  # ends on "how I wonder what you are"
+    # At 80 BPM a beat is 0.75 s: "star" starts on beat 6 and is held for two beats.
+    start, length, beat = list(seed_timeline(twinkle))[6]
+    assert (start, length, beat) == (4.5, 1.5, 6)
+    birthday = songs["Happy Birthday"]
+    assert len(birthday["notes"]) == 25 and sum(birthday["beats"]) == 1 + 8 * 3  # pickup + eight 3/4 bars
+    timeline = list(seed_timeline(birthday))
+    assert [round(t[1], 2) for t in timeline[:2]] == [0.45, 0.15]  # dotted "Hap-py" at 100 BPM
+    assert bar_position(birthday, 0) == (0, 3.0) and bar_position(birthday, 1) == (1, 1.0)

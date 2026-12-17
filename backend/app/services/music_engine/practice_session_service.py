@@ -271,12 +271,12 @@ def _get_song_notes(db: Session, song: Song) -> list[Any]:
         if notes:
             # Older public seeds flattened holds. Preserve existing note IDs and saved history.
             if song.is_public and job.transcription.model_name == "seeded_melody":
-                from app.db.seed_notes import SONG_DEFINITIONS, seed_timeline
+                from app.db.seed_notes import SONG_DEFINITIONS, bar_position, seed_timeline
                 score = next((s for s in SONG_DEFINITIONS if s["title"] == song.title and s["artist"] == song.artist and "beats" in s), None)
                 if score and [n.midi_number for n in notes] == score["notes"]:
                     return [SimpleNamespace(id=n.id, note_name=n.note_name, midi_number=n.midi_number,
                             hand=n.hand, start_time=start, end_time=start + length, duration=length,
-                            measure_number=beat // 4 + 1, beat_position=beat % 4 + 1)
+                            measure_number=bar_position(score, beat)[0], beat_position=bar_position(score, beat)[1])
                             for n, (start, length, beat) in zip(notes, seed_timeline(score))]
             return notes
 
