@@ -142,20 +142,28 @@ def test_private_assignment_question_and_grading_are_scoped_to_the_recipient():
         student_classroom.submit_assignment(aid, student_classroom.SubmitAssignmentRequest(
             practice_session_id=session.id), db, other)
     student_classroom.ask_question(aid, question, db, student)
-    sub, = teacher.list_submissions(aid, db, owner)
-    assert sub.student_question == question.question
+    student_classroom.ask_question(aid, student_classroom.AssignmentQuestion(question="And E?"), db, student)
+    from app.api import doubts
+    inbox = doubts.teacher_doubts("open", db, owner)
+    assert sorted(d.messages[0].body for d in inbox) == ["And E?", "Which key is D?"]
+    assert inbox[0].assignment_id == str(aid)
+    first = next(d for d in inbox if d.messages[0].body == "Which key is D?")
+    answered = doubts.reply(uuid.UUID(first.id), doubts.MessageIn(body="Between the two black keys."), db, owner)
+    assert answered.status == "answered" and answered.messages[-1].from_teacher
+    assert {d.status for d in doubts.my_doubts(None, db, student)} == {"open", "answered"}
+    assert doubts.my_doubts(None, db, other) == [] and doubts.teacher_doubts(None, db, User(id=uuid.uuid4())) == []
+    with pytest.raises(HTTPException, match="Question not found"):
+        doubts.follow_up(uuid.UUID(first.id), doubts.MessageIn(body="hi"), db, other)
+    assert doubts.follow_up(uuid.UUID(first.id), doubts.MessageIn(body="Thanks!"), db, student).status == "open"
     grade = teacher.SubmissionGrade(teacher_grade="A")
-    with pytest.raises(HTTPException, match="No submitted performance"):
-        teacher.grade_submission(uuid.UUID(sub.id), grade, db, owner)
-    reply = teacher.SubmissionGrade(teacher_reply="Between the two black keys.")
-    with pytest.raises(HTTPException, match="Submission not found"):
-        teacher.grade_submission(uuid.UUID(sub.id), reply, db, other)
-    assert teacher.grade_submission(uuid.UUID(sub.id), reply, db, owner).status == "not_started"
     student_classroom.submit_assignment(aid, student_classroom.SubmitAssignmentRequest(
         practice_session_id=session.id), db, student)
+    sub, = teacher.list_submissions(aid, db, owner)
+    with pytest.raises(HTTPException, match="Submission not found"):
+        teacher.grade_submission(uuid.UUID(sub.id), grade, db, other)
     teacher.grade_submission(uuid.UUID(sub.id), grade, db, owner)
     saved = next(a for a in student_classroom.list_student_assignments(db, student) if a.id == assignment.id)
-    assert saved.teacher_reply == reply.teacher_reply and saved.teacher_grade == "A"
+    assert saved.teacher_grade == "A"
 
 
 def test_teacher_sees_coach_review_and_to_grade_count(monkeypatch):

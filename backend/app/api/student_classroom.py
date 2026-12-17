@@ -394,14 +394,10 @@ def ask_question(assignment_id: uuid.UUID, payload: AssignmentQuestion,
         ClassMembership.status == "active").first()
     if not assignment or assignment.target_student_id not in (None, current_user.id):
         raise HTTPException(status_code=404, detail="Assignment not found")
-    sub = db.query(AssignmentSubmission).filter_by(assignment_id=assignment_id, student_id=current_user.id).first()
-    if not sub:
-        sub = AssignmentSubmission(assignment_id=assignment_id, student_id=current_user.id)
-        db.add(sub)
-    if sub.student_question:
-        raise HTTPException(status_code=409, detail="Question already sent")
-    sub.student_question = payload.question.strip()
-    db.commit()
+    # Assignment questions are doubts now, so a student can ask again and the teacher sees them in one inbox.
+    from app.api.doubts import DoubtIn, ask
+    ask(DoubtIn(class_id=assignment.class_id, assignment_id=assignment.id, song_id=assignment.song_id,
+                body=payload.question), db, current_user)
     return {"ok": True}
 
 

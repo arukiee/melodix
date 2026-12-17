@@ -39,6 +39,9 @@ from app.schemas.progress import (
     SubmissionOut, SubmissionGrade,
 )
 
+from app.api.doubts import _teacher_doubts
+from app.models.discovery import Doubt
+
 router = APIRouter(prefix="/teacher", tags=["teacher"])
 logger = logging.getLogger(__name__)
 
@@ -161,6 +164,7 @@ def get_teacher_dashboard(
         need_review_count=sum(1 for _, row in rows if row["struggling"]),
         # Mean of the students who have enough answers; "--" when none do.
         avg_accuracy=f"{round(sum(percents) / len(percents))}%" if percents else "--",
+        open_doubts_count=_teacher_doubts(db, current_user.id).filter(Doubt.status == "open").count(),
         to_grade_count=db.query(AssignmentSubmission).join(
             ClassSongAssignment, ClassSongAssignment.id == AssignmentSubmission.assignment_id).join(
             Classroom, Classroom.id == ClassSongAssignment.class_id).filter(

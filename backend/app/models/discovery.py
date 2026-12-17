@@ -148,3 +148,35 @@ class AssignmentSubmission(Base):
     assignment = relationship("ClassSongAssignment", back_populates="submissions")
     student = relationship("User", foreign_keys=[student_id])
     practice_session = relationship("PracticeSession", foreign_keys=[practice_session_id])
+
+
+class Doubt(Base):
+    """A student's question to the teacher of one class, optionally about an assignment or a bar of a song."""
+    __tablename__ = "doubts"
+
+    id = Column(ConditionalUUID, primary_key=True, default=uuid.uuid4)
+    class_id = Column(ConditionalUUID, ForeignKey("classrooms.id", ondelete="CASCADE"), nullable=False, index=True)
+    student_id = Column(ConditionalUUID, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    assignment_id = Column(ConditionalUUID, ForeignKey("class_song_assignments.id", ondelete="SET NULL"), nullable=True)
+    song_id = Column(ConditionalUUID, ForeignKey("songs.id", ondelete="SET NULL"), nullable=True)
+    bar = Column(Integer, nullable=True)
+    status = Column(String(20), nullable=False, default="open")  # open (waiting for the teacher) or answered
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False, index=True)
+
+    classroom = relationship("Classroom")
+    student = relationship("User", foreign_keys=[student_id])
+    assignment = relationship("ClassSongAssignment")
+    messages = relationship("DoubtMessage", order_by="DoubtMessage.created_at", cascade="all, delete-orphan")
+
+
+class DoubtMessage(Base):
+    __tablename__ = "doubt_messages"
+
+    id = Column(ConditionalUUID, primary_key=True, default=uuid.uuid4)
+    doubt_id = Column(ConditionalUUID, ForeignKey("doubts.id", ondelete="CASCADE"), nullable=False, index=True)
+    author_id = Column(ConditionalUUID, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    body = Column(Text, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+    author = relationship("User")

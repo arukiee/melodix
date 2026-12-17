@@ -24,6 +24,7 @@ from .api.discovery import router as discovery_router
 from .api.teacher import router as teacher_router
 from .api.student_progress import router as student_progress_router
 from .api.student_classroom import router as student_classroom_router
+from .api.doubts import student_router as doubts_student_router, teacher_router as doubts_teacher_router
 from .api.course import router as course_router
 from .api.progress_mistakes import router as progress_mistakes_router
 
@@ -73,6 +74,8 @@ def create_app() -> FastAPI:
     app.include_router(teacher_router)
     app.include_router(student_progress_router)
     app.include_router(student_classroom_router)
+    app.include_router(doubts_student_router)
+    app.include_router(doubts_teacher_router)
     app.include_router(course_router, prefix="/api/v1")
     app.include_router(progress_mistakes_router, prefix="/api/v1")
 

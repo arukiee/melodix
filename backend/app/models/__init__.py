@@ -23,6 +23,8 @@ from app.models.discovery import (
     ClassMembership,
     ClassSongAssignment,
     AssignmentSubmission,
+    Doubt,
+    DoubtMessage,
 )
 
 # Expose all models so Alembic metadata can discover them for migrations

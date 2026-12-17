@@ -51,6 +51,7 @@ class TeacherDashboardResponse(BaseModel):
     need_review_count: int
     avg_accuracy: str
     to_grade_count: int = 0
+    open_doubts_count: int = 0
     students: List[StudentSummary]
 
 class ClassroomItem(BaseModel):
