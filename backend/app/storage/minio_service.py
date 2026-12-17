@@ -170,10 +170,50 @@ class StorageService:
             raise
 
 
+class LocalStorageService:
+    """Same calls as StorageService, kept in a folder on disk; used when MinIO is not running."""
+
+    def __init__(self, root: str | None = None) -> None:
+        import os
+        from pathlib import Path
+        self.root = Path(root or os.getenv("LOCAL_STORAGE_DIR") or Path(__file__).resolve().parents[2] / "storage_data").resolve()
+        self.root.mkdir(parents=True, exist_ok=True)
+
+    def _path(self, object_name: str):
+        path = (self.root / object_name).resolve()
+        if self.root not in path.parents:  # object names must stay inside the storage folder
+            raise ValueError(f"Invalid object name: {object_name}")
+        return path
+
+    def upload_bytes(self, object_name: str, data: bytes, content_type: str = "application/octet-stream") -> None:
+        path = self._path(object_name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+
+    def upload(self, object_name: str, data: BinaryIO, size: int) -> None:
+        self.upload_bytes(object_name, data.read(size))
+
+    def upload_file(self, object_name: str, file_path: str, content_type: str = "application/octet-stream") -> None:
+        with open(file_path, "rb") as handle:
+            self.upload_bytes(object_name, handle.read())
+
+    def download(self, object_name: str) -> bytes:
+        return self._path(object_name).read_bytes()
+
+    def download_bytes(self, object_name: str) -> bytes | None:
+        try:
+            return self.download(object_name)
+        except (OSError, ValueError):
+            return None
+
+    def delete(self, object_name: str) -> None:
+        self._path(object_name).unlink()
+
+
 # Module-level lazy singleton — instantiated on first use
 try:
     minio_service = StorageService()
 except Exception:
-    logging.warning("MinIO service not available — storage operations will fail")
-    minio_service = None  # type: ignore
+    logging.warning("MinIO not available; storing files on local disk instead")
+    minio_service = LocalStorageService()  # type: ignore
 

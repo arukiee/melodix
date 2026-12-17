@@ -19,3 +19,4 @@ backend/scratch/
 backend/.cache/
 .claude/
 .claude-tmp/
+backend/storage_data/
