@@ -27,6 +27,8 @@ npm run dev -- --port 5175
 
 The frontend defaults to the API on port 8000. Set `VITE_API_URL` if you start the backend on another port. Set `DATABASE_URL` and `SECRET_KEY` through environment configuration and keep credentials out of Git. Redis/Celery, MinIO, Ollama, Google sign-in, and Spotify search are optional for the demo below. The Unit 1 course pilot preview is shown only to user IDs listed in `COURSE_PILOT_STUDENT_IDS` (comma-separated, empty by default). Restart the backend after changing it.
 
+Piano samples for the course pilot are bundled in `frontend/public/soundfonts/fluidr3/` (FluidR3_GM, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/us/), via [gleitz/midi-js-soundfonts](https://github.com/gleitz/midi-js-soundfonts)); see the README there.
+
 ## How progress works
 
 - **Practice time and Daily Goal.** The practice clock counts time on practice screens while the tab is visible, has activity within the last 60 seconds, and owns the most recent practice activity across tabs. It flushes roughly every ten seconds and when leaving the screen. `POST /students/me/practice-time` atomically adds seconds to one `practice_days` row per student and local date. Dashboard and Progress read whole minutes and the profile goal from `GET /students/me/stats`. Teacher views read the same seconds. The one-off song backfill merged overlapping sessions, split intervals at UTC midnight, and skipped post-cutover records and missing, zero, or longer-than-three-hour durations.
