@@ -6,6 +6,7 @@ import { Dashboard } from './views/Dashboard';
 import { Studio } from './views/Studio';
 import { Library } from './views/Library';
 import { SongDetails } from './views/SongDetails';
+import { NoteEditor } from './views/NoteEditor';
 import { PracticeSummary } from './views/PracticeSummary';
 import { TeacherDashboard } from './views/TeacherDashboard';
 import { AIProcessing } from './views/AIProcessing';
@@ -123,6 +124,7 @@ function AppRoutes() {
 
         {/* Full Screen Routes */}
         <Route path="/studio/:songId" element={<ProtectedRoute><Studio /></ProtectedRoute>} />
+        <Route path="/song/:songId/edit" element={<ProtectedRoute><NoteEditor /></ProtectedRoute>} />
         <Route path="/summary/:songId" element={<ProtectedRoute><PracticeSummary /></ProtectedRoute>} />
         <Route path="/processing/:jobId" element={<ProtectedRoute><AIProcessing /></ProtectedRoute>} />
 

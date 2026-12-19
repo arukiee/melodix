@@ -361,7 +361,9 @@ def arrangement_status(db: Session, song: Song, notes=None) -> str:
     if not notes:
         return "unavailable"
     if not song.is_public:
-        return "unverified"
+        from app.api.song_notes import owner_checked
+        # The owner corrected the converted notes in the note editor and marked them right.
+        return "validated" if owner_checked(db, song) else "unverified"
     seed = next((s for s in SONG_DEFINITIONS if s["title"] == song.title
                  and s["artist"] == song.artist and s["bpm"] == song.bpm), None)
     if not seed or len(notes) != len(seed["notes"]):

@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Button } from '../components/Button';
 import { apiClient } from '../api/client';
+import { songNotesApi } from '../api/songNotes';
 import styles from './SongDetails.module.css';
 
 interface SongDetailData {
@@ -26,6 +27,15 @@ export function SongDetails() {
   const [song, setSong] = useState<SongDetailData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Only the owner of a converted song gets its notes back, which is what lets them edit it.
+  const [editable, setEditable] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    setEditable(false);
+    if (songId) songNotesApi.get(songId).then(() => { if (active) setEditable(true); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [songId]);
 
   useEffect(() => {
     const fetchSong = async () => {
@@ -110,6 +120,7 @@ export function SongDetails() {
             >
               {song.arrangement_status === 'unavailable' ? 'Upload MIDI' : song.arrangement_status === 'unverified' ? 'Review notes' : 'Start learning'}
             </Button>
+            {editable && <Button variant="secondary" onClick={() => navigate(`/song/${songId}/edit`)}>Edit notes</Button>}
           </div>
 
           <div className={styles.metadataGrid}>
