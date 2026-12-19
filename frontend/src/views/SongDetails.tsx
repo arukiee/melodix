@@ -89,6 +89,16 @@ export function SongDetails() {
   const artworkUrl = song.thumbnail_url || 'https://images.unsplash.com/photo-1520523839897-bd0b52f945a0?q=80&w=300&auto=format&fit=crop';
   const skills = song.learning_objectives ?? [];
 
+  const deleteSong = async () => {
+    if (!songId || !window.confirm('Delete this song and its notes? Your practice history stays, but the song will be gone.')) return;
+    try {
+      await songNotesApi.remove(songId);
+      navigate('/library');
+    } catch {
+      setError('Could not delete the song. Try again.');
+    }
+  };
+
   const handleStartPractice = () => {
     if (!songId) return;
     navigate(`/studio/${songId}`);
@@ -121,6 +131,7 @@ export function SongDetails() {
               {song.arrangement_status === 'unavailable' ? 'Upload MIDI' : song.arrangement_status === 'unverified' ? 'Review notes' : 'Start learning'}
             </Button>
             {editable && <Button variant="secondary" onClick={() => navigate(`/song/${songId}/edit`)}>Edit notes</Button>}
+            {editable && <Button variant="ghost" onClick={() => void deleteSong()}>Delete song</Button>}
           </div>
 
           <div className={styles.metadataGrid}>

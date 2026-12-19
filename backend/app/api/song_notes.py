@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from typing import List, Literal, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 
@@ -135,3 +135,21 @@ def save_song_notes(song_id: UUID, update: NotesUpdate, db: Session = Depends(ge
     db.commit()
     db.refresh(job)
     return _payload(db, song, job)
+
+
+@router.delete("/{song_id}/mine", status_code=204)
+def delete_my_song(song_id: UUID, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """The owner removes a song they converted. It disappears everywhere; saved practice history stays linked to it."""
+    from app.models.audio_asset import AudioAsset
+
+    song = db.query(Song).filter(Song.id == song_id, Song.deleted_at.is_(None)).first()
+    if not song or song.is_public or song.created_by != current_user.id:
+        raise HTTPException(status_code=404, detail="Song not found")
+    song.deleted_at = datetime.now(timezone.utc)
+    # Converted recordings are not kept on disk ("not-stored"), so only their records need marking.
+    for asset in db.query(AudioAsset).filter(AudioAsset.song_id == song.id, AudioAsset.user_id == current_user.id,
+                                             AudioAsset.storage_path == "not-stored"):
+        asset.is_valid = False
+        asset.validation_errors = [{"code": "DELETED", "message": "Song deleted by its owner"}]
+    db.commit()
+    return Response(status_code=204)

@@ -9,7 +9,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 import app.models  # Registers the complete metadata before create_all.
-from app.api.song_notes import EditedNote, NotesUpdate, get_song_notes, save_song_notes
+from app.api.song_notes import EditedNote, NotesUpdate, delete_my_song, get_song_notes, save_song_notes
 from app.core.database import Base
 from app.models.audio_asset import AudioAsset
 from app.models.processing_job import ProcessingJob
@@ -73,3 +73,17 @@ def test_only_the_owner_of_a_private_song_can_edit_and_notes_must_be_sane():
             EditedNote(**bad)
     with pytest.raises(ValidationError):
         NotesUpdate(notes=[])
+
+
+def test_owner_can_delete_their_converted_song_and_nobody_else_can():
+    from app.api.deps import visible_song
+    db, owner, other, song = setup()
+    with pytest.raises(HTTPException):
+        delete_my_song(song.id, db, other)
+    delete_my_song(song.id, db, owner)
+    assert song.deleted_at is not None
+    for call in (lambda: visible_song(db, song.id, owner), lambda: get_song_notes(song.id, db, owner),
+                 lambda: delete_my_song(song.id, db, owner)):
+        with pytest.raises(HTTPException) as error:
+            call()
+        assert error.value.status_code == 404
