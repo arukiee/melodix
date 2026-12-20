@@ -116,7 +116,7 @@ export function ExerciseRenderer({ exercise, onComplete }: { exercise: Exercise;
       const times: number[] = [];
       let elapsed = 0;
       for (const beat of pattern) { if (beat !== null) times.push(elapsed); elapsed += beat ?? 1; }
-      const errors = times.map((time, index) => tapsRef.current[index] === undefined ? 999 : tapsRef.current[index] - (startAt.current + time * 60000 / bpm));
+      const errors = times.map((time, index) => tapsRef.current[index] === undefined ? 999 : Math.round(tapsRef.current[index] - (startAt.current + time * 60000 / bpm))); // the server takes whole ms
       const score = errors.length ? Math.round(1000 * errors.filter(error => Math.abs(error) <= Number(payload.tolerance_ms ?? 100)).length / errors.length) : 0;
       finish({ correct: score === 1000, score_delta: score, played_note: score === 1000 ? 'in time' : 'out of time', tap_errors_ms: errors });
     }, span + 700);
