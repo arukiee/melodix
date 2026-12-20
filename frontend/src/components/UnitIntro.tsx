@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import * as Tone from 'tone';
+import { createClick } from '../services/clickSound';
 import { useChordSelection } from './Studio/LearnModeWorkspace';
 import { FocusKeyboard } from './Studio/FocusKeyboard';
 import { StaffNote } from './StaffNote';
@@ -61,7 +62,7 @@ function Metronome({ beats }: { beats: number }) {
   const [beat, setBeat] = useState(0);
   const play = async () => {
     await Tone.start();
-    const click = new Tone.MembraneSynth().toDestination();
+    const click = createClick();
     for (let i = 0; i < 4; i += 1) window.setTimeout(() => { click.triggerAttackRelease('C6', '32n'); setBeat(i + 1); }, i * BEAT_MS);
     window.setTimeout(() => { setBeat(0); click.dispose(); }, 4 * BEAT_MS + 200);
   };

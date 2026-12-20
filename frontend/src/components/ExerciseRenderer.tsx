@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as Tone from 'tone';
+import { createClick } from '../services/clickSound';
 import { FocusKeyboard } from './Studio/FocusKeyboard';
 import { StaffNote } from './StaffNote';
 import { playNote, stopAll } from '../services/lessonAudio';
@@ -102,7 +103,7 @@ export function ExerciseRenderer({ exercise, onComplete }: { exercise: Exercise;
   const startRhythm = async () => {
     await Tone.start();
     Tone.Transport.stop(); Tone.Transport.cancel(); Tone.Transport.position = 0; Tone.Transport.bpm.value = bpm;
-    const click = new Tone.MembraneSynth().toDestination();
+    const click = createClick();
     const id = Tone.Transport.scheduleRepeat(time => click.triggerAttackRelease('C6', '32n', time), '4n');
     Tone.Transport.start('+0.2');
     startAt.current = performance.now() + 200;
