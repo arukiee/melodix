@@ -80,10 +80,6 @@ class UpdateClassRequest(BaseModel):
 class JoinCodeToggleRequest(BaseModel):
     enabled: bool
 
-class AddStudentToClassRequest(BaseModel):
-    student_id: Optional[str] = None
-    email_or_username: Optional[str] = None
-
 class ClassDetailResponse(BaseModel):
     id: str
     name: str

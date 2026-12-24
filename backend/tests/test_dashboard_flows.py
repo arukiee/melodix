@@ -41,9 +41,9 @@ def test_dashboard_classroom_assignment_submission_and_progress_flow(ode_attempt
         assert joined.status_code == 200
 
         added = client.post(
-            f"/teacher/classes/{class_data['id']}/students",
-            json={"email_or_username": "student6@melodix.app"},
-            headers=teacher,
+            "/students/me/classes/join",
+            json={"join_code": class_data["join_code"]},
+            headers=auth(db, "student6@melodix.app"),
         )
         assert added.status_code == 200
         detail = client.get(f"/teacher/classes/{class_data['id']}", headers=teacher)
@@ -156,11 +156,6 @@ def test_seeded_dev12345_classroom_is_visible_end_to_end():
         assert classrooms.status_code == 200
         dev_class = next(item for item in classrooms.json() if item["join_code"] == "DEV12345")
 
-        assert client.post(
-            f"/teacher/classes/{dev_class['id']}/students",
-            json={"email_or_username": "student6@melodix.app"},
-            headers=teacher,
-        ).status_code == 200
         assignment = client.post(
             "/teacher/assignments",
             json={
@@ -182,5 +177,22 @@ def test_seeded_dev12345_classroom_is_visible_end_to_end():
         assert "DEV12345 dashboard work" in {
             item["title"] for item in detail.json()["assignments"]
         }
+    finally:
+        db.close()
+
+
+def test_teacher_cannot_enroll_a_student_who_has_not_joined():
+    db = SessionLocal()
+    try:
+        # Any account can choose the teacher role, so only the student may enroll.
+        teacher = auth(db, "david.chen@melodix.app")
+        student = db.query(User).filter(User.email == "student1@melodix.app").one()
+        room = client.post("/teacher/classes", json={"name": "Uninvited"}, headers=teacher).json()
+        url = f"/teacher/classes/{room['id']}"
+        for body in ({"student_id": str(student.id)}, {"email_or_username": student.email}, {"email_or_username": "%"}):
+            assert client.post(f"{url}/students", json=body, headers=teacher).status_code in (404, 405)
+        assert client.get(url, headers=teacher).json()["members"] == []
+        assert client.get("/teacher/students", headers=teacher).json() == []
+        assert client.get(f"/teacher/students/{student.id}", headers=teacher).status_code in (403, 404)
     finally:
         db.close()

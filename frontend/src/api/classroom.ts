@@ -221,11 +221,6 @@ export const teacherApi = {
     return res.data;
   },
 
-  addStudentToClass: async (classId: string, data: { student_id?: string; email_or_username?: string }) => {
-    const res = await apiClient.post(`/teacher/classes/${classId}/students`, data);
-    return res.data;
-  },
-
   removeStudentFromClass: async (classId: string, studentId: string): Promise<void> => {
     await apiClient.delete(`/teacher/classes/${classId}/students/${studentId}`);
   },

@@ -31,7 +31,6 @@ from app.schemas.teacher import (
     CreateClassRequest,
     UpdateClassRequest,
     JoinCodeToggleRequest,
-    AddStudentToClassRequest,
     ClassDetailResponse,
     TeacherAssignmentItem,
     CreateAssignmentPayload,
@@ -517,63 +516,6 @@ def toggle_join_code(
     cls.join_code_enabled = payload.enabled
     db.commit()
     return {"ok": True, "join_code_enabled": cls.join_code_enabled}
-
-
-@router.post("/classes/{class_id}/students")
-def add_student_to_class(
-    class_id: uuid.UUID,
-    payload: AddStudentToClassRequest,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_teacher)
-):
-    cls = db.query(Classroom).filter(
-        Classroom.id == class_id,
-        Classroom.teacher_id == current_user.id,
-        Classroom.is_archived.is_(False),
-    ).first()
-    if not cls:
-        raise HTTPException(status_code=404, detail="Classroom not found")
-
-    student = None
-    if payload.student_id:
-        student = db.query(User).filter(User.id == uuid.UUID(payload.student_id)).first()
-    elif payload.email_or_username:
-        query_val = payload.email_or_username.strip()
-        student = db.query(User).filter(
-            or_(User.email.ilike(query_val), User.full_name.ilike(query_val))
-        ).first()
-
-    if not student:
-        raise HTTPException(status_code=404, detail="Student not found")
-
-    existing = db.query(ClassMembership).filter(
-        ClassMembership.class_id == class_id,
-        ClassMembership.user_id == student.id
-    ).first()
-
-    if existing:
-        if existing.status != "active":
-            existing.status = "active"
-            existing.joined_at = datetime.now(timezone.utc)
-            db.commit()
-    else:
-        membership = ClassMembership(class_id=class_id, user_id=student.id, status="active")
-        db.add(membership)
-        db.commit()
-
-        # Also auto-create not-started submissions for existing class assignments.
-        for a in cls.assignments:
-            if a.target_student_id not in (None, student.id):
-                continue
-            sub = db.query(AssignmentSubmission).filter(
-                AssignmentSubmission.assignment_id == a.id,
-                AssignmentSubmission.student_id == student.id
-            ).first()
-            if not sub:
-                db.add(AssignmentSubmission(assignment_id=a.id, student_id=student.id, status="not_started"))
-        db.commit()
-
-    return {"ok": True, "class_id": str(class_id), "student_id": str(student.id)}
 
 
 @router.delete("/classes/{class_id}/students/{student_id}", status_code=status.HTTP_204_NO_CONTENT)

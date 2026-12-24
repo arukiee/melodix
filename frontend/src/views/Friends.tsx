@@ -14,7 +14,6 @@ interface Friend {
   friend: {
     id: string;
     full_name: string;
-    email: string;
     avatar_url?: string;
   };
 }
@@ -28,13 +27,11 @@ interface FriendRequestItem {
   sender: {
     id: string;
     full_name: string;
-    email: string;
     avatar_url?: string;
   };
   receiver: {
     id: string;
     full_name: string;
-    email: string;
     avatar_url?: string;
   };
 }
@@ -42,7 +39,6 @@ interface FriendRequestItem {
 interface UserSearchResult {
   id: string;
   full_name: string;
-  email: string;
   avatar_url?: string;
 }
 
@@ -152,8 +148,7 @@ export function Friends() {
   };
 
   const filteredFriends = friends.filter(f => 
-    f.friend.full_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    f.friend.email.toLowerCase().includes(searchQuery.toLowerCase())
+    f.friend.full_name.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
   return (
@@ -194,7 +189,7 @@ export function Friends() {
             <div className={styles.searchBar}>
               <Input 
                 label=""
-                placeholder="Search friends by name or email..." 
+                placeholder="Search friends by name..." 
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
@@ -209,7 +204,7 @@ export function Friends() {
             ) : (
               <div className={styles.grid}>
                 {filteredFriends.map(f => {
-                  const name = f.friend.full_name || f.friend.email;
+                  const name = f.friend.full_name;
                   const initial = name.charAt(0).toUpperCase();
                   return (
                     <motion.div key={f.id} className={styles.card} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
@@ -221,7 +216,6 @@ export function Friends() {
                         )}
                         <div className={styles.info}>
                           <h3 className={styles.name}>{name}</h3>
-                          <p className={styles.statusText}>{f.friend.email}</p>
                         </div>
                         <button className={styles.iconBtn} onClick={() => handleRemoveFriend(f.friend_id)}>
                           <X size={16} />
@@ -243,7 +237,7 @@ export function Friends() {
             ) : (
               <div className={styles.grid} style={{ marginBottom: '32px' }}>
                 {incomingRequests.map(req => {
-                  const senderName = req.sender.full_name || req.sender.email;
+                  const senderName = req.sender.full_name;
                   const initial = senderName.charAt(0).toUpperCase();
                   return (
                     <motion.div key={req.id} className={styles.card} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
@@ -251,7 +245,6 @@ export function Friends() {
                         <div className={styles.avatar}>{initial}</div>
                         <div className={styles.info}>
                           <h3 className={styles.name}>{senderName}</h3>
-                          <p className={styles.statusText}>{req.sender.email}</p>
                         </div>
                       </div>
                       <div className={styles.actions}>
@@ -269,7 +262,7 @@ export function Friends() {
                 <h3 style={{ fontSize: '16px', fontWeight: 600, marginBottom: '16px' }}>Outgoing Requests ({outgoingRequests.length})</h3>
                 <div className={styles.grid}>
                   {outgoingRequests.map(req => {
-                    const receiverName = req.receiver.full_name || req.receiver.email;
+                    const receiverName = req.receiver.full_name;
                     const initial = receiverName.charAt(0).toUpperCase();
                     return (
                       <motion.div key={req.id} className={styles.card} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
@@ -317,7 +310,7 @@ export function Friends() {
 
             <Input 
               label=""
-              placeholder="Search by name or email..."
+              placeholder="Search by name or exact email..."
               value={userSearchTerm}
               onChange={(e) => setUserSearchTerm(e.target.value)}
             />
@@ -331,7 +324,7 @@ export function Friends() {
                 userSearchTerm.trim() ? (
                   <p style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: '16px' }}>No users found matching "{userSearchTerm}"</p>
                 ) : (
-                  <p style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: '16px' }}>Type a name or email to search active musicians.</p>
+                  <p style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: '16px' }}>Type a name or exact email to search active musicians.</p>
                 )
               ) : (
                 searchResults.map(user => {
@@ -346,7 +339,6 @@ export function Friends() {
                         <div className={styles.avatar}>{initial}</div>
                         <div>
                           <div style={{ fontWeight: 600 }}>{user.full_name}</div>
-                          <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>{user.email}</div>
                         </div>
                       </div>
                       <Button 

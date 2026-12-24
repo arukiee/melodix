@@ -62,7 +62,7 @@ export function Students() {
         <div>
           <h1 className={styles.title}>All Students</h1>
         </div>
-        <Button variant="primary" onClick={() => navigate('/friends')}>
+        <Button variant="primary" onClick={() => navigate('/teacher/classes')}>
           <Plus size={16} style={{ marginRight: '8px' }} />
           Add Student
         </Button>

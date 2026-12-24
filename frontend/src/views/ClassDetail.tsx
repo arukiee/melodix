@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft, Plus, Users, BookOpen, Trash2, RefreshCw,
-  Copy, Check, UserPlus, X, Edit3, Loader2
+  Copy, Check, X, Edit3, Loader2
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { Button } from '../components/Button';
@@ -15,12 +15,6 @@ export function ClassDetail() {
   const [cls, setCls] = useState<ClassDetailType | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [copied, setCopied] = useState(false);
-
-  // Add Student Modal
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [studentInput, setStudentInput] = useState('');
-  const [addingStudent, setAddingStudent] = useState(false);
-  const [addError, setAddError] = useState<string | null>(null);
 
   // Edit Class Modal
   const [showEditModal, setShowEditModal] = useState(false);
@@ -72,24 +66,6 @@ export function ClassDetail() {
       setCls(prev => prev ? { ...prev, join_code_enabled: res.join_code_enabled } : null);
     } catch (err) {
       alert('Failed to toggle code status');
-    }
-  };
-
-  const handleAddStudent = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!id || !studentInput.trim()) return;
-
-    try {
-      setAddingStudent(true);
-      setAddError(null);
-      await teacherApi.addStudentToClass(id, { email_or_username: studentInput.trim() });
-      setShowAddModal(false);
-      setStudentInput('');
-      await fetchClass();
-    } catch (err: any) {
-      setAddError(err.response?.data?.detail || 'Failed to add student. User not found.');
-    } finally {
-      setAddingStudent(false);
     }
   };
 
@@ -179,9 +155,6 @@ export function ClassDetail() {
           </div>
         </div>
         <div className={styles.headerActions} style={{ display: 'flex', gap: '8px' }}>
-          <Button variant="secondary" onClick={() => setShowAddModal(true)} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <UserPlus size={16} /> Add Student
-          </Button>
           <Button variant="primary" onClick={() => navigate(`/teacher/assignments/create?classId=${cls.id}`)} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <Plus size={16} /> New Assignment
           </Button>
@@ -253,12 +226,6 @@ export function ClassDetail() {
           <section className={styles.section}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
               <h2 className={styles.sectionTitle} style={{ margin: 0 }}>Enrolled Students ({cls.members.length})</h2>
-              <button
-                onClick={() => setShowAddModal(true)}
-                style={{ background: 'none', border: 'none', color: '#6366f1', cursor: 'pointer', fontSize: '13px', display: 'flex', alignItems: 'center', gap: '4px' }}
-              >
-                <Plus size={14} /> Add by Email
-              </button>
             </div>
 
             <div className={styles.card}>
@@ -266,7 +233,7 @@ export function ClassDetail() {
                 <div className={styles.emptyState}>
                   <Users size={32} color="var(--text-muted)" style={{ marginBottom: '12px' }} />
                   <p>No students enrolled yet.</p>
-                  <p style={{ fontSize: '12px', color: '#888' }}>Share code <strong>{cls.join_code}</strong> or invite by email.</p>
+                  <p style={{ fontSize: '12px', color: '#888' }}>Share code <strong>{cls.join_code}</strong> so students can join.</p>
                 </div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -388,67 +355,6 @@ export function ClassDetail() {
           </div>
         </div>
       </div>
-
-      {/* Add Student Modal */}
-      {showAddModal && (
-        <div style={{
-          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-          background: 'rgba(0,0,0,0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center',
-          zIndex: 1000
-        }}>
-          <div style={{
-            background: '#18181b', borderRadius: '12px', padding: '24px', width: '100%', maxWidth: '400px',
-            border: '1px solid #333'
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-              <h2 style={{ fontSize: '18px', fontWeight: 600 }}>Enroll Student</h2>
-              <button onClick={() => setShowAddModal(false)} style={{ background: 'none', border: 'none', color: '#888', cursor: 'pointer' }}>
-                <X size={20} />
-              </button>
-            </div>
-
-            <form onSubmit={handleAddStudent}>
-              <div style={{ marginBottom: '16px' }}>
-                <label style={{ display: 'block', fontSize: '13px', color: '#aaa', marginBottom: '6px' }}>
-                  Student Email or Full Name
-                </label>
-                <input
-                  type="text"
-                  value={studentInput}
-                  onChange={(e) => setStudentInput(e.target.value)}
-                  placeholder="student@example.com"
-                  required
-                  style={{
-                    width: '100%', padding: '10px 12px', borderRadius: '8px',
-                    background: '#27272a', border: '1px solid #3f3f46', color: '#fff',
-                    fontSize: '14px'
-                  }}
-                  autoFocus
-                />
-              </div>
-
-              {addError && (
-                <div style={{ color: '#ef4444', fontSize: '13px', marginBottom: '16px' }}>
-                  {addError}
-                </div>
-              )}
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-                <button
-                  type="button"
-                  onClick={() => setShowAddModal(false)}
-                  style={{ padding: '8px 16px', borderRadius: '6px', background: '#27272a', border: 'none', color: '#ddd', cursor: 'pointer' }}
-                >
-                  Cancel
-                </button>
-                <Button variant="primary" type="submit" disabled={addingStudent}>
-                  {addingStudent ? 'Adding...' : 'Add to Class'}
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
 
       {/* Edit Class Modal */}
       {showEditModal && (

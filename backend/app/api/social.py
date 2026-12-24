@@ -3,7 +3,7 @@ from uuid import UUID
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
-from sqlalchemy import or_, and_
+from sqlalchemy import or_, and_, func
 
 from app.core.database import get_db
 from app.api.deps import get_current_user
@@ -78,8 +78,9 @@ def search_users(
             User.is_active == True,
             User.id.notin_(excluded_ids),
             or_(
-                User.full_name.ilike(f"%{query_str}%"),
-                User.email.ilike(f"%{query_str}%")
+                User.full_name.icontains(query_str, autoescape=True),
+                # Exact match only, so a search cannot be used to discover emails.
+                func.lower(User.email) == query_str.lower()
             )
         )
     ).limit(20).all()

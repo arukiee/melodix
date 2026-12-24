@@ -65,7 +65,7 @@ export function TeacherDashboard() {
   };
 
   const handleAddStudent = () => {
-    navigate('/teacher/students');
+    navigate('/teacher/classes');
   };
 
   return (
@@ -176,7 +176,7 @@ export function TeacherDashboard() {
                 </div>
               ) : students.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '24px', color: 'var(--text-secondary)' }}>
-                  <p>No active students in roster. Use "Add Student" to connect with musicians.</p>
+                  <p>No active students in roster. Share a class join code so students can join.</p>
                 </div>
               ) : (
                 <table className={styles.premiumTable}>

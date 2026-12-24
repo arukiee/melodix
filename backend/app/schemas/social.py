@@ -6,7 +6,6 @@ from uuid import UUID
 class UserSummary(BaseModel):
     id: UUID
     full_name: str
-    email: str
     avatar_url: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
