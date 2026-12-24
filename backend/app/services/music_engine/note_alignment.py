@@ -46,7 +46,7 @@ def align_notes(played: List[Dict[str, Any]], reference: List[Dict[str, Any]], g
         if end == i + 1:
             continue
         rank = {_pitch(reference[k]): k for k in range(i, end)}
-        positions = [j for j in range(cols) if abs(played[j].get("onset", 0) - onset) <= TIMING_ERROR_THRESHOLD_S]
+        positions = [j for j in range(cols) if _pitch(played[j]) in rank and abs(played[j].get("onset", 0) - onset) <= TIMING_ERROR_THRESHOLD_S]
         if positions and played[positions[-1]].get("onset", 0) - played[positions[0]].get("onset", 0) <= TIMING_ERROR_THRESHOLD_S:
             for j, original in zip(positions, sorted(positions, key=lambda n: rank.get(_pitch(played[n]), end))):
                 order[j] = original

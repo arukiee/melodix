@@ -188,3 +188,24 @@ def test_recording_draft_becomes_a_checked_learning_program_without_changing_the
 
     delete_my_song(program, db, owner)
     assert make_learning_program(song.id, db, owner)["song_id"] != str(program)
+
+
+def test_notes_struck_almost_together_become_one_chord():
+    from types import SimpleNamespace
+    from app.api.song_notes import _chord_onsets
+
+    notes = [SimpleNamespace(midi_number=m, start_time=s, end_time=e) for m, s, e in (
+        (52, 1.02, 2.0), (48, 1.0, 2.02), (55, 1.04, 2.0), (60, 1.2, 1.5), (52, 2.01, 3.0), (48, 2.03, 3.0))]
+    # The second 48 keeps its own start: moving it to 2.01 would press the key before it was released at 2.02.
+    assert [(n.midi_number, start) for n, start in _chord_onsets(notes)] == [
+        (48, 1.0), (52, 1.0), (55, 1.0), (60, 1.2), (52, 2.01), (48, 2.03)]
+
+
+def test_a_quick_note_beside_a_chord_does_not_break_a_perfect_run():
+    from app.services.music_engine.practice_scorer import score_segment
+
+    run = [dict(note=n, onset=t, duration=0.5) for n, t in (
+        ("C3", 1.0), ("E3", 1.0), ("G3", 1.0), ("D3", 1.1), ("C3", 2.0), ("F3", 2.0))]
+    assert score_segment("a", run, run).accuracy_score == 1.0
+    rolled = [dict(run[2], onset=1.0), dict(run[0], onset=1.02), dict(run[1], onset=1.04), *run[3:]]
+    assert score_segment("a", rolled, run).accuracy_score == 1.0

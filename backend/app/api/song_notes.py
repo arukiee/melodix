@@ -28,6 +28,7 @@ EDITED_MODEL = "user-edited"
 MAX_NOTES = 5000
 PROGRAM = "Learning program"  # Song.educational_category of an editable whole-song copy of a recording draft
 MAX_SECONDS = 60 * 30
+CHORD_SPREAD = 0.05  # seconds
 
 
 class EditedNote(BaseModel):
@@ -163,6 +164,19 @@ def delete_my_song(song_id: UUID, db: Session = Depends(get_db), current_user: U
     return Response(status_code=204)
 
 
+def _chord_onsets(notes: list) -> list[tuple[TranscriptionNote, float]]:
+    """Give notes struck within CHORD_SPREAD one shared start: lessons and scoring read a chord as equal starts."""
+    result, attack, ends = [], None, {}
+    for note in sorted(notes, key=lambda n: (n.start_time, n.midi_number)):
+        if attack is None or note.start_time - attack > CHORD_SPREAD:
+            attack = note.start_time
+        # Moving a repeated key earlier must not make it overlap its previous press.
+        start = attack if ends.get(note.midi_number, 0) <= attack else note.start_time
+        ends[note.midi_number] = note.end_time
+        result.append((note, start))
+    return sorted(result, key=lambda pair: (pair[1], pair[0].midi_number))
+
+
 @router.post("/{song_id}/program")
 def make_learning_program(song_id: UUID, db: Session = Depends(get_db),
                           current_user: User = Depends(get_current_user)):
@@ -204,9 +218,11 @@ def make_learning_program(song_id: UUID, db: Session = Depends(get_db),
     )
     db.add(transcription)
     db.flush()
-    db.add_all(TranscriptionNote(transcription_id=transcription.id, **{column: getattr(note, column) for column in (
-        "sequence_index", "midi_number", "note_name", "start_time", "end_time", "duration", "velocity", "confidence",
-        "hand", "measure_number", "beat_position")}) for note in kept)
+    db.add_all(TranscriptionNote(
+        transcription_id=transcription.id, sequence_index=index, start_time=start,
+        duration=round(note.end_time - start, 6), **{column: getattr(note, column) for column in (
+            "midi_number", "note_name", "end_time", "velocity", "confidence", "hand", "measure_number", "beat_position")},
+    ) for index, (note, start) in enumerate(_chord_onsets(kept)))
     db.commit()
     return {"song_id": str(song.id)}
 
