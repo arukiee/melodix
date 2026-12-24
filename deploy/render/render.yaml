@@ -7,8 +7,6 @@ services:
     dockerfilePath: ./deploy/render/Dockerfile
     dockerContext: .
     envVars:
-      - key: PREVIEW_PASSWORD
-        generateValue: true
       - key: SECRET_KEY
         generateValue: true
       - key: DATABASE_URL
