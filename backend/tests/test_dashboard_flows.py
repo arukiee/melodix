@@ -16,13 +16,13 @@ def auth(db: Session, email: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {create_access_token(user.id, user.role)}"}
 
 
-def test_dashboard_classroom_assignment_submission_and_progress_flow():
+def test_dashboard_classroom_assignment_submission_and_progress_flow(ode_attempt):
     db = SessionLocal()
     try:
         teacher = auth(db, "teacher@melodix.app")
         student = auth(db, "student5@melodix.app")
         student_user = db.query(User).filter(User.email == "student5@melodix.app").one()
-        song = db.query(Song).first()
+        song_id, attempt = ode_attempt
 
         created = client.post(
             "/teacher/classes",
@@ -74,7 +74,7 @@ def test_dashboard_classroom_assignment_submission_and_progress_flow():
             "/teacher/assignments",
             json={
                 "target_class_id": class_data["id"],
-                "song_id": str(song.id),
+                "song_id": song_id,
                 "title": "Dashboard flow assignment",
                 "target_phase": 1,
             },
@@ -92,30 +92,34 @@ def test_dashboard_classroom_assignment_submission_and_progress_flow():
             item["title"] for item in student_class.json()["assignments"]
         }
 
-        session = client.post(
-            "/students/me/sessions",
-            json={
-                "song_id": str(song.id),
-                "phase": 1,
-                "accuracy": 88,
-                "duration_seconds": 120,
-            },
-            headers=student,
-        )
-        assert session.status_code == 201
-        submitted = client.post(
-            f"/students/me/assignments/{assignment_data['id']}/submit",
-            json={"practice_session_id": session.json()["id"]},
-            headers=student,
-        )
+        payload = attempt(client, student)
+        payload["assignment_id"] = class_data["id"]
+        assert client.post("/api/v1/practice/score", json=payload, headers=student).status_code == 404
+        payload["assignment_id"] = assignment_data["id"]
+        session = client.post("/api/v1/practice/score", json=payload, headers=student)
+        assert session.status_code == 200, session.text
+        url = f"/students/me/assignments/{assignment_data['id']}/submit"
+        link = {"practice_session_id": session.json()["session_id"]}
+        peer = auth(db, "student6@melodix.app")
+        assert client.post(url, json=link, headers=peer).status_code == 400
+        submitted = client.post(url, json=link, headers=student)
         assert submitted.status_code == 200
         assert submitted.json()["status"] == "submitted"
+        assert submitted.json()["best_accuracy"] == 100
+        assert client.post(url, json=link, headers=student).status_code == 409
+        submissions = client.get(f"/teacher/assignments/{assignment_data['id']}/submissions", headers=teacher).json()
+        submitted_id = next(row["id"] for row in submissions if row["status"] == "submitted")
+        grade_url = f"/teacher/submissions/{submitted_id}"
+        grade = {"teacher_grade": "91"}
+        assert client.patch(grade_url, headers=student, json=grade).status_code == 403
+        assert client.patch(grade_url, headers=teacher, json=grade).is_success
+        assert client.post(url, json=link, headers=student).status_code == 409
 
         teacher_progress = client.get(
             f"/teacher/students/{student_user.id}", headers=teacher
         )
         assert teacher_progress.status_code == 200
-        # One song session with no per-note results is under the 20-answer minimum, so no percentage is shown.
+        # One eight-note phrase is under the 20-answer minimum, so no percentage is shown.
         assert teacher_progress.json()["stats"]["accuracy"] == "Not enough data yet"
     finally:
         db.close()

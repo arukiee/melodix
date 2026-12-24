@@ -4,7 +4,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.core.database import Base
-from app.db.seed_section_one import seed_section_one
+from app.db.seed_section_one import SEED, seed_section_one
 from app.models.curriculum import LearningPath
 
 
@@ -16,7 +16,7 @@ def note_midi(note):
     return (int(match[3]) + 1) * 12 + pitch
 
 
-def test_seed_creates_ten_units_songs_and_only_prior_or_current_concepts():
+def test_seed_creates_twenty_five_units_songs_and_only_prior_or_current_concepts():
     engine = create_engine("sqlite://")
     Base.metadata.create_all(engine)
     db = sessionmaker(bind=engine)()
@@ -24,31 +24,38 @@ def test_seed_creates_ten_units_songs_and_only_prior_or_current_concepts():
     seed_section_one(db)
     path = db.query(LearningPath).filter_by(slug="section-one-foundations").one()
     units = path.modules[0].units
-    assert len(units) == 10
-    assert sum(lesson.song is not None for unit in units for lesson in unit.lessons) == 10
-    notes, beats = set(), {1}
-    for unit in units:
-        concept_lesson, song_lesson = unit.lessons
-        drills = concept_lesson.exercises
-        assert 3 <= len(drills) <= 5
-        concept = drills[0].content["concept"]
-        if concept["concept"] == "note":
-            notes.add(concept["target_midi"])
-        elif concept["concept"] == "half":
-            beats.add(2)
-        elif concept["concept"] == "eighth":
-            beats.add(0.5)
-        elif concept["concept"] == "rest":
-            beats.add(1)
-        for event in song_lesson.song.golden_midi:
-            assert event["midi"] in notes
-            assert event["duration_ms"] / 600 in beats
+    assert len(units) == 25
+    assert sum(lesson.song is not None for unit in units for lesson in unit.lessons) == 25
+    beats = set()
+    new_lengths = {1: {0.5, 1, 2}, 2: {4}, 5: {1.5}, 8: {3}}
     introduced_pitches, heard_pitches, ear_units = set(), set(), set()
     ear_payloads, introduced_by_unit, heard_by_unit = {}, {}, {}
     for index, unit in enumerate(units, 1):
-        concept = unit.lessons[0].exercises[0].content["concept"]
-        if concept["concept"] == "note":
-            introduced_pitches.add(concept["target_midi"])
+        drills, song_lesson = unit.lessons
+        assert 3 <= len(drills.exercises) <= 5
+        concept = drills.exercises[0].content["concept"]
+        spec = SEED["units"][index - 1]
+        play = song_lesson.exercises[0]
+        song = play.content["concept"]
+        assert concept["song_title"] == song_lesson.song.title == spec["title"]
+        assert concept["bpm"] == play.tempo_bpm == song_lesson.song.bpm == spec["bpm"]
+        assert concept["phrases"] == song["phrases"] == spec["phrases"]
+        assert song.get("echo_phrases", []) == spec.get("echo_phrases", [])
+        expected, beat = [], 0
+        for midi, length in spec["song"]:
+            assert length > 0
+            if midi is not None:
+                expected.append({"midi": midi, "start_ms": round(beat * 60000 / spec["bpm"]),
+                                 "duration_ms": round(length * 60000 / spec["bpm"])})
+            beat += length
+        assert concept["golden_midi"] == song["golden_midi"] == song_lesson.song.golden_midi == expected
+        assert min(song["phrases"]) > 0 and sum(song["phrases"]) == len(expected)
+        for activity in concept["activities"]:
+            introduced_pitches.update(activity.get("keys", []))
+        beats.update(new_lengths.get(index, set()))
+        for event in song_lesson.song.golden_midi:
+            assert event["midi"] in introduced_pitches
+            assert event["duration_ms"] * song_lesson.song.bpm / 60000 in beats
         heard_pitches.update(note["midi"] for note in unit.lessons[1].song.golden_midi)
         introduced_by_unit[index] = set(introduced_pitches)
         heard_by_unit[index] = set(heard_pitches)
@@ -66,7 +73,7 @@ def test_seed_creates_ten_units_songs_and_only_prior_or_current_concepts():
             assert len(set(option_pitches)) == len(option_pitches), "options must not be enharmonic equivalents"
             assert set(option_pitches) <= introduced_pitches, "options must have been introduced by this unit"
             assert set(option_pitches) <= heard_pitches, "options must occur in songs through this unit"
-    assert ear_units == set(range(4, 11))
+    assert ear_units == set(range(4, len(units) + 1))
     for index in (4, 8, 9):
         options = ear_payloads[index]["options"]
         pitches = [note_midi(option) for option in options]

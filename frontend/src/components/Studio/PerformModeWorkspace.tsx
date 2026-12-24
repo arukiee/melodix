@@ -1,21 +1,23 @@
+import { laptopRange } from '../../services/pianoNotes';
 /** Perform the selected lesson with timed playback and live feedback. */
 import React, { useEffect, useRef, useState } from 'react';
-import { Mic, Square, Play, Pause, RotateCcw, CheckCircle2 } from 'lucide-react';
+import { Square, Play, Pause, RotateCcw, CheckCircle2 } from 'lucide-react';
 import type { PracticeMission, ExpectedEvent, SongReview, SongReviewRound } from '../../api/practice';
 import { practiceApi } from '../../api/practice';
-import { apiClient } from '../../api/client';
-import { scoreNotes, type NoteResult } from '../../services/noteScoring';
+import { scoreNotes, type NoteResult, type PlayedNote } from '../../services/noteScoring';
 import { audioEngine } from '../../services/audioEngine';
 import { FocusKeyboard } from './FocusKeyboard';
 import { NoteRunway } from './NoteRunway';
-import { liveNoteDetector } from '../../services/liveNoteDetector';
 import { usePlaybackController } from '../../services/usePlaybackController';
-import { noteFromName } from '../../services/pianoNotes';
+import { noteFromMidi, noteFromName } from '../../services/pianoNotes';
+import { coachPress, coachRelease, type CoachHit } from '../../services/liveCoach';
 import { usePracticeClock } from '../../hooks/usePracticeClock';
 
 interface PerformModeWorkspaceProps {
   mission: PracticeMission;
-  onComplete: (score?: number, recording?: Blob) => void | Promise<void>;
+  assignmentId?: string;
+  reviewedMission?: string;
+  onComplete: (score?: number, recording?: Blob, sessionId?: string) => void | Promise<void>;
   onExit: () => void;
   onRequestAnalysis?: (blob: Blob) => void;
   scoreTarget: { songId: string } | { jobId: string };
@@ -42,6 +44,8 @@ function notesMatch(a: string, b: string): boolean {
 
 export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
   mission,
+  assignmentId,
+  reviewedMission,
   onComplete,
   onExit,
   onRequestAnalysis,
@@ -51,14 +55,16 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
   const sourceEvents = mission.expectedEvents ?? [];
   const [drillEvents, setDrillEvents] = useState<ExpectedEvent[] | null>(null);
   const events = drillEvents ?? sourceEvents;
+  const [confirmedRange, setConfirmedRange] = useState<ExpectedEvent[]>();
+  const wide = React.useMemo(() => !laptopRange(events.map(e => e.note)).fits, [events]);
+  const blocked = wide && confirmedRange !== events;
 
   const [correct, setCorrect] = useState(0);
   const [isComplete, setIsComplete] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
-  const [inputMode, setInputMode] = useState<'keyboard' | 'microphone'>('keyboard');
   const [feedback, setFeedback] = useState('Choose your input and start when ready.');
   const [mistakeResults, setMistakeResults] = useState<NoteResult[]>([]);
-  const [breakdown, setBreakdown] = useState<{ pitch: number; timing: number; rhythm: number } | null>(null);
+  const [breakdown, setBreakdown] = useState<{ pitch: number; timing: number; rhythm: number; hold: number | null } | null>(null);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [analysisSaving, setAnalysisSaving] = useState(false);
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
@@ -67,19 +73,21 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
   const [audioFinalizing, setAudioFinalizing] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [audioCaptureError, setAudioCaptureError] = useState<string | null>(null);
-  const [isTargetedDrill, setIsTargetedDrill] = useState(false);
+  const isTargetedDrill = drillEvents !== null;
   const [startTargetedDrill, setStartTargetedDrill] = useState(false);
-  const [drillTempo, setDrillTempo] = useState(1);
   const [songReview, setSongReview] = useState<SongReview | null>(null);
   const reviewSongId = 'songId' in scoreTarget ? scoreTarget.songId : null;
 
+  const performanceSession = useRef<string | undefined>(undefined);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const runStartedAtRef = useRef<number | null>(null);
-  const playedNotesRef = useRef<Array<{ pitch: number; time: number }>>([]);
+  const playedNotesRef = useRef<PlayedNote[]>([]);
+  const heldRef = useRef(new Map<number, PlayedNote>());
   const handledRunRef = useRef(false);
   const hitEventsRef = useRef<Set<number>>(new Set());
-  const recordingInputRef = useRef<'keyboard' | 'microphone'>('keyboard');
+  const coachHits = useRef<CoachHit[]>([]);
+  const [coachReview, setCoachReview] = useState<string | null>(null);
 
   // Initialize playback controller
   const controller = usePlaybackController(events, mission.bpm || 100, false);
@@ -87,33 +95,46 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
 
   const accuracy = events.length > 0 ? Math.round((correct / events.length) * 100) : 100;
 
-  const recordNote = (note: string, source: 'keyboard' | 'microphone') => {
-    if (source !== inputMode) return;
+  const recordNote = (note: string, onset: number) => {
     if (!controller.isPlaying || runStartedAtRef.current === null) return;
     const pitch = noteFromName(note)?.midi ?? null;
-    if (pitch !== null) playedNotesRef.current.push({ pitch, time: controller.currentTime });
+    const time = controller.timeAt(onset);
+    if (pitch !== null) {
+      const played = { pitch, time };
+      playedNotesRef.current.push(played);
+      heldRef.current.set(pitch, played);
+    }
+    const cue = coachPress(events, coachHits.current, note, time);
 
+    // Judge the press at its own time, not at the last drawn frame.
     const activeTargetIndex = events.findIndex((event, index) =>
       !hitEventsRef.current.has(index) &&
-      controller.currentTime >= event.relative_time - 0.15 &&
-      controller.currentTime <= event.relative_time + event.duration &&
+      time >= event.relative_time - 0.15 &&
+      time <= event.relative_time + event.duration &&
       notesMatch(event.note, note)
     );
     const activeTarget = events.find((event, index) =>
       !hitEventsRef.current.has(index) &&
-      controller.currentTime >= event.relative_time - 0.15 &&
-      controller.currentTime <= event.relative_time + event.duration
+      time >= event.relative_time - 0.15 &&
+      time <= event.relative_time + event.duration
     );
     if (activeTargetIndex >= 0) {
       hitEventsRef.current.add(activeTargetIndex);
-      setFeedback('On target — keep going.');
+      setFeedback(cue || 'On target — keep going.');
       setCorrect(hitEventsRef.current.size);
     } else {
-      setFeedback(activeTarget ? `Try ${activeTarget.note} next.` : 'Keep going — watch the next note.');
+      setFeedback(cue || (activeTarget ? `Try ${activeTarget.note} next.` : 'Keep going — watch the next note.'));
     }
   };
-  const recordNoteRef = useRef(recordNote);
-  recordNoteRef.current = recordNote;
+
+  const releaseNote = (pitch: number) => {
+    const played = heldRef.current.get(pitch);
+    heldRef.current.delete(pitch);
+    if (!played || !controller.isPlaying) return;
+    played.duration = Math.max(0, controller.timeAt(performance.now()) - played.time);
+    const hint = coachRelease(events, noteFromMidi(pitch).name, played.time, played.time + played.duration);
+    if (hint) setFeedback(hint);
+  };
 
   const handleRunFinish = async () => {
     if (handledRunRef.current) return;
@@ -125,29 +146,28 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
     );
     setCorrect(result.notes.filter(note => note.result === 'correct').length);
     setMistakeResults(result.notes);
-    setBreakdown({ pitch: result.pitchAccuracy, timing: result.timingAccuracy, rhythm: result.rhythmAccuracy });
+    setBreakdown({ pitch: result.pitchAccuracy, timing: result.timingAccuracy, rhythm: result.rhythmAccuracy, hold: result.holdAccuracy });
     setIsComplete(true);
     setFeedback('Performance complete.');
-    if (!isTargetedDrill) setPerformanceScore(Math.round(result.accuracy * 100));
+    if (isTargetedDrill) return;
+
 
     if ('songId' in scoreTarget) {
       setAnalysisSaving(true);
       try {
-        const session = await apiClient.post<{ id: string }>('/students/me/sessions', {
-          song_id: scoreTarget.songId,
-          phase: 1,
-          accuracy: result.accuracy * 100,
-          bpm: Math.round((mission.bpm || 100) * drillTempo),
-          target_bpm: Math.round(mission.bpm || 100),
-          duration_seconds: Math.round(controller.duration),
+        const saved = await practiceApi.scoreSegment({
+          attempt_id: crypto.randomUUID(), assignment_id: assignmentId, song_id: scoreTarget.songId,
+          segment_id: mission.id, mission_id: mission.id, reviewed_mission_id: reviewedMission,
+          student_notes: playedNotesRef.current.map(({ pitch, time, duration }) => ({
+            note: noteFromMidi(pitch).name, onset: time, duration, velocity: 100,
+          })),
         });
-        await practiceApi.saveNoteResults(session.data.id, result.notes.map((note, index) => ({
-          expected_pitch: note.expectedPitch,
-          played_pitch: note.playedPitch,
-          result_type: note.result,
-          timing_offset_ms: note.timingOffsetMs === null ? null : Math.round(note.timingOffsetMs),
-          transcription_note_id: events[index].note_id ?? null,
-        })));
+        if (!saved.session_id) throw new Error('No saved performance. Retry this phrase.');
+        setPerformanceScore(Math.round(saved.segment.accuracy_score * 100));
+        performanceSession.current = saved.session_id;
+        practiceApi.coachSession(saved.session_id).then(reply => {
+          if (performanceSession.current === saved.session_id && handledRunRef.current) setCoachReview(reply.message);
+        }).catch(() => setCoachReview(''));
       } catch (error) {
         setAnalysisError(error instanceof Error ? error.message : 'Could not save your note analysis.');
       } finally {
@@ -168,19 +188,8 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startTargetedDrill, drillEvents]);
 
-  // Live note detection matching during playback
-  useEffect(() => {
-    if (!controller.isPlaying || inputMode !== 'microphone') return;
-
-    const unsub = liveNoteDetector.subscribe((note: string | null) => {
-      if (!note) return;
-      recordNoteRef.current(note, 'microphone');
-    });
-
-    return unsub;
-  }, [controller.isPlaying, inputMode]);
-
   const handleStart = async () => {
+    if (blocked) return;
     controller.stopPlayback();
     setCorrect(0);
     setMistakeResults([]);
@@ -193,47 +202,27 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
     if (!isTargetedDrill) {
       setPerformanceAudio(null);
       setPerformanceScore(null);
+      performanceSession.current = undefined;
     }
     playedNotesRef.current = [];
+    heldRef.current.clear();
+    coachHits.current = [];
+    setCoachReview(null);
     hitEventsRef.current.clear();
     handledRunRef.current = false;
     setIsComplete(false);
 
-    const startRecorder = async (mode: 'keyboard' | 'microphone') => {
-      await audioEngine.init();
-      const stream = mode === 'microphone'
-        ? await navigator.mediaDevices.getUserMedia({ audio: true })
-        : audioEngine.createRecordingStream();
+    if (requiresAudio && !isTargetedDrill) {
       try {
+        await audioEngine.init();
         if (typeof MediaRecorder === 'undefined') throw new Error('Audio recording is not supported in this browser.');
-        const recorder = new MediaRecorder(stream);
+        chunksRef.current = [];
+        const recorder = new MediaRecorder(audioEngine.createRecordingStream());
         recorder.ondataavailable = event => { if (event.data.size > 0) chunksRef.current.push(event.data); };
         recorder.start(200);
         mediaRecorderRef.current = recorder;
-        recordingInputRef.current = mode;
         setIsRecording(true);
       } catch (error) {
-        if (mode === 'microphone') stream.getTracks().forEach(track => track.stop());
-        throw error;
-      }
-    };
-
-    try {
-      if (inputMode === 'microphone') await liveNoteDetector.startListening();
-      chunksRef.current = [];
-      if (requiresAudio) await startRecorder(inputMode);
-    } catch (error) {
-      liveNoteDetector.stopListening();
-      if (inputMode === 'microphone') {
-        setFeedback('Microphone unavailable. Switched to Virtual Piano.');
-        setInputMode('keyboard');
-        try {
-          if (requiresAudio) await startRecorder('keyboard');
-        } catch (recordingError) {
-          setAudioCaptureError(recordingError instanceof Error ? recordingError.message : 'Could not record this performance.');
-          return;
-        }
-      } else {
         setAudioCaptureError(error instanceof Error ? error.message : 'Could not record this performance.');
         return;
       }
@@ -250,17 +239,20 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
       if (requiresAudio) setAudioFinalizing(true);
       recorder.onstop = () => {
         const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+        if (mediaRecorderRef.current !== recorder) return;
+        mediaRecorderRef.current = null;
+        setAudioFinalizing(false);
+        if (!blob.size) {
+          setAudioCaptureError('No audio was captured. Check your audio output and restart the recording.');
+          return;
+        }
         setAudioBlob(blob);
         if (!isTargetedDrill) setPerformanceAudio(blob);
-        setAudioFinalizing(false);
         setAudioCaptureError(null);
         onRequestAnalysis?.(blob);
-        if (recordingInputRef.current === 'microphone') recorder.stream.getTracks().forEach(track => track.stop());
-        if (mediaRecorderRef.current === recorder) mediaRecorderRef.current = null;
       };
       recorder.stop();
     }
-    liveNoteDetector.stopListening();
     setIsRecording(false);
     runStartedAtRef.current = null;
   };
@@ -277,25 +269,29 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
   const startReviewRound = (round: SongReviewRound) => {
     const scale = (round.tempo_percent?.[0] ?? 100) / 100;
     controller.stopPlayback();
-    setDrillTempo(scale);
     setDrillEvents(round.events.map(event => ({ ...event, relative_time: event.relative_time / scale, duration: event.duration / scale })));
-    setIsTargetedDrill(true);
     setStartTargetedDrill(true);
   };
 
   const startMistakePractice = () => {
     controller.stopPlayback();
-    setDrillTempo(1);
-    setDrillEvents(missedEvents);
-    setIsTargetedDrill(true);
+    setDrillEvents(missedEvents.map(e => ({ ...e, relative_time: e.relative_time - missedEvents[0].relative_time })));
     setStartTargetedDrill(true);
   };
 
   const submitCompletion = async () => {
-    if (isSubmitting) return;
+    if (isSubmitting || (!isTargetedDrill && !performanceSession.current)) return;
+    if (isTargetedDrill) {
+      controller.stopPlayback();
+      setDrillEvents(null);
+      setIsComplete(false);
+      setCorrect(0);
+      setMistakeResults([]);
+      return;
+    }
     setIsSubmitting(true);
     try {
-      await onComplete(performanceScore ?? accuracy, performanceAudio ?? audioBlob ?? undefined);
+      await onComplete(performanceScore ?? accuracy, performanceAudio ?? audioBlob ?? undefined, performanceSession.current);
     } finally {
       setIsSubmitting(false);
     }
@@ -314,10 +310,11 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
       fontFamily: 'Inter, system-ui, sans-serif',
     }}>
       <NoteRunway
+        bpm={mission.bpm || 60}
         events={events}
-        playedCount={isComplete ? events.length : events.filter(event => event.relative_time < controller.currentTime).length}
+        playedCount={isComplete ? events.length : Math.max(0, events.findLastIndex(event => event.relative_time <= controller.currentTime))}
         onExit={onExit}
-        playheadPosition={controller.currentTime > 0 && controller.duration ? controller.currentTime / controller.duration : undefined}
+        time={controller.isPlaying ? controller.currentTime : undefined}
         showReplay={false}
       />
       <header style={{ textAlign: 'center' }}>
@@ -337,14 +334,9 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
             <p style={{ color: 'var(--text-secondary)', margin: '0 0 20px' }}>
               Start when you are ready.
             </p>
-            <div role="group" aria-label="Choose performance input" style={{ display: 'flex', justifyContent: 'center', gap: '8px', margin: '0 0 18px' }}>
-              <button type="button" onClick={() => setInputMode('keyboard')} aria-pressed={inputMode === 'keyboard'} style={{ padding: '9px 14px', borderRadius: '8px', border: '1px solid var(--border-color)', background: inputMode === 'keyboard' ? 'var(--accent-primary)' : 'var(--bg-card)', color: inputMode === 'keyboard' ? 'var(--text-on-accent)' : 'var(--text-primary)', cursor: 'pointer' }}>Virtual Piano</button>
-              <button type="button" onClick={() => setInputMode('microphone')} aria-pressed={inputMode === 'microphone'} style={{ padding: '9px 14px', borderRadius: '8px', border: '1px solid var(--border-color)', background: inputMode === 'microphone' ? 'var(--accent-primary)' : 'var(--bg-card)', color: inputMode === 'microphone' ? 'var(--text-on-accent)' : 'var(--text-primary)', cursor: 'pointer' }}><Mic size={14} style={{ verticalAlign: 'middle', marginRight: 6 }} />Microphone</button>
-            </div>
-            {inputMode === 'microphone' && <p style={{ color: 'var(--text-secondary)', margin: '0 0 20px', fontSize: '0.85rem' }}>Allow microphone access when prompted to play an acoustic piano.</p>}
             {audioCaptureError && <p role="alert" style={{ color: '#fca5a5' }}>{audioCaptureError}</p>}
             <button
-              disabled={audioFinalizing}
+              disabled={audioFinalizing || blocked}
               onClick={handleStart}
               style={{
                 padding: '10px 24px',
@@ -372,12 +364,13 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
               flexWrap: 'wrap',
             }}>
               {[
-                { label: 'Accuracy', value: `${accuracy}%`, color: accuracy >= 85 ? '#22c55e' : '#f59e0b' },
+                { label: 'Accuracy', value: isTargetedDrill ? `${accuracy}%` : performanceScore === null ? '—' : `${performanceScore}%`, color: (isTargetedDrill ? accuracy : performanceScore ?? 0) >= 85 ? '#22c55e' : '#f59e0b' },
                 { label: 'Notes Hit', value: `${correct}/${events.length}`, color: '#60a5fa' },
                 ...(breakdown ? [
                   { label: 'Right Keys', value: `${Math.round(breakdown.pitch * 100)}%`, color: '#60a5fa' },
                   { label: 'On Time', value: `${Math.round(breakdown.timing * 100)}%`, color: '#60a5fa' },
                   { label: 'Rhythm', value: `${Math.round(breakdown.rhythm * 100)}%`, color: '#60a5fa' },
+                  ...(breakdown.hold === null ? [] : [{ label: 'Held Right', value: `${Math.round(breakdown.hold * 100)}%`, color: '#60a5fa' }]),
                 ] : []),
               ].map(({ label, value, color }) => (
                 <div key={label} style={{
@@ -402,11 +395,11 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
               </div>
             )}
             {analysisSaving && <p role="status" style={{ color: 'var(--text-secondary)' }}>Saving your practice analysis…</p>}
-            {analysisError && <p role="alert" style={{ color: '#fca5a5' }}>{analysisError}</p>}
+            {analysisError && <div role="alert">{analysisError} <button onClick={handleStart}>Retry performance</button></div>}
             {audioCaptureError && <p role="alert" style={{ color: '#fca5a5' }}>{audioCaptureError}</p>}
-            {requiresAudio && !performanceAudio && audioCaptureError && <button type="button" onClick={handleStart} style={{ marginBottom: '12px', padding: '9px 16px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', cursor: 'pointer' }}>Restart recording</button>}
+            {requiresAudio && !performanceAudio && audioCaptureError && <button type="button" disabled={blocked} onClick={handleStart} style={{ marginBottom: '12px', padding: '9px 16px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', cursor: 'pointer' }}>Restart recording</button>}
             <button
-              disabled={analysisSaving || audioFinalizing || isSubmitting || (requiresAudio && !performanceAudio)}
+              disabled={analysisSaving || audioFinalizing || isSubmitting || (!isTargetedDrill && !performanceSession.current) || (!isTargetedDrill && requiresAudio && !performanceAudio)}
               onClick={() => void submitCompletion()}
               style={{
                 padding: '10px 24px',
@@ -418,7 +411,7 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
                 cursor: analysisSaving || audioFinalizing || isSubmitting ? 'wait' : 'pointer',
               }}
             >
-              {analysisSaving ? 'Saving…' : audioFinalizing ? 'Preparing recording…' : isSubmitting ? requiresAudio ? 'Sending to your teacher…' : 'Continuing…' : requiresAudio && !performanceAudio ? 'Recording unavailable' : 'Continue →'}
+              {isTargetedDrill ? 'Retry full phrase' : analysisSaving ? 'Saving…' : audioFinalizing ? 'Preparing recording…' : isSubmitting ? requiresAudio ? 'Sending to your teacher…' : 'Continuing…' : requiresAudio && !performanceAudio ? 'Recording unavailable' : 'Continue →'}
             </button>
           </div>
         ) : (
@@ -499,6 +492,13 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
         )}
       </section>
 
+      {coachReview !== null && !controller.isPlaying && (
+        <section aria-label="Coach review" aria-live="polite" style={{ width: 'min(980px, 100%)', padding: '16px 20px', borderRadius: '12px', border: '1px solid var(--border-color)', background: 'var(--bg-card)' }}>
+          <h2 style={{ margin: '0 0 8px', fontSize: '1.05rem' }}>Coach</h2>
+          <p style={{ margin: 0 }}>{coachReview || 'Feedback is not available right now. Your score is saved.'}</p>
+        </section>
+      )}
+
       {songReview && !controller.isPlaying && (
         <section aria-label="Song review" style={{ width: 'min(980px, 100%)', padding: '16px 20px', borderRadius: '12px', border: '1px solid var(--border-color)', background: 'var(--bg-card)' }}>
           <h2 style={{ margin: '0 0 8px', fontSize: '1.05rem' }}>Song review</h2>
@@ -521,10 +521,15 @@ export const PerformModeWorkspace: React.FC<PerformModeWorkspaceProps> = ({
         </section>
       )}
 
+      {wide && <label><input type="checkbox" checked={!blocked}
+        onChange={e => setConfirmedRange(e.target.checked ? events : undefined)} />
+        This part exceeds laptop range. I’ll use the on-screen piano or MIDI.</label>}
       <FocusKeyboard
+        instruments
         notes={events.map(event => event.note)}
         activeNote={controller.activeNotes[0]}
-        onNotePlay={note => recordNote(note, 'keyboard')}
+        onNoteEvent={event => recordNote(event.note, event.onset)}
+        onRelease={releaseNote}
       />
     </main>
   );

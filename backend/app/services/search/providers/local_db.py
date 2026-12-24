@@ -1,6 +1,7 @@
 from typing import List, Optional
 from sqlalchemy.orm import Session
-from sqlalchemy import or_
+from sqlalchemy import or_, func
+from app.services.music_engine.practice_session_service import arrangement_status
 
 from app.models.song import Song
 from app.services.search.base_provider import BaseSearchProvider
@@ -17,10 +18,10 @@ class LocalDBProvider(BaseSearchProvider):
             return []
             
         local_query = db.query(Song).filter(
+            Song.is_public.is_(True), Song.deleted_at.is_(None),
             or_(
-                Song.title.ilike(f"%{query}%"),
-                Song.artist.ilike(f"%{query}%"),
-                Song.composer.ilike(f"%{query}%")
+                (Song.title + " " + func.coalesce(Song.artist, "")).icontains(query, autoescape=True),
+                Song.composer.icontains(query, autoescape=True)
             )
         )
         
@@ -31,17 +32,18 @@ class LocalDBProvider(BaseSearchProvider):
             if filters.genre:
                 local_query = local_query.filter(Song.genre.ilike(filters.genre))
                 
-        local_results = local_query.all()
+        local_results = local_query.limit(filters.limit if filters else 10).all()
         
         return [
             SearchResult(
                 id=str(song.id),
+                arrangement_status=arrangement_status(db, song),
                 title=song.title,
                 artist=song.artist or song.composer or "Unknown",
                 provider=self.provider_name,
                 difficulty=song.difficulty.lower() if song.difficulty else "medium",
                 hasMidi=song.source_type == "MIDI",
-                hasChords=True, # Assuming local DB has generated chords
+                hasChords=False,
                 hasSheetMusic=song.source_type == "MUSICXML",
                 duration=song.duration,
                 popularity=100, # Local files are most relevant

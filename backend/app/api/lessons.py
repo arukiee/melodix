@@ -7,7 +7,7 @@ import re
 from datetime import datetime
 
 from app.core.database import get_db
-from app.api.deps import get_current_user
+from app.api.deps import get_current_active_teacher, get_current_user, normalize_role
 from app.models.user import User
 from app.models.lesson import Lesson as LessonModel
 from app.models.lesson_progress import LessonProgress as LessonProgressModel
@@ -17,6 +17,14 @@ from app.schemas.lesson import (
 )
 
 router = APIRouter(prefix="/lessons", tags=["lessons"])
+
+def visible_lessons(user: User):
+    role = normalize_role(user.role)
+    if role == "ADMIN":
+        return True
+    published = LessonModel.is_published.is_(True)
+    return or_(published, LessonModel.teacher_id == user.id) if role == "TEACHER" else published
+
 
 def slugify(title: str) -> str:
     # Basic slugification helper
@@ -51,10 +59,8 @@ def list_lessons(
     # Query building
     query = db.query(LessonModel).filter(LessonModel.is_deleted == False)
 
-    # Permission check: Students only see published lessons
-    if current_user.role == "STUDENT":
-        query = query.filter(LessonModel.is_published == True)
-    
+    query = query.filter(visible_lessons(current_user))
+
     # Filtering
     if category:
         query = query.filter(LessonModel.category.ilike(category))
@@ -115,20 +121,13 @@ def get_lesson(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    # Try finding by UUID first, then slug
-    lesson = None
+    query = db.query(LessonModel).filter(LessonModel.is_deleted.is_(False), visible_lessons(current_user))
     try:
-        uuid_val = uuid.UUID(id_or_slug)
-        lesson = db.query(LessonModel).filter(LessonModel.id == uuid_val, LessonModel.is_deleted == False).first()
+        lesson = query.filter(LessonModel.id == uuid.UUID(id_or_slug)).first()
     except ValueError:
-        lesson = db.query(LessonModel).filter(LessonModel.slug == id_or_slug, LessonModel.is_deleted == False).first()
-
+        lesson = query.filter(LessonModel.slug == id_or_slug).first()
     if not lesson:
         raise HTTPException(status_code=404, detail="Lesson not found")
-
-    # Authorization Check
-    if current_user.role == "STUDENT" and not lesson.is_published:
-        raise HTTPException(status_code=403, detail="Not authorized to access this lesson")
 
     # Hydrate response
     songs_count = len(lesson.songs) if lesson.songs else 0
@@ -140,10 +139,8 @@ def get_lesson(
 def create_lesson(
     lesson_in: LessonCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_active_teacher)
 ):
-
-
     # Generate slug if not provided
     slug = lesson_in.slug if lesson_in.slug else generate_unique_slug(lesson_in.title, db)
     
@@ -184,7 +181,7 @@ def update_lesson(
     id: uuid.UUID,
     updates: LessonUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_active_teacher)
 ):
     lesson = db.query(LessonModel).filter(LessonModel.id == id, LessonModel.is_deleted == False).first()
     if not lesson:
@@ -226,7 +223,7 @@ def update_lesson(
 def delete_lesson(
     id: uuid.UUID,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_active_teacher)
 ):
     lesson = db.query(LessonModel).filter(LessonModel.id == id, LessonModel.is_deleted == False).first()
     if not lesson:
@@ -279,7 +276,9 @@ def update_lesson_progress(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    lesson = db.query(LessonModel).filter(LessonModel.id == lesson_id, LessonModel.is_deleted == False).first()
+    lesson = db.query(LessonModel).filter(
+        LessonModel.id == lesson_id, LessonModel.is_deleted.is_(False), visible_lessons(current_user)
+    ).first()
     if not lesson:
         raise HTTPException(status_code=404, detail="Lesson not found")
 

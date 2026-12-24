@@ -2,7 +2,7 @@ import uuid
 from datetime import date, datetime, time, timedelta, timezone
 
 from app.api.course import LessonCompleteIn, complete_course_lesson, get_gamification, log_lesson_attempt, LessonAttemptIn
-from app.api.student_progress import add_practice_time, get_stats, record_session
+from app.api.student_progress import add_practice_time, get_stats, save_scored_session
 from app.models.course_learning import CourseAttempt
 from app.models.course_lesson import CourseLessonAttempt, CourseLessonRun
 from app.models.curriculum import CurriculumLesson
@@ -10,6 +10,7 @@ from app.models.practice_day import PracticeDay
 from app.models.practice_note_result import PracticeNoteResult
 from app.models.practice_session import PracticeSession
 from app.models.profile import Profile
+from app.models.song import Song
 from app.models.user_gamification import UserGamification
 from app.schemas.progress import PracticeSessionCreate, PracticeTimeIn
 from app.services import student_summary as summary
@@ -134,8 +135,11 @@ def test_total_xp_adds_course_xp_and_session_xp_once():
     db, user = setup_course()
     db.add(UserGamification(user_id=user.id, xp=25))
     db.commit()
-    session = record_session(PracticeSessionCreate(song_id=str(uuid.uuid4()), phase=1, accuracy=92, pitch_score=100,
-                                                   rhythm_score=88, bpm=90, target_bpm=90, duration_seconds=120), db, user)
+    song = Song(title="Session XP")
+    db.add(song)
+    db.flush()
+    session = save_scored_session(PracticeSessionCreate(song_id=song.id, phase=1, accuracy=92, pitch_score=100,
+                                                   rhythm_score=88, bpm=90, target_bpm=90, duration_seconds=120), db, user, uuid.uuid4())
     assert db.query(UserGamification).one().xp == 25  # a song session never adds to user_stats.xp
     assert summary.total_xp(db, user.id) == 25 + session.xp_earned
     assert summary.level_for(199) == (1, "Beginner") and summary.level_for(200) == (2, "Novice")
@@ -185,6 +189,8 @@ def test_a_course_answer_with_note_results_is_counted_per_note_not_twice():
                 for kind in ("correct", "late")])
     db.commit()
     assert summary.accuracy(db, user.id) == {"correct": 1, "answered": 3, "percent": None}
+    skill = summary.skill_mastery(db, user.id, datetime.now(UTC))["C4"]
+    assert (skill["answer_count"], skill["accuracy"]) == (2, 0.5)
 
 
 def test_average_response_time_ignores_outliers_and_needs_ten_samples():

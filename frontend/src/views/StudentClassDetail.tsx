@@ -1,7 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, BookOpen, Users, Clock, Play, Award, Target, CalendarDays, Star } from 'lucide-react';
-import { studentClassroomApi, type StudentClassroomDetail, type StudentAssignment } from '../api/classroom';
+import { doubtsApi, studentClassroomApi, type Doubt, type StudentClassroomDetail, type StudentAssignment } from '../api/classroom';
+import { DoubtList } from '../components/DoubtList';
+import { Button } from '../components/Button';
+import { Input } from '../components/Input';
 import styles from './ClassDetail.module.css';
 
 export function StudentClassDetail() {
@@ -10,6 +13,7 @@ export function StudentClassDetail() {
   const [classroom, setClassroom] = useState<StudentClassroomDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [doubts, setDoubts] = useState<Doubt[]>([]);
 
   useEffect(() => {
     if (id) {
@@ -23,6 +27,7 @@ export function StudentClassDetail() {
       setError(null);
       const data = await studentClassroomApi.getClassDetail(classId);
       setClassroom(data);
+      doubtsApi.mine(classId).then(setDoubts).catch(() => setDoubts([]));
     } catch (err: any) {
       console.error('Failed to load class details:', err);
       setError('Could not load classroom. You might not be enrolled.');
@@ -140,6 +145,20 @@ export function StudentClassDetail() {
                       </div>
                     </div>
 
+                    <form onSubmit={async event => {
+                      event.preventDefault();
+                      const form = event.currentTarget;
+                      const body = String(new FormData(form).get('question')).trim();
+                      if (!body || !id) return;
+                      try {
+                        const doubt = await doubtsApi.ask({ class_id: id, assignment_id: assignment.id, body });
+                        setDoubts(items => [doubt, ...items]);
+                        form.reset();
+                      } catch { alert('Could not send your question. Please try again.'); }
+                    }}>
+                      <Input label="Ask your teacher about this" id={'question-' + assignment.id} name="question" required maxLength={1000} />
+                      <Button type="submit" variant="secondary">Send question</Button>
+                    </form>
                     {assignment.instructions && (
                       <p style={{ fontSize: '13px', color: '#aaa', margin: '8px 0 14px', lineHeight: 1.5 }}>
                         {assignment.instructions}
@@ -193,6 +212,27 @@ export function StudentClassDetail() {
               })}
             </div>
           )}
+          <section aria-label="Questions for your teacher" style={{ marginTop: 24 }}>
+            <h2 style={{ fontSize: '1.1rem' }}>Questions for your teacher</h2>
+            <form style={{ marginBottom: 12 }} onSubmit={async event => {
+              event.preventDefault();
+              const form = event.currentTarget;
+              const body = String(new FormData(form).get('question')).trim();
+              if (!body || !id) return;
+              try {
+                const doubt = await doubtsApi.ask({ class_id: id, body });
+                setDoubts(items => [doubt, ...items]);
+                form.reset();
+              } catch { alert('Could not send your question. Please try again.'); }
+            }}>
+              <Input label="Ask anything about piano or this class" id="question-general" name="question" required maxLength={1000} />
+              <Button type="submit">Ask</Button>
+            </form>
+            <DoubtList doubts={doubts} replyLabel="Add a follow-up" onSend={async (doubtId, body) => {
+              const updated = await doubtsApi.followUp(doubtId, body);
+              setDoubts(items => items.map(item => item.id === doubtId ? updated : item));
+            }} />
+          </section>
         </div>
 
         {/* Right Column: Teacher Card + Classmates */}

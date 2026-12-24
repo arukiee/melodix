@@ -121,7 +121,7 @@ def test_path_read_preserves_legacy_unlocks_and_uses_first_unfinished_lesson(stu
     db, user = student
     path = get_course(db, user)
     assert path["new_learner"] and not path["review_list"]
-    assert path["continue_target"] == {"href": "/course/lessons/s1-u1-drills", "label": "Start Unit 1: Middle C"}
+    assert path["continue_target"] == {"href": "/course/lessons/s1-u1-drills", "label": "Start Unit 1: Hot Cross Buns"}
     assert db.query(CourseLessonProgress).count() == 0
     unit = path["modules"][0]["units"][0]
     assert [lesson["state"] for lesson in unit["lessons"]] == ["current", "locked"]
@@ -203,7 +203,7 @@ def test_path_prioritizes_review_once_per_local_day_and_marks_opened_passes(stud
 
 
 def test_finished_path_reviews_or_links_to_songs(student):
-    from app.api.course import get_course
+    from app.api.course import ReviewAnswerIn, answer_review, get_course, start_review
     from app.models.course_lesson import CourseLessonProgress
 
     db, user = student
@@ -215,3 +215,8 @@ def test_finished_path_reviews_or_links_to_songs(student):
     for _ in range(5):
         answer(db, user, False)
     assert get_course(db, user)["continue_target"] == {"href": "/course/review", "label": "Review 1 weak skill"}
+    plan = start_review(db, user)
+    assert plan["rounds"]
+    for index, item in enumerate(plan["rounds"]):
+        answer_review(ReviewAnswerIn(token=plan["token"], index=index, played_note=item["target"]), db, user)
+    assert get_course(db, user)["continue_target"]["href"] == "/library"

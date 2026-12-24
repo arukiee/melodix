@@ -1,6 +1,8 @@
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, computed_field
 from typing import Optional, List
 import uuid
+from app.core.config import settings
+from app.db.course_pilot import PILOT_HREF
 
 class UserBase(BaseModel):
     email: EmailStr
@@ -48,3 +50,8 @@ class Profile(ProfileBase):
 
 class UserWithProfile(User):
     profile: Optional[Profile] = None
+
+    @computed_field(exclude_if=lambda href: href is None)
+    @property
+    def course_preview(self) -> Optional[str]:
+        return PILOT_HREF if self.id in settings.COURSE_PILOT_STUDENT_IDS else None

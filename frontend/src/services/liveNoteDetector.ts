@@ -1,7 +1,7 @@
 import { PitchDetector } from 'pitchy';
 import { pingPracticeActivity } from './practiceActivity';
 
-export type NoteDetectionCallback = (note: string, pitch: number, clarity: number) => void;
+export type NoteDetectionCallback = (note: string, pitch: number, clarity: number, onset: number) => void;
 export class MicrophonePermissionError extends Error {}
 
 class LiveNoteDetector {
@@ -17,6 +17,7 @@ class LiveNoteDetector {
   private lastEmittedNote: string | null = null;
   
   private isListening = false;
+  private generation = 0;
 
   subscribe(cb: NoteDetectionCallback): () => void {
     this.callbacks.add(cb);
@@ -28,8 +29,11 @@ class LiveNoteDetector {
   async startListening() {
     if (this.isListening) return;
 
+    const generation = ++this.generation;
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      if (generation !== this.generation) { stream.getTracks().forEach(track => track.stop()); return; }
+      this.stream = stream;
       this.audioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
       this.analyser = this.audioContext.createAnalyser();
       this.analyser.fftSize = 2048;
@@ -43,6 +47,7 @@ class LiveNoteDetector {
       this.isListening = true;
       this.detectPitch();
     } catch (err) {
+      if (generation !== this.generation) return;
       this.stopListening();
       throw new MicrophonePermissionError(
         err instanceof DOMException && err.name === 'NotAllowedError'
@@ -53,7 +58,8 @@ class LiveNoteDetector {
   }
 
   stopListening() {
-    if (!this.isListening) return;
+    this.generation++;
+    this.lastEmittedNote = this.candidateNote = null;
 
     if (this.animationFrameId !== null) {
       cancelAnimationFrame(this.animationFrameId);
@@ -97,12 +103,14 @@ class LiveNoteDetector {
         } else if (now - this.candidateSince >= 60 && noteName !== this.lastEmittedNote) {
           this.lastEmittedNote = noteName;
           pingPracticeActivity();
-          this.callbacks.forEach(cb => cb(noteName, pitch, clarity));
+          this.callbacks.forEach(cb => cb(noteName, pitch, clarity, this.candidateSince));
         }
       } else {
         this.candidateNote = null;
         this.lastEmittedNote = null;
       }
+    } else {
+      this.lastEmittedNote = this.candidateNote = null;
     }
 
     this.animationFrameId = requestAnimationFrame(this.detectPitch);

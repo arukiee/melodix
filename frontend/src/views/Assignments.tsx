@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus, CheckCircle2, Clock, Loader2, Music, Users, MessageSquare, Trash2, X, CalendarDays } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { Button } from '../components/Button';
@@ -11,7 +11,8 @@ import { parseServerDate } from '../services/serverTime';
 export function Assignments() {
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<'all' | 'active' | 'completed'>('all');
+  const [searchParams] = useSearchParams();
+  const [filter, setFilter] = useState<'all' | 'active' | 'completed'>(searchParams.get('filter') === 'active' ? 'active' : 'all');
   const [assignments, setAssignments] = useState<TeacherAssignment[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -269,7 +270,7 @@ export function Assignments() {
                       </div>
 
                       <div>
-                        {sub.teacher_grade ? (
+                        {sub.status === 'not_started' ? null : sub.teacher_grade ? (
                           <span style={{
                             padding: '4px 10px', borderRadius: '12px', background: 'rgba(34, 197, 94, 0.1)',
                             color: '#22c55e', fontSize: '13px', fontWeight: 'bold'
@@ -293,6 +294,8 @@ export function Assignments() {
                         )}
                       </div>
                     </div>
+
+                    {sub.coach_review && <p style={{ fontSize: '13px', color: '#d1d5db', margin: '8px 0 0' }}><strong>Coach review ·</strong> {sub.coach_review}</p>}
 
                     {sub.has_audio && (
                       <div style={{ marginTop: '12px' }}>

@@ -1,4 +1,4 @@
-"""Seed the first ten units using the existing JSON curriculum tables."""
+"""Seed Section 1 using the existing JSON curriculum tables."""
 import json
 import os
 import sys
@@ -12,7 +12,7 @@ from app.models.curriculum import CurriculumExercise, CurriculumLesson, Curricul
 
 SEED = json.loads(Path(__file__).with_name("section_one_seed.json").read_text())
 UNITS = [(item["title"], item["concept"]["kind"], item["concept"]["value"], item["song"]) for item in SEED["units"]]
-NOTE_NAMES = {60: "C4", 62: "D4", 64: "E4", 65: "F4", 67: "G4", 72: "C5"}
+NOTE_NAMES = {60: "C4", 62: "D4", 64: "E4", 65: "F4", 67: "G4", 69: "A4", 71: "B4", 72: "C5"}
 
 
 def upsert_exercise(db, lesson, order, title, kind, payload):
@@ -27,7 +27,7 @@ def upsert_exercise(db, lesson, order, title, kind, payload):
     return exercise
 
 
-def seed_section_one(db):
+def seed_section_one(db, *, only_unit=None):
     path = db.query(LearningPath).filter_by(slug=SEED["course"]["slug"]).first()
     if path is None:
         path = LearningPath(title=SEED["course"]["title"], slug=SEED["course"]["slug"],
@@ -38,7 +38,7 @@ def seed_section_one(db):
     section = db.query(CurriculumModule).filter_by(slug=SEED["section"]["slug"]).first()
     if section is None:
         section = CurriculumModule(path_id=path.id, title=SEED["section"]["title"], slug=SEED["section"]["slug"],
-                                   description="Ten units of note and rhythm foundations.", display_order=1,
+                                   description="Note and rhythm foundations.", display_order=1,
                                    is_unlocked_by_default=True)
         db.add(section)
         db.flush()
@@ -46,12 +46,6 @@ def seed_section_one(db):
     introduced_notes = []
     introduced_beats = [1]
     for order, (label, concept_type, concept_value, song_sequence) in enumerate(UNITS, 1):
-        unit_slug = f"{SEED['section']['slug']}-unit-{order}"
-        unit = db.query(CurriculumUnit).filter_by(slug=unit_slug).first()
-        if unit is None:
-            unit = CurriculumUnit(module_id=section.id, slug=unit_slug, display_order=order, title=f"Unit {order}: {label}")
-            db.add(unit)
-            db.flush()
         if concept_type == "note":
             introduced_notes.append(concept_value)
         elif concept_type == "half":
@@ -59,6 +53,16 @@ def seed_section_one(db):
         elif concept_type == "eighth":
             introduced_beats.append(.5)
 
+        if only_unit is not None and order != only_unit:
+            continue
+        spec = SEED["units"][order - 1]
+        bpm = spec.get("bpm", 100)
+        unit_slug = f"{SEED['section']['slug']}-unit-{order}"
+        unit = db.query(CurriculumUnit).filter_by(slug=unit_slug).first()
+        if unit is None:
+            unit = CurriculumUnit(module_id=section.id, slug=unit_slug, display_order=order, title=f"Unit {order}: {label}")
+            db.add(unit)
+            db.flush()
         drill_slug = f"s1-u{order}-drills"
         drill_lesson = db.query(CurriculumLesson).filter_by(slug=drill_slug).first()
         if drill_lesson is None:
@@ -67,6 +71,10 @@ def seed_section_one(db):
             db.add(drill_lesson)
             db.flush()
         drill_lesson.lesson_type = "drill"
+        if "activities" in spec:
+            unit.title = f"Unit {order}: {label}"
+            drill_lesson.title = spec["drills"]
+            drill_lesson.learning_goal = f"Find, hear and read the notes of {label}."
         drill_payload = {"target_note": NOTE_NAMES.get(concept_value), "target_midi": concept_value if concept_type == "note" else None,
                          "concept": concept_type, "target_beats": concept_value if concept_type != "note" else None,
                          "staff_note": NOTE_NAMES.get(concept_value)}
@@ -82,6 +90,8 @@ def seed_section_one(db):
                 payload["target_midi"] = next(midi for midi, note in NOTE_NAMES.items() if note == payload["correct_note"])
                 payload["target_note"] = payload["correct_note"]
             elif kind == "note_match":
+                if concept_value == 72:
+                    payload["show_octave"] = True
                 distractors = [m for m in introduced_notes if m != concept_value]
                 distractors += [concept_value - 12, concept_value + 12, concept_value - 24, concept_value + 24]
                 payload["options"] = list(dict.fromkeys([concept_value] + distractors))[:4]
@@ -91,9 +101,13 @@ def seed_section_one(db):
                 base = concept_value if concept_type in {"quarter", "half", "eighth"} else introduced_beats[-1]
                 pattern = [base, base, base]
                 if concept_type == "rest":
-                    pattern = [introduced_beats[-1], None, introduced_beats[-1], introduced_beats[-1]]
-                payload.update({"pattern_beats": pattern, "bpm": 100, "tolerance_ms": 100})
-            upsert_exercise(db, drill_lesson, exercise_order, f"{label} drill {exercise_order}", kind, payload)
+                    pattern = spec["tap_patterns"][exercise_order - 1]
+                payload.update({"pattern_beats": pattern, "bpm": bpm, "tolerance_ms": 100})
+                if "count_in" in spec:
+                    payload["count_in"] = spec["count_in"]
+            drill = upsert_exercise(db, drill_lesson, exercise_order, f"{label} drill {exercise_order}", kind, payload)
+            if kind == "rhythm_tap":
+                drill.tempo_bpm = bpm
 
         song_slug = f"s1-u{order}-song"
         song_lesson = db.query(CurriculumLesson).filter_by(slug=song_slug).first()
@@ -103,7 +117,6 @@ def seed_section_one(db):
             db.add(song_lesson)
             db.flush()
         song_lesson.lesson_type = "song"
-        bpm = 100
         beat_ms = 60000 / bpm
         elapsed = 0.0
         golden = []
@@ -119,11 +132,23 @@ def seed_section_one(db):
             db.flush()
         else:
             song.title, song.bpm, song.golden_midi = f"{label} song", bpm, golden
-        upsert_exercise(db, song_lesson, 1, song.title, "song", {"song_id": str(song.id), "golden_midi": golden})
+        song_payload = {"song_id": str(song.id), "golden_midi": golden}
+        if "activities" in spec:
+            song.title = label
+            song_lesson.title = f"Play {label}"
+            song_lesson.learning_goal = f"Practice each phrase, then play {label}."
+            song_payload["phrases"] = spec["phrases"]
+            if "echo_phrases" in spec:
+                song_payload["echo_phrases"] = spec["echo_phrases"]
+            first = drill_lesson.exercises[0]
+            first.content = {"version": 1, "concept": {**first.content["concept"],
+                "song_title": label, "activities": spec["activities"], "phrases": spec["phrases"], "golden_midi": golden, "bpm": bpm}}
+        song_exercise = upsert_exercise(db, song_lesson, 1, song.title, "song", song_payload)
+        song_exercise.tempo_bpm = bpm
     db.commit()
 
 
 if __name__ == "__main__":
     with SessionLocal() as session:
         seed_section_one(session)
-    print("Seeded Section 1 with 10 units and 10 songs.")
+    print(f"Seeded Section 1 with {len(UNITS)} units and {len(UNITS)} songs.")

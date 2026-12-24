@@ -92,6 +92,8 @@ _KNOWN_LYRICS: Dict[str, List[str]] = {
         "How", "I", "won-", "der", "what", "you", "are!",
         "Up", "a-", "bove", "the", "world", "so", "high,",
         "Like", "a", "dia-", "mond", "in", "the", "sky.",
+        "Twin-", "kle,", "twin-", "kle,", "lit-", "tle", "star,",
+        "How", "I", "won-", "der", "what", "you", "are!",
     ],
     "perfect": [
         "I", "found", "a", "love", "for", "me,",
@@ -103,7 +105,7 @@ _KNOWN_LYRICS: Dict[str, List[str]] = {
     "happy birthday": [
         "Hap-", "py", "birth-", "day", "to", "you,",
         "Hap-", "py", "birth-", "day", "to", "you,",
-        "Hap-", "py", "birth-", "day,", "dear", "friend,",
+        "Hap-", "py", "birth-", "day,", "dear", "Sa-", "rah,",
         "Hap-", "py", "birth-", "day", "to", "you!",
     ],
     "clair de lune": [

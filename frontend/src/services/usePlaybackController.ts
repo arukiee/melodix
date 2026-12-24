@@ -145,6 +145,8 @@ export function usePlaybackController(
   return {
     isPlaying,
     currentTime,
+    timeAt: (onset: number) => virtualTimeRef.current + (lastFrameRef.current === null
+      ? 0 : (onset - lastFrameRef.current) * playbackRate / 1000),
     duration,
     activeNotes,
     currentSyllableIndex,

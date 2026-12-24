@@ -45,11 +45,12 @@ export function keyboardIndexFromMidi(midi: number): number {
 
 export function noteForKeyboardKey(key: string, startMidi = 60, endMidi = startMidi + 12): PianoNote | undefined {
   let whiteIndex = 0;
+  let blackIndex = 0;
   for (let midi = startMidi; midi <= endMidi; midi += 1) {
     const pitchClass = midi % 12;
     if (WHITE_PITCH_CLASSES.has(pitchClass)) {
       if (WHITE_LAPTOP_KEYS[whiteIndex] === key) return noteFromMidi(midi);
-      const blackKey = BLACK_LAPTOP_KEYS[whiteIndex];
+      const blackKey = BLACK_PITCH_CLASSES.has((midi + 1) % 12) ? blackKeys[blackIndex++] : null;
       if (blackKey === key && midi + 1 <= endMidi && BLACK_PITCH_CLASSES.has((midi + 1) % 12)) {
         return noteFromMidi(midi + 1);
       }
@@ -65,4 +66,19 @@ export function whiteNotesInRange(startMidi = 60, endMidi = startMidi + 12): Pia
     if (WHITE_PITCH_CLASSES.has(midi % 12)) notes.push(noteFromMidi(midi));
   }
   return notes;
+}
+
+const blackKeys = BLACK_LAPTOP_KEYS.filter(key => key !== null);
+
+export function laptopRange(notes: string[]) {
+  const pitches = notes.map(name => noteFromName(name)?.midi ?? 60);
+  const low = pitches.length ? Math.min(...pitches) : 60;
+  const high = pitches.length ? Math.max(...pitches) : 72;
+  const octave = low - low % 12;
+  const fits = (start: number) => {
+    const whites = whiteNotesInRange(start, high).length;
+    return whites <= WHITE_LAPTOP_KEYS.length && high - start + 1 - whites <= blackKeys.length;
+  };
+  const start = fits(octave) ? octave : low - Number(BLACK_PITCH_CLASSES.has(low % 12));
+  return { start, end: Math.min(127, Math.max(start + 12, high + Number(BLACK_PITCH_CLASSES.has(high % 12)))), fits: fits(start) };
 }

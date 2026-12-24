@@ -108,7 +108,7 @@ def test_invalid_refresh_token():
     assert response.status_code == 401
     assert "Invalid refresh token" in response.json()["detail"]
 
-@patch("app.api.auth.id_token.verify_oauth2_token")
+@patch("app.services.auth_service.id_token.verify_oauth2_token")
 def test_google_auth_new_user(mock_verify):
     # Mock Google verification
     mock_email = f"google_{uuid.uuid4()}@example.com"
@@ -130,9 +130,9 @@ def test_google_auth_new_user(mock_verify):
     assert me_response.json()["email"] == mock_email
     assert me_response.json()["auth_provider"] == "GOOGLE"
 
-@patch("app.api.auth.id_token.verify_oauth2_token")
+@patch("app.services.auth_service.id_token.verify_oauth2_token")
 def test_google_auth_invalid_token(mock_verify):
     mock_verify.side_effect = ValueError("Invalid token")
     response = client.post("/auth/google", json={"credential": "bad_token"})
     assert response.status_code == 400
-    assert "Invalid Google token" in response.json()["detail"]
+    assert "Invalid Google credential" in response.json()["detail"]

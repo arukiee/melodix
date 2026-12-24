@@ -1,46 +1,22 @@
 import type { PianoNote } from './pianoNotes.js';
-import { pingPracticeActivity } from './practiceActivity.js';
+import { audioEngine } from './audioEngine.js';
 
-let context: AudioContext | null = null;
-const active = new Set<OscillatorNode>();
-
-function getContext(): AudioContext {
-  context ??= new AudioContext();
-  return context;
-}
+let current: { stop(): void } | undefined;
+let request = 0;
 
 export function unlockAudio() {
-  void getContext().resume();
+  void audioEngine.init();
 }
 
-export function playNote(note: PianoNote) {
-  pingPracticeActivity();
-  const audio = getContext();
-  unlockAudio();
-  const gain = audio.createGain();
-  const start = audio.currentTime;
-  gain.gain.setValueAtTime(0.0001, start);
-  gain.gain.exponentialRampToValueAtTime(0.55, start + 0.008);
-  gain.gain.exponentialRampToValueAtTime(0.18, start + 0.12);
-  gain.gain.setTargetAtTime(0.0001, start + 0.12, 0.32);
-  gain.connect(audio.destination);
-  for (const [harmonic, volume] of [[1, 0.68], [2, 0.22], [3, 0.08], [4, 0.03]]) {
-    const oscillator = audio.createOscillator();
-    const partial = audio.createGain();
-    oscillator.frequency.value = note.frequency * harmonic;
-    partial.gain.value = volume;
-    oscillator.connect(partial);
-    partial.connect(gain);
-    active.add(oscillator);
-    oscillator.onended = () => active.delete(oscillator);
-    oscillator.start(start);
-    oscillator.stop(start + 1.5);
-  }
+export async function playNote(note: PianoNote, duration = 0.5) {
+  stopAll();
+  const id = request;
+  await audioEngine.init();
+  if (request === id) current = audioEngine.playNote(note.name, 1, duration);
 }
 
 export function stopAll() {
-  active.forEach(oscillator => {
-    try { oscillator.stop(); } catch { /* already stopped */ }
-  });
-  active.clear();
+  request++;
+  current?.stop();
+  current = undefined;
 }

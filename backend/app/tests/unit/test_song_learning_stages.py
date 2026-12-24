@@ -33,7 +33,7 @@ def _note(name, midi, start, duration=0.5, hand="RIGHT"):
                                  duration=duration, hand=hand, measure_number=None)
 
 
-def test_curriculum_teaches_roots_then_chords_then_a_moving_left_hand():
+def test_curriculum_teaches_roots_then_chords_then_the_original_held_chords():
     melody = [_note(n, m, i * 0.5) for i, (n, m) in enumerate([("E4", 64), ("D4", 62), ("C4", 60), ("D4", 62)])]
     chords = [_note(n, m, 0.0, 2.0, "LEFT") for n, m in [("C3", 48), ("E3", 52), ("G3", 55)]]
     sections = [{"display_label": "Chorus", "start_time": 0.0, "notes": melody + chords}]
@@ -47,4 +47,26 @@ def test_curriculum_teaches_roots_then_chords_then_a_moving_left_hand():
     assert titles[3] == ["Melody + Roots — Chorus", "Melody + Chords — Chorus"]
     assert [e["note"] for e in levels[2]["missions"][0]["expectedEvents"]] == ["C3"]
     left = [e["note"] for e in levels[4]["missions"][0]["expectedEvents"] if e["hand"] == "left"]
-    assert left == ["C3", "G3", "E3", "G3"]
+    assert left == ["C3", "E3", "G3"]
+
+
+def test_hook_and_whole_melody_keep_the_count_in_beat_at_each_tempo():
+    notes = [_note("E4", 64, i * 0.5) for i in range(8)]
+    levels = LearningPlanGenerator.generate_curriculum(
+        [{"display_label": "Intro", "start_time": 0.0, "notes": notes}], bpm=120,
+    )["levels"]
+    for mission in [levels[0]["missions"][0], *levels[1]["missions"][-2:]]:
+        events = mission["expectedEvents"]
+        assert len(events) == 8
+        for index, event in enumerate(events):
+            assert (event["midi"], event["beat"]) == (64, index)
+            assert abs(event["relative_time"] - index * 60 / mission["bpm"]) < 1e-6
+            assert abs(event["duration"] - 60 / mission["bpm"]) < 1e-6
+
+
+def test_melody_only_does_not_invent_a_left_hand_to_grade():
+    levels = LearningPlanGenerator.generate_curriculum(
+        [{"display_label": "Intro", "start_time": 0, "notes": [_note("E4", 64, 0)]}], bpm=120,
+    )["levels"]
+    assert not levels[2]["missions"] and not levels[3]["missions"]
+    assert [event["note"] for event in levels[4]["missions"][0]["expectedEvents"]] == ["E4"]

@@ -1,0 +1,220 @@
+{
+  "history": [
+    {
+      "score": 1,
+      "pitch_accuracy": 1,
+      "timing_accuracy": 1,
+      "mission_id": "a94069ed-f98d-587e-a9f5-ba152cd9d623",
+      "attempt": 1,
+      "date": "2026-12-18T16:13:18.315753+00:00",
+      "notes": [
+        {
+          "event_id": "28b12e97-e9b3-5d39-945b-0ebb0a9c48fe",
+          "hand": "right",
+          "note": "E4",
+          "played": "E4",
+          "tags": [
+            "correct"
+          ],
+          "onset": 0,
+          "played_onset": 0.018899999856948853,
+          "duration": 1,
+          "held": null
+        },
+        {
+          "event_id": "d34876e1-3657-57c3-983b-08a851691be9",
+          "hand": "right",
+          "note": "G4",
+          "played": "G4",
+          "tags": [
+            "correct"
+          ],
+          "onset": 1,
+          "played_onset": 1.0282000000476836,
+          "duration": 1,
+          "held": 0.8350999999046326
+        },
+        {
+          "event_id": "d8bdda6a-41c4-5279-95a4-9ba3f45aad52",
+          "hand": "right",
+          "note": "A4",
+          "played": "A4",
+          "tags": [
+            "correct"
+          ],
+          "onset": 2,
+          "played_onset": 2.0302999999523164,
+          "duration": 1,
+          "held": 0.8345999999046325
+        },
+        {
+          "event_id": "6166007e-aaf8-529a-8592-526f34d318a0",
+          "hand": "right",
+          "note": "F4",
+          "played": "F4",
+          "tags": [
+            "correct"
+          ],
+          "onset": 3,
+          "played_onset": 3.0285,
+          "duration": 1,
+          "held": 0.8355999999046325
+        }
+      ]
+    },
+    {
+      "score": 0.75,
+      "pitch_accuracy": 0.75,
+      "timing_accuracy": 1,
+      "mission_id": "a94069ed-f98d-587e-a9f5-ba152cd9d623",
+      "attempt": 2,
+      "date": "2026-12-18T16:13:27.072611+00:00",
+      "notes": [
+        {
+          "event_id": "28b12e97-e9b3-5d39-945b-0ebb0a9c48fe",
+          "hand": "right",
+          "note": "E4",
+          "played": "E4",
+          "tags": [
+            "correct"
+          ],
+          "onset": 0,
+          "played_onset": 0.024099999904632567,
+          "duration": 1,
+          "held": 0.8374000000953674
+        },
+        {
+          "event_id": "d34876e1-3657-57c3-983b-08a851691be9",
+          "hand": "right",
+          "note": "G4",
+          "played": null,
+          "tags": [
+            "missed",
+            "pitch_error"
+          ],
+          "onset": 1,
+          "played_onset": null,
+          "duration": 1,
+          "held": null
+        },
+        {
+          "event_id": "d8bdda6a-41c4-5279-95a4-9ba3f45aad52",
+          "hand": "right",
+          "note": "A4",
+          "played": "A4",
+          "tags": [
+            "correct",
+            "held_short"
+          ],
+          "onset": 2,
+          "played_onset": 2.0205999999046327,
+          "duration": 1,
+          "held": 0.14
+        },
+        {
+          "event_id": "6166007e-aaf8-529a-8592-526f34d318a0",
+          "hand": "right",
+          "note": "F4",
+          "played": "F4",
+          "tags": [
+            "correct"
+          ],
+          "onset": 3,
+          "played_onset": 3.0215999999046326,
+          "duration": 1,
+          "held": 0.8363000001907349
+        }
+      ]
+    },
+    {
+      "score": 1,
+      "pitch_accuracy": 1,
+      "timing_accuracy": 1,
+      "mission_id": "a94069ed-f98d-587e-a9f5-ba152cd9d623",
+      "attempt": 3,
+      "date": "2026-12-18T16:13:46.884386+00:00",
+      "notes": [
+        {
+          "event_id": "28b12e97-e9b3-5d39-945b-0ebb0a9c48fe",
+          "hand": "right",
+          "note": "E4",
+          "played": "E4",
+          "tags": [
+            "correct"
+          ],
+          "onset": 0,
+          "played_onset": 0.023200000047683716,
+          "duration": 1,
+          "held": 0.8367999999523162
+        },
+        {
+          "event_id": "d34876e1-3657-57c3-983b-08a851691be9",
+          "hand": "right",
+          "note": "G4",
+          "played": "G4",
+          "tags": [
+            "correct"
+          ],
+          "onset": 1,
+          "played_onset": 1.0163999998569488,
+          "duration": 1,
+          "held": 0.849
+        },
+        {
+          "event_id": "d8bdda6a-41c4-5279-95a4-9ba3f45aad52",
+          "hand": "right",
+          "note": "A4",
+          "played": "A4",
+          "tags": [
+            "correct"
+          ],
+          "onset": 2,
+          "played_onset": 2.043899999856949,
+          "duration": 1,
+          "held": 0.8414000000953674
+        },
+        {
+          "event_id": "6166007e-aaf8-529a-8592-526f34d318a0",
+          "hand": "right",
+          "note": "F4",
+          "played": "F4",
+          "tags": [
+            "correct"
+          ],
+          "onset": 3,
+          "played_onset": 3.0177000000476837,
+          "duration": 1,
+          "held": 0.8347999999523162
+        }
+      ]
+    }
+  ],
+  "phases": [
+    {
+      "phase": 1,
+      "accuracy": 91.66666666666667,
+      "mastered": false,
+      "mastered_at": null,
+      "session_count": 3
+    },
+    {
+      "phase": 2,
+      "accuracy": 0,
+      "mastered": false,
+      "mastered_at": null,
+      "session_count": 0
+    },
+    {
+      "phase": 3,
+      "accuracy": 0,
+      "mastered": false,
+      "mastered_at": null,
+      "session_count": 0
+    }
+  ],
+  "completion": 10,
+  "attempts": {
+    "a94069ed-f98d-587e-a9f5-ba152cd9d623": 3
+  },
+  "course": []
+}

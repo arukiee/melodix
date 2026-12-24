@@ -24,6 +24,18 @@ def midi_to_name(midi: int) -> str:
     octave = (midi // 12) - 1
     return f"{NOTE_NAMES[midi % 12]}{octave}"
 
+# Every song is written in beats (quarter note = 1) so onsets follow the song's own BPM
+# and each note ends when the score says it does.
+_TWINKLE_A1 = [60, 60, 67, 67, 69, 69, 67]
+_TWINKLE_A2 = [65, 65, 64, 64, 62, 62, 60]
+_TWINKLE_B = [67, 67, 65, 65, 64, 64, 62]
+_TWINKLE_BEATS = [1, 1, 1, 1, 1, 1, 2]
+_ODE_A = [64, 64, 65, 67, 67, 65, 64, 62, 60, 60, 62, 64, 64, 62, 62]
+_ODE_A2 = [64, 64, 65, 67, 67, 65, 64, 62, 60, 60, 62, 64, 62, 60, 60]
+_ODE_A_BEATS = [1] * 12 + [1.5, 0.5, 2]
+_JINGLE_A = [64, 64, 64, 64, 64, 64, 64, 67, 60, 62, 64]
+_JINGLE_A_BEATS = [1, 1, 2, 1, 1, 2, 1, 1, 1.5, 0.5, 4]
+
 SONG_DEFINITIONS: List[Dict[str, Any]] = [
     {
         "title": "Twinkle Twinkle Little Star",
@@ -32,8 +44,9 @@ SONG_DEFINITIONS: List[Dict[str, Any]] = [
         "genre": "Traditional",
         "difficulty": "Beginner",
         "bpm": 80,
-        "notes": [60, 60, 67, 67, 69, 69, 67, 65, 65, 64, 64, 62, 62, 60],
-        "note_duration": 0.5,
+        # Whole song: A A' B B A A'.
+        "notes": _TWINKLE_A1 + _TWINKLE_A2 + _TWINKLE_B * 2 + _TWINKLE_A1 + _TWINKLE_A2,
+        "beats": _TWINKLE_BEATS * 6,
     },
     {
         "title": "Happy Birthday",
@@ -42,13 +55,21 @@ SONG_DEFINITIONS: List[Dict[str, Any]] = [
         "genre": "Traditional",
         "difficulty": "Beginner",
         "bpm": 100,
+        "beats_per_bar": 3,
+        "pickup_beats": 1,
+        # Four lines, each opening on the dotted "Hap-py" pickup.
         "notes": [
             60, 60, 62, 60, 65, 64,
             60, 60, 62, 60, 67, 65,
             60, 60, 72, 69, 65, 64, 62,
             70, 70, 69, 65, 67, 65,
         ],
-        "note_duration": 0.5,
+        "beats": [
+            0.75, 0.25, 1, 1, 1, 2,
+            0.75, 0.25, 1, 1, 1, 2,
+            0.75, 0.25, 1, 1, 1, 1, 1,
+            0.75, 0.25, 1, 1, 1, 3,
+        ],
     },
     {
         "title": "Mary Had a Little Lamb",
@@ -57,8 +78,10 @@ SONG_DEFINITIONS: List[Dict[str, Any]] = [
         "genre": "Traditional",
         "difficulty": "Beginner",
         "bpm": 90,
-        "notes": [64, 62, 60, 62, 64, 64, 64, 62, 62, 62, 64, 67, 67],
-        "note_duration": 0.5,
+        "notes": [64, 62, 60, 62, 64, 64, 64, 62, 62, 62, 64, 67, 67,
+                  64, 62, 60, 62, 64, 64, 64, 64, 62, 62, 64, 62, 60],
+        "beats": [1, 1, 1, 1, 1, 1, 2, 1, 1, 2, 1, 1, 2,
+                  1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 4],
     },
     {
         "title": "Ode to Joy",
@@ -67,8 +90,9 @@ SONG_DEFINITIONS: List[Dict[str, Any]] = [
         "genre": "Classical",
         "difficulty": "Beginner",
         "bpm": 120,
-        "notes": [64, 64, 65, 67, 67, 65, 64, 62, 60, 60, 62, 64, 64, 62, 62, 60],
-        "note_duration": 0.5,
+        # The theme's two phrases (the middle section dips to G3, below the five-finger C position).
+        "notes": _ODE_A + _ODE_A2,
+        "beats": _ODE_A_BEATS * 2,
     },
     {
         "title": "Frère Jacques",
@@ -77,8 +101,8 @@ SONG_DEFINITIONS: List[Dict[str, Any]] = [
         "genre": "Traditional",
         "difficulty": "Beginner",
         "bpm": 100,
-        "notes": [60, 62, 64, 60, 60, 62, 64, 60, 64, 65, 67, 64, 65, 67],
-        "note_duration": 0.5,
+        "notes": [60, 62, 64, 60] * 2 + [64, 65, 67] * 2 + [67, 69, 67, 65, 64, 60] * 2 + [60, 55, 60] * 2,
+        "beats": [1, 1, 1, 1] * 2 + [1, 1, 2] * 2 + [0.5, 0.5, 0.5, 0.5, 1, 1] * 2 + [1, 1, 2] * 2,
     },
     {
         "title": "Jingle Bells",
@@ -87,8 +111,11 @@ SONG_DEFINITIONS: List[Dict[str, Any]] = [
         "genre": "Holiday",
         "difficulty": "Beginner",
         "bpm": 110,
-        "notes": [64, 64, 64, 64, 64, 64, 64, 67, 60, 62, 64],
-        "note_duration": 0.5,
+        # The chorus.
+        "notes": _JINGLE_A + [65, 65, 65, 65, 65, 64, 64, 64, 64, 64, 62, 62, 64, 62, 67]
+                 + _JINGLE_A + [65, 65, 65, 65, 65, 64, 64, 64, 64, 67, 67, 65, 62, 60],
+        "beats": _JINGLE_A_BEATS + [1, 1, 1.5, 0.5, 1, 1, 1, 0.5, 0.5, 1, 1, 1, 1, 2, 2]
+                 + _JINGLE_A_BEATS + [1, 1, 1, 1, 1, 1, 1, 0.5, 0.5, 1, 1, 1, 1, 4],
     },
     {
         "title": "Canon in D — Melody Excerpt",
@@ -98,7 +125,7 @@ SONG_DEFINITIONS: List[Dict[str, Any]] = [
         "difficulty": "Intermediate",
         "bpm": 80,
         "notes": [62, 57, 59, 54, 55, 50, 55, 57, 62, 57, 59, 54],
-        "note_duration": 0.5,
+        "beats": [2] * 11 + [4],
     },
     {
         "title": "River Flows in You — Melody Excerpt",
@@ -108,7 +135,7 @@ SONG_DEFINITIONS: List[Dict[str, Any]] = [
         "difficulty": "Intermediate",
         "bpm": 72,
         "notes": [69, 76, 78, 79, 78, 76, 74, 76, 69, 76, 78, 79],
-        "note_duration": 0.5,
+        "beats": [1] * 11 + [2],
     },
     {
         "title": "Comptine d’un autre été — Melody Excerpt",
@@ -118,9 +145,25 @@ SONG_DEFINITIONS: List[Dict[str, Any]] = [
         "difficulty": "Intermediate",
         "bpm": 80,
         "notes": [69, 76, 81, 80, 76, 74, 76, 69, 76, 81, 80, 76],
-        "note_duration": 0.5,
+        "beats": [1] * 11 + [2],
     },
 ]
+
+
+def bar_position(song_def: Dict[str, Any], beat: float) -> tuple[int, float]:
+    """1-based bar number and beat in bar; a pickup sits at the end of bar 0."""
+    per_bar = song_def.get("beats_per_bar", 4)
+    shifted = beat + (per_bar - song_def["pickup_beats"]) % per_bar if song_def.get("pickup_beats") else beat
+    return int(shifted // per_bar) + (0 if song_def.get("pickup_beats") else 1), float(shifted % per_bar + 1)
+
+
+def seed_timeline(song_def):
+    """(start seconds, length seconds, start beat) for each note."""
+    beat = 0.0
+    for length in song_def["beats"]:
+        yield beat * 60 / song_def["bpm"], length * 60 / song_def["bpm"], beat
+        beat += length
+
 
 def seed_transcriptions_and_notes(db: Session):
     # Ensure all tables exist
@@ -148,13 +191,12 @@ def seed_transcriptions_and_notes(db: Session):
     for song_def in SONG_DEFINITIONS:
         title = song_def["title"]
         midi_notes = song_def["notes"]
-        note_dur = song_def["note_duration"]
-        total_duration = len(midi_notes) * note_dur
+        timeline = list(seed_timeline(song_def))
+        total_duration = timeline[-1][0] + timeline[-1][1]
 
         # 2. Find or create the song
-        song = db.query(Song).filter(Song.title == title).first()
-        if not song:
-            song = db.query(Song).filter(Song.title.ilike(f"%{title}%")).first()
+        song = db.query(Song).filter(Song.title == title, Song.artist == song_def["artist"],
+                                     Song.is_public.is_(True), Song.deleted_at.is_(None)).first()
         if not song:
             song = Song(
                 id=uuid.uuid4(),
@@ -298,39 +340,34 @@ def seed_transcriptions_and_notes(db: Session):
         provenance.transcription_id = transcription.id
         db.commit()
 
-        # 7. Create/Replace TranscriptionNote records
-        # Delete existing notes for this transcription to avoid duplication
-        db.query(TranscriptionNote).filter(
-            TranscriptionNote.transcription_id == transcription.id
-        ).delete()
+        # 7. Update TranscriptionNote rows in place (by sequence) so saved note results keep their links
+        existing = {row.sequence_index: row for row in db.query(TranscriptionNote).filter(
+            TranscriptionNote.transcription_id == transcription.id)}
+        for row in existing.values():
+            if row.sequence_index >= len(midi_notes):
+                db.delete(row)
 
         created_notes = []
         for idx, midi in enumerate(midi_notes):
-            start_t = idx * note_dur
-            end_t = (idx + 1) * note_dur
+            start_t, note_dur, beat = timeline[idx]
             pitch_name = midi_to_name(midi)
-            measure_num = (idx // 4) + 1
-            beat_pos = float((idx % 4) + 1)
-
-            note_row = TranscriptionNote(
-                transcription_id=transcription.id,
-                sequence_index=idx,
-                midi_number=midi,
-                note_name=pitch_name,
-                start_time=start_t,
-                end_time=end_t,
-                duration=note_dur,
-                velocity=80,
-                confidence=1.0,
-                is_validated=True,
-                validation_action="KEEP",
-                validation_reason="Seeded canonical melody note",
-                hand="RIGHT",
-                measure_number=measure_num,
-                beat_position=beat_pos,
-            )
+            measure_num, beat_pos = bar_position(song_def, beat)
+            note_row = existing.get(idx) or TranscriptionNote(transcription_id=transcription.id, sequence_index=idx)
+            note_row.midi_number = midi
+            note_row.note_name = pitch_name
+            note_row.start_time = start_t
+            note_row.end_time = start_t + note_dur
+            note_row.duration = note_dur
+            note_row.velocity = 80
+            note_row.confidence = 1.0
+            note_row.is_validated = True
+            note_row.validation_action = "KEEP"
+            note_row.validation_reason = "Seeded canonical melody note"
+            note_row.hand = "RIGHT"
+            note_row.measure_number = measure_num
+            note_row.beat_position = beat_pos
             db.add(note_row)
-            created_notes.append(f"{pitch_name} (MIDI {midi}) @ {start_t:.1f}s")
+            created_notes.append(f"{pitch_name} (MIDI {midi}) @ {start_t:.2f}s")
 
         db.commit()
         print(f"    -> Seeded {len(created_notes)} TranscriptionNotes: {', '.join(created_notes[:4])}...")

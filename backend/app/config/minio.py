@@ -11,3 +11,4 @@ class MinIOSettings(BaseSettings):
     secret_key: str = Field(default="melodix_dev_password", validation_alias="MINIO_ROOT_PASSWORD")
     secure: bool = Field(default=False, validation_alias="MINIO_SECURE")
     bucket_name: str = Field(default="melodix", validation_alias="MINIO_BUCKET")
+    required: bool = Field(default=False, validation_alias="MINIO_REQUIRED")

@@ -1,14 +1,16 @@
+from hashlib import sha256
 import uuid
 import secrets
 import logging
 from datetime import datetime, timezone, timedelta
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Response, status, Query
+from minio.error import S3Error
 from sqlalchemy.orm import Session
 from sqlalchemy import or_, func, select
 
 from app.core.database import get_db
-from app.api.course import _path_and_lessons
+from app.api.course import select_course_path
 from app.models.course_learning import CourseAttempt
 from app.models.course_lesson import CourseLessonAttempt, CourseLessonProgress
 from app.services.student_summary import resolve_offset, skill_mastery, student_summary, weak_notes
@@ -38,6 +40,9 @@ from app.schemas.teacher import (
 from app.schemas.progress import (
     SubmissionOut, SubmissionGrade,
 )
+
+from app.api.doubts import _teacher_doubts
+from app.models.discovery import Doubt
 
 router = APIRouter(prefix="/teacher", tags=["teacher"])
 logger = logging.getLogger(__name__)
@@ -117,7 +122,7 @@ def _student_item(student: User, row: dict) -> StudentSummary:
 def _next_course_lesson(db: Session, student_id) -> Optional[dict]:
     """First course lesson the student has neither completed nor placed out of."""
     try:
-        _, lessons = _path_and_lessons(db)
+        lessons = select_course_path(db, student_id).lessons
     except HTTPException:
         return None
     done = {lesson_id for (lesson_id,) in db.query(CourseLessonProgress.lesson_id).filter(
@@ -161,6 +166,12 @@ def get_teacher_dashboard(
         need_review_count=sum(1 for _, row in rows if row["struggling"]),
         # Mean of the students who have enough answers; "--" when none do.
         avg_accuracy=f"{round(sum(percents) / len(percents))}%" if percents else "--",
+        open_doubts_count=_teacher_doubts(db, current_user.id).filter(Doubt.status == "open").count(),
+        to_grade_count=db.query(AssignmentSubmission).join(
+            ClassSongAssignment, ClassSongAssignment.id == AssignmentSubmission.assignment_id).join(
+            Classroom, Classroom.id == ClassSongAssignment.class_id).filter(
+            Classroom.teacher_id == current_user.id, AssignmentSubmission.status == "submitted",
+            AssignmentSubmission.student_id.in_(_active_member_ids(Classroom.id))).count(),
         students=[_student_item(s, row) for s, row in rows],
     )
 
@@ -222,6 +233,7 @@ def get_student_detail(
         .join(ClassMembership, ClassMembership.class_id == Classroom.id)
         .filter(Classroom.teacher_id == current_user.id, Classroom.is_archived.is_(False),
                 ClassMembership.user_id == student_id, ClassMembership.status == "active",
+                or_(ClassSongAssignment.target_student_id.is_(None), ClassSongAssignment.target_student_id == student_id),
                 ClassSongAssignment.id.notin_(handed_in))
         .order_by(ClassSongAssignment.due_date.is_(None), ClassSongAssignment.due_date, ClassSongAssignment.created_at)
         .all()
@@ -551,6 +563,8 @@ def add_student_to_class(
 
         # Also auto-create not-started submissions for existing class assignments.
         for a in cls.assignments:
+            if a.target_student_id not in (None, student.id):
+                continue
             sub = db.query(AssignmentSubmission).filter(
                 AssignmentSubmission.assignment_id == a.id,
                 AssignmentSubmission.student_id == student.id
@@ -650,8 +664,16 @@ def create_assignment(
         except Exception:
             parsed_due_date = None
 
+    if not song.is_public:
+        raise HTTPException(status_code=404, detail="Choose a public library song")
+    if payload.target_student_id and not db.query(ClassMembership).filter_by(
+        class_id=cid, user_id=payload.target_student_id, status="active"
+    ).first():
+        raise HTTPException(status_code=404, detail="Student not in this classroom")
+
     ca = ClassSongAssignment(
         class_id=cid,
+        target_student_id=payload.target_student_id,
         song_id=sid,
         assigned_by=current_user.id,
         title=payload.title.strip() if payload.title else song.title,
@@ -668,6 +690,8 @@ def create_assignment(
         ClassMembership.class_id == cid,
         ClassMembership.status == "active"
     ).all()
+    if ca.target_student_id:
+        active_members = [m for m in active_members if m.user_id == ca.target_student_id]
     for m in active_members:
         db.add(AssignmentSubmission(assignment_id=ca.id, student_id=m.user_id, status="not_started"))
 
@@ -777,6 +801,28 @@ def delete_assignment(
     return None
 
 
+def _submission_out(db: Session, s: AssignmentSubmission) -> SubmissionOut:
+    from app.api.practice import session_review_facts
+    from app.services.ai_coach.coaching_service import song_feedback
+    return SubmissionOut(
+        id=str(s.id),
+        assignment_id=str(s.assignment_id),
+        student_id=str(s.student_id),
+        student_name=s.student.full_name or s.student.email.split("@")[0] if s.student else "Unknown",
+        status=s.status or "not_started",
+        best_accuracy=s.best_accuracy,
+        best_phase=s.best_phase,
+        student_question=s.student_question, teacher_reply=s.teacher_reply,
+        teacher_grade=s.teacher_grade,
+        teacher_feedback=s.teacher_feedback,
+        has_audio=bool(s.audio_object_name),
+        submitted_at=s.submitted_at,
+        graded_at=s.graded_at,
+        # The coach's review of the submitted run, so the teacher sees what went wrong before listening.
+        coach_review=song_feedback(session_review_facts(db, s.practice_session_id)) if s.practice_session_id else None,
+    )
+
+
 @router.get("/assignments/{assignment_id}/submissions", response_model=List[SubmissionOut])
 def list_submissions(
     assignment_id: uuid.UUID,
@@ -797,23 +843,7 @@ def list_submissions(
         AssignmentSubmission.student_id.in_(_active_member_ids(assignment.class_id)),
     ).all()
 
-    return [
-        SubmissionOut(
-            id=str(s.id),
-            assignment_id=str(s.assignment_id),
-            student_id=str(s.student_id),
-            student_name=s.student.full_name or s.student.email.split("@")[0] if s.student else "Unknown",
-            status=s.status or "not_started",
-            best_accuracy=s.best_accuracy,
-            best_phase=s.best_phase,
-            teacher_grade=s.teacher_grade,
-            teacher_feedback=s.teacher_feedback,
-            has_audio=bool(s.audio_object_name),
-            submitted_at=s.submitted_at,
-            graded_at=s.graded_at,
-        )
-        for s in subs
-    ]
+    return [_submission_out(db, s) for s in subs]
 
 
 @router.get("/submissions/{submission_id}/audio")
@@ -834,9 +864,14 @@ def get_submission_audio(
         raise HTTPException(status_code=404, detail="Recording not found")
     if minio_service is None:
         raise HTTPException(status_code=503, detail="Audio storage is unavailable")
-    audio_bytes = minio_service.download_bytes(sub.audio_object_name)
-    if audio_bytes is None:
-        raise HTTPException(status_code=404, detail="Recording not found")
+    try:
+        audio_bytes = minio_service.download(sub.audio_object_name)
+    except Exception as exc:
+        if isinstance(exc, FileNotFoundError) or (isinstance(exc, S3Error) and exc.code == "NoSuchKey"):
+            raise HTTPException(status_code=404, detail="Recording not found") from exc
+        raise HTTPException(status_code=503, detail="Audio storage is unavailable") from exc
+    if sub.audio_sha256 and sha256(audio_bytes).hexdigest() != sub.audio_sha256:
+        raise HTTPException(status_code=503, detail="Recording integrity check failed.")
     return Response(
         content=audio_bytes,
         media_type=sub.audio_content_type or "audio/webm",
@@ -862,26 +897,21 @@ def grade_submission(
     if not sub:
         raise HTTPException(status_code=404, detail="Submission not found")
 
+    grading = payload.teacher_grade is not None or payload.teacher_feedback is not None
+    if grading and sub.status not in ("submitted", "graded"):
+        raise HTTPException(status_code=409, detail="No submitted performance to grade")
+    if payload.teacher_reply is not None:
+        if not sub.student_question:
+            raise HTTPException(status_code=409, detail="No question to answer")
+        sub.teacher_reply = payload.teacher_reply.strip()
     if payload.teacher_grade is not None:
         sub.teacher_grade = payload.teacher_grade
     if payload.teacher_feedback is not None:
         sub.teacher_feedback = payload.teacher_feedback
-    sub.status = "graded"
-    sub.graded_at = datetime.now(timezone.utc)
+    if grading:
+        sub.status = "graded"
+        sub.graded_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(sub)
 
-    return SubmissionOut(
-        id=str(sub.id),
-        assignment_id=str(sub.assignment_id),
-        student_id=str(sub.student_id),
-        student_name=sub.student.full_name or sub.student.email.split("@")[0] if sub.student else "Unknown",
-        status=sub.status,
-        best_accuracy=sub.best_accuracy,
-        best_phase=sub.best_phase,
-        teacher_grade=sub.teacher_grade,
-        teacher_feedback=sub.teacher_feedback,
-        has_audio=bool(sub.audio_object_name),
-        submitted_at=sub.submitted_at,
-        graded_at=sub.graded_at,
-    )
+    return _submission_out(db, sub)

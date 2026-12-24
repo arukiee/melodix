@@ -60,13 +60,14 @@ export async function uploadAudio(file: File, songId?: string): Promise<{ audio_
 }
 
 /** Turn an uploaded recording, MIDI or MusicXML file into a private song the learner can practice. */
-export async function importSongFile(file: File): Promise<{ song_id: string; message: string }> {
+export async function importSongFile(file: File, piano = false): Promise<{ song_id: string; message: string }> {
   const formData = new FormData();
   formData.append('file', file);
   const isAudio = /\.(mp3|wav|flac|ogg|m4a)$/i.test(file.name);
   try {
     const { data } = await apiClient.post(isAudio ? '/api/v1/import/audio' : '/api/v1/import/commit', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
+      params: isAudio && piano ? { piano: true } : undefined,
       timeout: 10 * 60 * 1000, // transcription runs in the request
     });
     if (!data.success || !data.song_id) throw new Error(data.message || 'Import failed');

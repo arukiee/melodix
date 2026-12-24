@@ -53,6 +53,14 @@
   margin-bottom: var(--space-24);
 }
 
+.fileChoices {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--space-16);
+  margin-top: var(--space-16);
+}
+
 .divider {
   display: flex;
   align-items: center;

@@ -1,6 +1,6 @@
 declare module 'soundfont-player' {
   export interface Player {
-    play(note: string | number, time?: number, options?: any): void;
+    play(note: string | number, time?: number, options?: any): { stop(): void } | undefined;
     stop(): void;
   }
 

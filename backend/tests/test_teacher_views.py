@@ -168,3 +168,49 @@ def test_submissions_from_a_student_who_left_are_hidden():
     graded = client.patch(f"/teacher/submissions/{gone.id}", json={"teacher_grade": "A"}, headers=_auth(teacher))
     _refused_without_leak(graded, left.full_name, left.email)
     db.close()
+
+
+def test_shared_student_does_not_grant_access_to_another_class_submission(monkeypatch):
+    from unittest.mock import Mock
+    from app.api import teacher
+    from app.models.discovery import AssignmentSubmission, ClassSongAssignment
+
+    storage = Mock()
+    storage.download.return_value = b"private recording"
+    monkeypatch.setattr(teacher, "minio_service", storage)
+    with SessionLocal() as db:
+        owner, other = _user(db, "TEACHER"), _user(db, "TEACHER")
+        student, peer = _user(db, "STUDENT"), _user(db, "STUDENT")
+        room = _class(db, owner, student, peer)
+        _class(db, other, student)
+        assignment = ClassSongAssignment(class_id=room.id, song_id=uuid.uuid4(), title="Scales")
+        db.add(assignment)
+        db.flush()
+        sub = AssignmentSubmission(assignment_id=assignment.id, student_id=student.id, status="submitted",
+                                   audio_object_name="private.webm")
+        db.add(sub)
+        db.commit()
+        path = f"/teacher/submissions/{sub.id}"
+        listing = f"/teacher/assignments/{assignment.id}/submissions"
+        for actor in (other, student, peer):
+            headers = _auth(actor)
+            for response in (client.get(listing, headers=headers), client.get(path + "/audio", headers=headers),
+                             client.patch(path, headers=headers, json={"teacher_grade": "F"})):
+                _refused_without_leak(response, student.full_name, student.email)
+                assert b"private recording" not in response.content
+        storage.download.assert_not_called()
+        db.refresh(sub)
+        assert sub.teacher_grade is None
+        audio = client.get(path + "/audio", headers=_auth(owner))
+        assert audio.content == b"private recording"
+        assert audio.headers["cache-control"] == "private, no-store"
+        from hashlib import sha256
+        sub.audio_sha256 = sha256(audio.content).hexdigest()
+        db.commit()
+        assert client.get(path + "/audio", headers=_auth(owner)).content == audio.content
+        storage.download.return_value = b"corrupted"
+        damaged = client.get(path + "/audio", headers=_auth(owner))
+        assert damaged.status_code == 503 and b"corrupted" not in damaged.content
+        storage.download.side_effect = FileNotFoundError()
+        assert client.get(path + "/audio", headers=_auth(owner)).status_code == 404
+        assert client.patch(path, headers=_auth(owner), json={"teacher_grade": "A"}).is_success

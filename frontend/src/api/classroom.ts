@@ -33,6 +33,8 @@ export interface TeacherDashboardData {
   total_students: number;
   need_review_count: number;
   avg_accuracy: string;
+  to_grade_count: number;
+  open_doubts_count: number;
   students: StudentSummary[];
 }
 
@@ -93,6 +95,8 @@ export interface TeacherAssignment {
 }
 
 export interface SubmissionItem {
+  student_question?: string;
+  teacher_reply?: string;
   id: string;
   assignment_id: string;
   student_id: string;
@@ -105,6 +109,7 @@ export interface SubmissionItem {
   has_audio?: boolean;
   submitted_at?: string;
   graded_at?: string;
+  coach_review?: string | null;
 }
 
 // Student Classroom Types
@@ -126,6 +131,8 @@ export interface Classmate {
 }
 
 export interface StudentAssignment {
+  student_question?: string;
+  teacher_reply?: string;
   id: string;
   class_id: string;
   class_name: string;
@@ -144,13 +151,6 @@ export interface StudentAssignment {
   teacher_grade?: string;
   teacher_feedback?: string;
   submitted_at?: string;
-}
-
-export interface PracticeSessionInput {
-  song_id: string;
-  phase: number;
-  accuracy: number;
-  duration_seconds?: number;
 }
 
 export interface StudentClassroomDetail {
@@ -237,6 +237,7 @@ export const teacherApi = {
 
   createAssignment: async (payload: {
     target_class_id: string;
+    target_student_id?: string;
     song_id: string;
     title?: string;
     instructions?: string;
@@ -262,7 +263,7 @@ export const teacherApi = {
     return res.data;
   },
 
-  gradeSubmission: async (submissionId: string, data: { teacher_grade?: string; teacher_feedback?: string }): Promise<SubmissionItem> => {
+  gradeSubmission: async (submissionId: string, data: { teacher_reply?: string; teacher_grade?: string; teacher_feedback?: string }): Promise<SubmissionItem> => {
     const res = await apiClient.patch<SubmissionItem>(`/teacher/submissions/${submissionId}`, data);
     return res.data;
   },
@@ -300,12 +301,35 @@ export const studentClassroomApi = {
     form.append('practice_session_id', data.practice_session_id);
     const extension = data.audio.type.split(';', 1)[0].split('/')[1] || 'webm';
     form.append('audio', data.audio, `performance.${extension}`);
-    const res = await apiClient.post<StudentAssignment>(`/students/me/assignments/${assignmentId}/submit-audio`, form);
+    const res = await apiClient.post<StudentAssignment>(`/students/me/assignments/${assignmentId}/submit-audio`, form, { headers: { 'Content-Type': 'multipart/form-data' } });
     return res.data;
   },
 };
 
-export async function recordPracticeSession(input: PracticeSessionInput): Promise<{ id: string }> {
-  const res = await apiClient.post<{ id: string }>('/students/me/sessions', input);
-  return res.data;
+export interface Doubt {
+  id: string;
+  class_id: string;
+  class_name: string;
+  student_id: string;
+  student_name: string;
+  assignment_id?: string | null;
+  assignment_title?: string | null;
+  song_id?: string | null;
+  bar?: number | null;
+  status: 'open' | 'answered';
+  updated_at: string;
+  messages: { author: string; from_teacher: boolean; body: string; created_at: string }[];
 }
+
+export const doubtsApi = {
+  mine: async (classId?: string): Promise<Doubt[]> =>
+    (await apiClient.get<Doubt[]>('/students/me/doubts', { params: classId ? { class_id: classId } : {} })).data,
+  ask: async (data: { class_id: string; body: string; assignment_id?: string }): Promise<Doubt> =>
+    (await apiClient.post<Doubt>('/students/me/doubts', data)).data,
+  followUp: async (doubtId: string, body: string): Promise<Doubt> =>
+    (await apiClient.post<Doubt>(`/students/me/doubts/${doubtId}/messages`, { body })).data,
+  inbox: async (status?: 'open' | 'answered'): Promise<Doubt[]> =>
+    (await apiClient.get<Doubt[]>('/teacher/doubts', { params: status ? { status } : {} })).data,
+  reply: async (doubtId: string, body: string): Promise<Doubt> =>
+    (await apiClient.post<Doubt>(`/teacher/doubts/${doubtId}/messages`, { body })).data,
+};

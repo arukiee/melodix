@@ -15,6 +15,8 @@ class TimelineBuilder:
         beat_duration = 60.0 / tempo_bpm
         
         for note_data in parsed_data.get("notes", []):
+            if "beat" in note_data:
+                current_time = note_data["beat"] * beat_duration
             duration_sec = note_data["duration"] * beat_duration
             expected_events.append(
                 ExpectedEvent(

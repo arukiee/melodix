@@ -2,7 +2,8 @@ from typing import List, Optional
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
-from sqlalchemy import or_, and_
+from sqlalchemy import or_, and_, func
+from app.services.music_engine.practice_session_service import arrangement_status
 
 from app.api.deps import get_current_active_teacher, get_current_user
 from app.core.database import get_db
@@ -36,7 +37,10 @@ async def search_songs(
         beginnerFriendly=beginnerFriendly,
         limit=limit
     )
-    return await search_engine.search(query=q, filters=filters, db=db)
+    from app.services.search.providers.local_db import local_db_provider
+    local = await local_db_provider.search(q.strip(), filters, db=db)
+    exact = [song for song in local if q.strip().casefold() in (song.title.casefold(), f"{song.title} {song.artist}".casefold())]
+    return exact[:limit] or await search_engine.search(query=q, filters=filters, db=db)
 
 from pydantic import BaseModel
 
@@ -60,80 +64,18 @@ async def select_spotify_track(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    # Check for existing song matching title and artist
-    existing_song = (
-        db.query(Song)
-        .filter(
-            Song.title.ilike(request.title.strip()),
-            Song.created_by == current_user.id,
-            or_(Song.artist.ilike(request.artist.strip()), Song.composer.ilike(request.artist.strip()))
-        )
-        .first()
-    )
-
-    created = existing_song is None
-    if existing_song:
-        song = existing_song
-        if request.album_art_url and not song.artwork_url:
-            song.artwork_url = request.album_art_url
-            song.thumbnail_url = request.album_art_url
-            db.commit()
-    else:
-        import uuid
-        song = Song(
-            id=uuid.uuid4(),
-            title=request.title.strip(),
-            artist=request.artist.strip(),
-            composer=request.artist.strip(),
-            album=request.album.strip() if request.album else None,
-            duration=int(request.duration_ms / 1000) if request.duration_ms else None,
-            artwork_url=request.album_art_url,
-            thumbnail_url=request.album_art_url,
-            is_learnable=True,
-            is_public=False,
-            created_by=current_user.id,
-        )
-        db.add(song)
-        db.commit()
-        db.refresh(song)
-
-    # Find a source and convert it to notes in this request (can take a minute or two for audio).
-    from app.services.orchestrator.source_discovery import SourceDiscoveryService
-    from app.services.music_engine.practice_session_service import _get_song_notes
-    if not _get_song_notes(db, song):
-        try:
-            await SourceDiscoveryService.discover_and_analyze(
-                song=song,
-                user_id=current_user.id,
-                db=db,
-            )
-        except Exception as e:
-            raise HTTPException(status_code=500, detail=f"Audio source discovery failed: {str(e)}")
-
-    # Nothing could be found or converted: don't hand the learner an empty lesson.
-    if not _get_song_notes(db, song):
-        if created:
-            db.delete(song)
-            db.commit()
-        raise HTTPException(
-            status_code=422,
-            detail=(
-                f"Melodix couldn't find or convert a recording or MIDI file for \"{request.title.strip()}\", "
-                "so it can't make piano notes for it yet. Upload a recording or MIDI file of the song "
-                "on the Upload page and Melodix will turn it into notes you can play."
-            ),
-        )
-
-    # Notes are ready now, so the client opens the song instead of a processing screen.
-    return SpotifySelectResponse(
-        success=True,
-        song_id=str(song.id),
-        processing_job_id=None,
-        message="Song is ready to practice.",
-    )
+    # A provider track ID identifies metadata, not a particular score.
+    candidates = db.query(Song).filter(
+        Song.is_public.is_(True), Song.deleted_at.is_(None),
+        func.lower(Song.title) == request.title.strip().lower(),
+        func.lower(Song.artist) == request.artist.strip().lower(),
+    ).all()
+    matches = [song for song in candidates if arrangement_status(db, song) == "validated"]
+    if len(matches) != 1:
+        raise HTTPException(status_code=422, detail="No unique verified arrangement. Upload a checked MIDI file.")
+    return SpotifySelectResponse(success=True, song_id=str(matches[0].id), message="Matched a verified teaching excerpt.")
 
 
-from pydantic import BaseModel
 class ImportSearchRequest(BaseModel):
     id: str
     title: str
@@ -151,11 +93,19 @@ async def import_from_search(
     current_user: User = Depends(get_current_user),
 ):
     if request.provider == "Local Library":
-        return ImportCommitResponse(
-            success=True, song_id=request.id,
-            message="Already in library."
-        )
-        
+        try:
+            song = db.get(Song, UUID(request.id))
+        except ValueError:
+            song = None
+        if (song is None or not song.is_public or song.deleted_at is not None
+                or song.title != request.title or (song.artist or song.composer or "Unknown") != request.artist
+                or arrangement_status(db, song) != "validated"):
+            raise HTTPException(status_code=422, detail="No matching verified arrangement.")
+        return ImportCommitResponse(success=True, song_id=str(song.id), message="Already in library.")
+
+    if request.provider == "YouTube":
+        raise HTTPException(status_code=422, detail="A listing has no score. Upload a permitted recording or checked MIDI.")
+
     provider = search_engine.get_provider(request.provider)
     if not provider:
         raise HTTPException(status_code=400, detail="Unknown provider")
@@ -170,8 +120,6 @@ async def import_from_search(
     # Route to correct importer by setting specific file extensions based on the search provider
     if request.provider == "Ultimate Guitar":
         filename = "chords.ug"
-    elif request.provider == "YouTube":
-        filename = "youtube.yt"
     elif request.provider == "BitMidi":
         filename = "song.mid"
     else:
@@ -184,18 +132,22 @@ async def import_from_search(
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Failed to parse file: {str(e)}")
 
-    title = parsed.get("title") or request.title or "Imported Song"
-    composer = parsed.get("composer") or request.artist or "Unknown"
+    is_midi = filename.endswith(".mid")
+    title = (request.title if is_midi else parsed.get("title")) or request.title or "Imported Song"
+    composer = (request.artist if is_midi else parsed.get("composer")) or request.artist or "Unknown"
 
     # Check for existing song
     # Only the importer's own copy is updated; imports never overwrite catalog songs.
     existing = db.query(Song).filter(
         Song.title == title,
+        Song.educational_category == "Search import",
         Song.composer == composer,
         Song.created_by == current_user.id,
     ).first()
 
     if existing:
+        if is_midi:
+            existing.source_type = "MIDI"
         existing.bpm = parsed.get("bpm", 60)
         existing.key_signature = parsed.get("key_signature")
         existing.time_signature = parsed.get("time_signature")
@@ -203,9 +155,6 @@ async def import_from_search(
         existing.sections = parsed.get("sections", [])
         existing.steps = parsed.get("steps", [])
         existing.adaptive_thresholds = parsed.get("adaptive_thresholds", {})
-        # Persist YouTube video ID so source discovery can download audio later
-        if request.provider == "YouTube" and request.youtube_id:
-            existing.file_url = f"https://www.youtube.com/watch?v={request.youtube_id}"
         db.commit()
         return ImportCommitResponse(
             success=True, song_id=str(existing.id),
@@ -220,7 +169,8 @@ async def import_from_search(
         bpm=parsed.get("bpm", 60),
         key_signature=parsed.get("key_signature"),
         time_signature=parsed.get("time_signature"),
-        educational_category="Imported",
+        source_type="MIDI" if is_midi else None,
+        educational_category="Search import",
         learning_objectives=[],
         skills_required=[],
         skills_reinforced=[],
@@ -229,12 +179,6 @@ async def import_from_search(
         sections=parsed.get("sections", []),
         steps=parsed.get("steps", []),
         adaptive_thresholds=parsed.get("adaptive_thresholds", {}),
-        # Store YouTube video URL so source discovery can download audio
-        file_url=(
-            f"https://www.youtube.com/watch?v={request.youtube_id}"
-            if request.provider == "YouTube" and request.youtube_id
-            else None
-        ),
         is_public=False,
         created_by=current_user.id,
     )
@@ -354,7 +298,9 @@ def get_song(
             SavedSong.user_id == current_user.id,
             SavedSong.song_id == song.id,
         ).first() is not None
-    return _attach_learning_progress(serialize_song(song, saved=saved), db, current_user)
+    payload = serialize_song(song, saved=saved)
+    payload["arrangement_status"] = arrangement_status(db, song)
+    return _attach_learning_progress(payload, db, current_user)
 
 @router.post("/{song_id}/save")
 def save_song(

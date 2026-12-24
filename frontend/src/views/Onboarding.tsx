@@ -11,7 +11,7 @@ const NEVER_PLAYED = 'I’ve never played before';
 const NO_PIANO = 'I don’t have a piano or keyboard';
 
 const STUDENT_STEPS = ['account', 'experience', 'piano', 'genres', 'goal', 'placement'] as const;
-const TEACHER_STEPS = ['account', 'experience', 'genres', 'goal'] as const;
+const TEACHER_STEPS = ['account'] as const;
 type Step = typeof STUDENT_STEPS[number] | typeof TEACHER_STEPS[number];
 
 interface Choice { title: string; description?: string }
@@ -35,6 +35,7 @@ export function Onboarding() {
   const navigate = useNavigate();
   const { profile, completeOnboarding } = useUser();
   const [index, setIndex] = useState(-1); // -1 = welcome screen
+  const [saveError, setSaveError] = useState(false);
   const [saving, setSaving] = useState(false);
   const [accountType, setAccountType] = useState<AccountType | null>(null);
   const [experience, setExperience] = useState<string | null>(null);
@@ -50,21 +51,27 @@ export function Onboarding() {
   const isTeacher = accountType === 'teacher';
   // Placement is offered only to students who have played before; it is never required.
   const steps: Step[] = isTeacher ? [...TEACHER_STEPS]
-    : STUDENT_STEPS.filter(step => step !== 'placement' || (experience !== null && experience !== NEVER_PLAYED));
+    : STUDENT_STEPS.filter(step => step !== 'placement' || (!profile.coursePreview && experience !== null && experience !== NEVER_PLAYED));
   const step = steps[index];
 
   const finish = async () => {
     setSaving(true);
     const type = accountType || 'student';
-    await completeOnboarding(type, {
-      pianoExperience: experience || '',
-      favoriteGenres: genres,
-      dailyPracticeGoal: goal || '',
-      defaultInstrument: isTeacher ? '' : piano === NO_PIANO ? 'On-screen piano' : piano || '',
-      metronomeVolume: 80,
-    }, isTeacher ? {} : { piano_access: piano, uses_on_screen_piano: piano === NO_PIANO });
+    try {
+      await completeOnboarding(type, {
+        pianoExperience: experience || '',
+        favoriteGenres: genres,
+        dailyPracticeGoal: goal || '',
+        defaultInstrument: isTeacher ? '' : piano === NO_PIANO ? 'On-screen piano' : piano || '',
+        metronomeVolume: 80,
+      }, isTeacher ? {} : { piano_access: piano, uses_on_screen_piano: piano === NO_PIANO });
+    } catch {
+      setSaving(false);
+      setSaveError(true);
+      return;
+    }
     if (type === 'teacher') navigate('/teacher');
-    else if (placement) navigate('/course/placement');
+    else if (experience !== NEVER_PLAYED && placement && !profile.coursePreview) navigate('/course/placement');
     else navigate('/dashboard');
   };
 
@@ -72,8 +79,8 @@ export function Onboarding() {
     switch (step) {
       case 'account': return accountType !== null;
       case 'experience': return experience !== null;
-      case 'piano': return piano !== null;
-      case 'genres': return genres.length > 0;
+      case 'piano':
+      case 'genres': return true;
       case 'goal': return goal !== null;
       case 'placement': return placement !== null;
       default: return false;
@@ -101,15 +108,13 @@ export function Onboarding() {
         ]}
         selected={accountType ? [accountType[0].toUpperCase() + accountType.slice(1)] : []}
         onSelect={title => setAccountType(title.toLowerCase() as AccountType)} />);
-      case 'experience': return screen('experience', isTeacher ? 'Target student level' : 'Your piano experience', <Options label="Experience"
-        choices={(isTeacher
-          ? ['Beginner Students', 'Intermediate Students', 'Advanced Students', 'All Skill Levels'].map(title => ({ title }))
-          : [
+      case 'experience': return screen('experience', 'Your piano experience', <Options label="Experience"
+        choices={[
             { title: NEVER_PLAYED, description: 'Start from the very first note.' },
             { title: 'Beginner', description: 'I know a few notes.' },
             { title: 'Intermediate', description: 'I can play simple songs with both hands.' },
             { title: 'Advanced', description: 'I can read sheet music.' },
-          ])}
+          ]}
         selected={experience ? [experience] : []} onSelect={setExperience} />);
       case 'piano': return screen('piano', 'Do you have a piano?', <Options label="Piano access"
         choices={[
@@ -118,18 +123,16 @@ export function Onboarding() {
           { title: NO_PIANO, description: 'No problem. You can learn everything on the on-screen piano.' },
         ]}
         selected={piano ? [piano] : []} onSelect={setPiano} />,
-        'Every lesson uses the on-screen piano. Play it with your mouse, touch, or your computer keyboard.');
+        'Optional. Every lesson includes an on-screen piano. Click, tap or use the laptop keys shown.');
       case 'genres': {
-        const list = isTeacher
-          ? ['Classical Piano', 'Modern & Jazz', 'Sight Reading', 'Music Theory', 'Pop Accompaniment', 'Technique Drills']
-          : ['Classical', 'Pop', 'Anime', 'Movie Soundtracks', 'Game Music', 'Jazz', 'Worship', 'Original Songs'];
-        return screen('genres', isTeacher ? 'Teaching focus' : 'What would you like to play?', <Options label="Genres" multi
+        const list = ['Classical', 'Pop', 'Anime', 'Movie Soundtracks', 'Game Music', 'Jazz', 'Worship', 'Original Songs'];
+        return screen('genres', 'What would you like to play?', <Options label="Genres" multi
           choices={list.map(title => ({ title }))} selected={genres}
           onSelect={title => setGenres(previous => previous.includes(title) ? previous.filter(item => item !== title) : [...previous, title])} />,
-          'Pick as many as you like.');
+          'Optional. Choose any you like or continue.');
       }
-      case 'goal': return screen('goal', isTeacher ? 'Studio roster size' : 'Daily practice goal', <Options label="Daily goal"
-        choices={(isTeacher ? ['1–5 Students', '5–15 Students', '15–30 Students', '30+ Students'] : ['10 minutes', '20 minutes', '30 minutes', '45 minutes', '60+ minutes']).map(title => ({ title }))}
+      case 'goal': return screen('goal', 'Daily practice goal', <Options label="Daily goal"
+        choices={['10 minutes', '20 minutes', '30 minutes', '45 minutes', '60+ minutes'].map(title => ({ title }))}
         selected={goal ? [goal] : []} onSelect={setGoal} />);
       case 'placement': return screen('placement', 'Skip what you already know?', <Options label="Placement check"
         choices={[
@@ -166,6 +169,7 @@ export function Onboarding() {
               : render()}
           </AnimatePresence>
         </div>
+        {saveError && <p role="alert">Could not save your setup. Try again.</p>}
         {index >= 0 && (
           <div className={styles.actions}>
             <Button variant="ghost" onClick={() => setIndex(value => value - 1)} disabled={saving}>Back</Button>

@@ -10,7 +10,7 @@ import { LearnModeWorkspace }    from '../components/Studio/LearnModeWorkspace';
 import { PracticeModeWorkspace } from '../components/Studio/PracticeModeWorkspace';
 import { PerformModeWorkspace }  from '../components/Studio/PerformModeWorkspace';
 import { practiceApi }           from '../api/practice';
-import { recordPracticeSession, studentClassroomApi } from '../api/classroom';
+import { studentClassroomApi } from '../api/classroom';
 import styles from './Studio.module.css';
 
 // ── Mode tab type ──────────────────────────────────────────────────────────
@@ -45,8 +45,11 @@ export function Studio() {
   // UI state
   const [globalMode,     setGlobalMode]     = useState<GlobalMode>('learn');
   const [activeMission,  setActiveMission]  = useState<PracticeMission | null>(null);
+  const [reviewedMission, setReviewedMission] = useState<string>();
+  const previewOnly = isJobMode || (curriculum?.arrangement_status !== 'validated' && !curriculum?.review_required);
+  const needsReview = previewOnly || (curriculum?.review_required && reviewedMission !== activeMission?.id);
   const [activeLevel,    setActiveLevel]    = useState<LearningLevel | null>(null);
-  const [sidebarOpen,    setSidebarOpen]    = useState(true);
+  const [sidebarOpen,    setSidebarOpen]    = useState(() => window.innerWidth >= 760);
   const completingMissionRef = useRef(false);
 
   // Derived
@@ -56,10 +59,14 @@ export function Studio() {
   const legacyPhases:   PracticePhase[]  = curriculum?.phases   ?? [];
 
   useEffect(() => {
+    let active = true;
     const fetchCurriculum = async () => {
       if (!routeId) { setError("No song ID found."); setIsLoading(false); return; }
       try {
         setIsLoading(true);
+        setReviewedMission(undefined);
+        setActiveMission(null);
+        setError(null);
         let curr: PracticeSessionResponse;
         let isJob = false;
 
@@ -76,18 +83,29 @@ export function Studio() {
           isJob = true;
         }
 
+        if (!active) return;
+        // A preview must include the detected bass and chords, without teaching inferred parts.
+        if (curr.arrangement_status === 'unverified' && !curr.review_required) {
+          const full = curr.levels?.flatMap(level => level.missions).find(m => m.type === 'performance');
+          const first = curr.levels?.[0];
+          if (first && full?.expectedEvents?.length) {
+            curr = { ...curr, levels: [{ ...first, missions: [{ ...full, title: 'Detected notes' }] }] };
+          }
+        }
         setIsJobMode(isJob);
         setCurriculum(curr);
 
         // Resume the persisted mission cursor when the learner reopens a song.
+        const assignedHand = searchParams.has('assignmentId')
+          ? ['right', 'left', 'both'][Number(searchParams.get('phase') || 1) - 1] : undefined;
         const resumed = (curr.levels ?? []).flatMap(level =>
           level.missions.map(mission => ({ level, mission }))
-        ).find(({ mission }) => mission.id === curr.current_mission_id);
+        ).find(({ mission }) => assignedHand ? mission.handMode === assignedHand : mission.id === curr.current_mission_id);
         const firstLevel = (curr.levels ?? [])[0];
         if (resumed) {
           setActiveMission(resumed.mission);
           setActiveLevel(resumed.level);
-          setGlobalMode(levelToMode(resumed.level.levelNumber));
+          setGlobalMode(assignedHand ? 'practice' : levelToMode(resumed.level.levelNumber));
         } else if (firstLevel?.missions?.[0]) {
           setActiveMission(firstLevel.missions[0]);
           setActiveLevel(firstLevel);
@@ -101,25 +119,27 @@ export function Studio() {
         if (!isJob) {
           try {
             const song = await getSongById(routeId);
-            if (song?.title) setSongTitle(song.title);
+            if (active && song?.title) setSongTitle(song.title);
           } catch { /* non-critical */ }
         } else {
           try {
             const jobStatus = await getPipelineStatus(routeId);
             if (jobStatus?.song_id) {
               const song = await getSongById(jobStatus.song_id);
-              if (song?.title) setSongTitle(song.title);
+              if (active && song?.title) setSongTitle(song.title);
             }
           } catch { /* non-critical */ }
         }
       } catch (err: any) {
+        if (!active) return;
         console.error(err);
         setError('Failed to load learning curriculum. ' + err.message);
       } finally {
-        setIsLoading(false);
+        if (active) setIsLoading(false);
       }
     };
-    fetchCurriculum();
+    const start = window.setTimeout(fetchCurriculum, 0);
+    return () => { active = false; window.clearTimeout(start); };
   }, [routeId]);
 
   // Modes change how the selected mission is practiced, not which mission is selected.
@@ -128,6 +148,7 @@ export function Studio() {
   };
 
   const handleMissionSelect = (mission: PracticeMission, level: LearningLevel) => {
+    if (window.innerWidth < 760) setSidebarOpen(false);
     setActiveMission(mission);
     setActiveLevel(level);
     setGlobalMode(levelToMode(level.levelNumber));
@@ -164,7 +185,7 @@ export function Studio() {
     return false;
   };
 
-  const handleMissionComplete = async (score?: number, recording?: Blob) => {
+  const handleMissionComplete = async (score?: number, recording?: Blob, sessionId?: string) => {
     if (!activeMission || !routeId || completingMissionRef.current) return;
     completingMissionRef.current = true;
     setProgressError(null);
@@ -172,20 +193,20 @@ export function Studio() {
     const assignmentId = searchParams.get('assignmentId');
     if (assignmentId) {
       try {
-        const session = await recordPracticeSession({
-          song_id: routeId,
-          phase: Number(searchParams.get('phase') || 1),
-          accuracy: Math.max(0, Math.min(100, score ?? 0)),
-        });
+        if (!sessionId) {
+          setGlobalMode('practice');
+          completingMissionRef.current = false;
+          return;
+        }
         if (globalMode === 'perform') {
           if (!recording) throw new Error('The performance recording is missing. Retry the performance to submit it.');
           await studentClassroomApi.submitAssignmentWithAudio(assignmentId, {
-            practice_session_id: session.id,
+            practice_session_id: sessionId,
             audio: recording,
           });
         } else {
           await studentClassroomApi.submitAssignment(assignmentId, {
-            practice_session_id: session.id,
+            practice_session_id: sessionId,
           });
         }
       } catch (err: any) {
@@ -198,7 +219,8 @@ export function Studio() {
     const isReplay = activeMission.status === 'completed' || activeMission.status === 'locked' ||
       Boolean(curriculum?.current_mission_id && activeMission.id !== curriculum.current_mission_id);
     if (isReplay) {
-      if (curriculum && !selectCurrentMission(curriculum)) {
+      if (assignmentId) navigate('/classes');
+      else if (curriculum && !selectCurrentMission(curriculum)) {
         alert('Congratulations! You have completed all levels!');
       }
       completingMissionRef.current = false;
@@ -218,7 +240,8 @@ export function Studio() {
             routeId,
             activeMission.id,
             'completed',
-            score
+            score,
+            reviewedMission
           );
     } catch (err: any) {
       if (err.response?.status === 409) {
@@ -246,8 +269,8 @@ export function Studio() {
       completingMissionRef.current = false;
       return;
     }
-    const hasNextMission = selectCurrentMission(updated);
-    if (!hasNextMission) {
+    if (assignmentId) navigate('/classes');
+    else if (!selectCurrentMission(updated)) {
       alert('Congratulations! You have completed all levels!');
     }
     completingMissionRef.current = false;
@@ -273,7 +296,7 @@ export function Studio() {
 
   // ── Workspace renderer ─────────────────────────────────────────────────
   const renderWorkspace = () => {
-    if (!activeMission || !routeId) return null;
+    if (!activeMission || !routeId) return <p>No playable score. <Link to="/upload">Upload MIDI</Link></p>;
     if (!activeMission.expectedEvents?.length) {
       return (
         <div style={{ minHeight: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '12px', padding: '32px', textAlign: 'center', color: 'var(--text-secondary)' }}>
@@ -282,6 +305,16 @@ export function Studio() {
         </div>
       );
     }
+    if (needsReview) return <>
+      <div style={{ padding: 16, textAlign: 'center' }}>
+        {previewOnly ? <p>Unverified notes · Preview only. Check the pitch and timing by ear. Use reviewed MIDI for scoring.</p> : <>
+        <p>{curriculum?.reviewed_phrase ? 'Your private arrangement · Check this part before scoring.' : 'Check the notes and timing. Practice scores apply only to your MIDI file.'}</p>
+        <button type="button" onClick={() => setReviewedMission(activeMission.id)}>Notes sound right</button></>}
+        {!previewOnly && ' · '}<Link to="/upload">{previewOnly ? 'Import corrected MIDI as a separate song' : 'Upload a corrected MIDI file'}</Link>
+      </div>
+      <LearnModeWorkspace key={activeMission.id} mission={activeMission} lyricAlignment={lyricAlignment}
+        draftId={curriculum?.editable_draft ? routeId : undefined} />
+    </>;
     const mode = levels.length > 0 ? globalMode : activeLevel?.learningMode ?? 'practice';
 
     if (mode === 'learn') {
@@ -298,11 +331,13 @@ export function Studio() {
     if (mode === 'perform') {
       return (
         <PerformModeWorkspace
+          assignmentId={searchParams.get('assignmentId') ?? undefined}
           key={activeMission.id}
           mission={activeMission}
           onComplete={handleMissionComplete}
           onExit={() => navigate('/library')}
           scoreTarget={isJobMode ? { jobId: routeId } : { songId: routeId }}
+          reviewedMission={reviewedMission}
           requiresAudio={Boolean(searchParams.get('assignmentId'))}
         />
       );
@@ -313,10 +348,12 @@ export function Studio() {
       <PracticeModeWorkspace
         key={activeMission.id}
         mission={activeMission}
+        reviewedMission={reviewedMission}
         lyricAlignment={lyricAlignment}
         phrases={phrases}
+        assignmentId={searchParams.get('assignmentId') ?? undefined}
         scoreTarget={isJobMode ? { jobId: routeId } : { songId: routeId }}
-        onComplete={handleMissionComplete}
+        onComplete={(score, sessionId) => handleMissionComplete(score, undefined, sessionId)}
       />
     );
   };
@@ -329,7 +366,7 @@ export function Studio() {
       {/* ── Left Sidebar ──────────────────────────────────────────────── */}
       {sidebarOpen && (
         <div style={{
-          width: '300px',
+          width: 'min(300px, 80vw)',
           borderRight: '1px solid var(--border-color)',
           background: 'var(--bg-elevated)',
           overflowY: 'auto',
@@ -359,6 +396,7 @@ export function Studio() {
                 return (
                   <button
                     key={mode}
+                    disabled={needsReview}
                     onClick={() => handleModeSwitch(mode)}
                     title={`${m.label} Mode`}
                     style={{
@@ -384,7 +422,7 @@ export function Studio() {
           {/* ── Mission List ─────────────────────────────────────────── */}
           <div style={{ flex: 1, padding: '16px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
             {hasNewCurriculum ? (
-              levels.map(level => (
+              levels.filter(level => level.missions.length).map(level => (
                   <div key={level.id}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '8px' }}>
                       <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
@@ -475,14 +513,15 @@ export function Studio() {
       )}
 
       {/* ── Main Workspace ───────────────────────────────────────────── */}
-      <div style={{ flex: 1, overflowY: 'auto', position: 'relative' }}>
+      <div style={{ flex: 1, minWidth: 0, overflowY: 'auto', position: 'relative' }}>
         {/* Toggle sidebar button */}
         <button
+          aria-label="Toggle lesson menu" aria-expanded={sidebarOpen}
           onClick={() => setSidebarOpen(o => !o)}
           style={{
             position: 'absolute',
-            top: '12px',
-            left: '12px',
+            top: '6px',
+            left: '6px',
             zIndex: 10,
             width: '32px',
             height: '32px',

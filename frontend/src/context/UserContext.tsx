@@ -22,6 +22,7 @@ export interface UserProfile {
   accountType: AccountType | null;
   activeRole: ActiveRole | null;
   isOnboardingComplete: boolean;
+  coursePreview?: string;
   role: string;
   authProvider: string;
   bio: string;
@@ -124,6 +125,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
           : null,
         activeRole: normalizeRole(data.role),
         isOnboardingComplete: data.onboarding_completed,
+        coursePreview: data.course_preview,
         bio: profileData?.bio || '',
         preferences: profileData ? {
           ...prev.preferences,
@@ -211,26 +213,22 @@ export function UserProvider({ children }: { children: ReactNode }) {
   };
 
   const completeOnboarding = async (type: AccountType, preferences: UserProfile['preferences'], learning: Record<string, unknown> = {}) => {
-    try {
-      const role = type === 'teacher' ? 'TEACHER' : 'STUDENT';
-      await apiClient.patch('/users/me', { role });
-      await apiClient.post('/users/complete-onboarding', {
-        skill_level: preferences.pianoExperience,
-        preferred_instrument: preferences.defaultInstrument,
-        daily_practice_goal: parseInt(String(preferences.dailyPracticeGoal || '').replace(/\D/g, '')) || 30,
-        preferred_genres: preferences.favoriteGenres,
-        learning_preferences: { ...learning, account_type: type },
-      });
-      updateProfile({
-        accountType: type,
-        activeRole: type === 'both' ? 'student' : type as ActiveRole,
-        role,
-        isOnboardingComplete: true,
-        preferences
-      });
-    } catch (error) {
-      console.error('Failed to complete onboarding:', error);
-    }
+    const role = type === 'teacher' ? 'TEACHER' : 'STUDENT';
+    await apiClient.patch('/users/me', { role });
+    await apiClient.post('/users/complete-onboarding', {
+      skill_level: preferences.pianoExperience,
+      preferred_instrument: preferences.defaultInstrument,
+      daily_practice_goal: parseInt(String(preferences.dailyPracticeGoal || '').replace(/\D/g, '')) || 30,
+      preferred_genres: preferences.favoriteGenres,
+      learning_preferences: { ...learning, account_type: type },
+    });
+    updateProfile({
+      accountType: type,
+      activeRole: type === 'both' ? 'student' : type as ActiveRole,
+      role,
+      isOnboardingComplete: true,
+      preferences
+    });
   };
 
   const refreshUser = async () => {

@@ -91,6 +91,15 @@ def test_update_lesson_non_owner_rejected():
     lesson_id = create_resp.json()["id"]
     
     t2_headers = get_auth_headers("david.chen@melodix.app", "teacher123")
+    student = get_auth_headers("student1@example.com", "student123")
+    for viewer in (student, t2_headers):
+        assert client.get(f"/lessons/{lesson_id}", headers=viewer).status_code == 404
+        assert client.get(f"/lessons/{create_resp.json()['slug']}", headers=viewer).status_code == 404
+        listing = client.get("/lessons", params={"search": unique_id}, headers=viewer)
+        assert listing.json()["total"] == 0
+        assert client.post(f"/lessons/{lesson_id}/progress", headers=viewer,
+                           json={"progress_percentage": 100}).status_code == 404
+    assert client.get(f"/lessons/{lesson_id}", headers=t1_headers).status_code == 200
     patch_resp = client.patch(f"/lessons/{lesson_id}", headers=t2_headers, json={"title": "Hacked"})
     assert patch_resp.status_code == 403
 

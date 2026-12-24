@@ -5,12 +5,23 @@ import { motion } from 'framer-motion';
 import { Button } from '../components/Button';
 import styles from './Upload.module.css';
 import { importSongFile } from '../api/audio';
+import { importJobsApi } from '../api/importJobs';
+import { RecentConversions } from '../components/Upload/RecentConversions';
 
 export function Upload() {
   const navigate = useNavigate();
+  const picker = React.useRef<HTMLInputElement>(null);
+  const browse = (accept: string) => {
+    if (!picker.current) return;
+    picker.current.accept = accept;
+    picker.current.click();
+  };
+  const [piano, setPiano] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [startedJob, setStartedJob] = useState<string | null>(null);
+  const [jobsVersion, setJobsVersion] = useState(0);
 
   const handleDrag = (e: React.DragEvent) => {
     e.preventDefault();
@@ -33,7 +44,9 @@ export function Upload() {
 
   const handleFileInput = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
-      await handleFileUpload(e.target.files[0]);
+      const file = e.target.files[0];
+      e.target.value = '';
+      await handleFileUpload(file);
     }
   };
 
@@ -41,7 +54,14 @@ export function Upload() {
     try {
       setIsUploading(true);
       setError(null);
-      const res = await importSongFile(file);
+      if (/\.(mp3|wav|flac|ogg|m4a)$/i.test(file.name)) {
+        // Recordings convert in the background; the list below follows the job and opens the song.
+        const job = await importJobsApi.start(file, piano);
+        setStartedJob(job.job_id);
+        setJobsVersion(version => version + 1);
+        return;
+      }
+      const res = await importSongFile(file, piano);
       navigate(`/studio/${res.song_id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Upload failed.');
@@ -72,22 +92,34 @@ export function Upload() {
         <h3 className={styles.uploadTitle}>Drag & drop your file here</h3>
         <p className={styles.uploadDesc}>
           {isUploading
-            ? 'Turning your song into piano notes. A recording can take a minute or two.'
-            : 'Upload a recording (MP3, WAV, M4A) or a MIDI / MusicXML file. We turn it into notes you can play.'}
+            ? 'Uploading…'
+            : 'Use audio you have permission to use. A recording creates an ungraded draft that can miss notes or rests. For scoring, import MIDI and review the notes in Studio.'}
         </p>
         
+        <label>
+          <input type="checkbox" checked={piano} disabled={isUploading}
+            onChange={e => setPiano(e.target.checked)} />
+          Piano-only recording · Keep chords
+        </label>
         <input 
           type="file" 
-          id="file-upload" 
+          ref={picker}
           style={{ display: 'none' }} 
           onChange={handleFileInput}
           accept=".mid,.midi,.xml,.musicxml,.mp3,.wav,.flac,.ogg,.m4a"
         />
-        <Button variant="secondary" onClick={() => document.getElementById('file-upload')?.click()} disabled={isUploading}>
-          {isUploading ? 'Transcribing…' : 'Browse Files'}
-        </Button>
+        <div className={styles.fileChoices}>
+          <Button variant="secondary" onClick={() => browse('.mp3,.wav,.flac,.ogg,.m4a')} disabled={isUploading}>
+            Preview recording
+          </Button>
+          <Button variant="secondary" onClick={() => browse('.mid,.midi,.xml,.musicxml')} disabled={isUploading}>
+            Import MIDI or MusicXML
+          </Button>
+        </div>
         {error && <p role="alert" className={styles.uploadDesc}>{error}</p>}
       </div>
+
+      <RecentConversions openWhenReady={startedJob} refreshKey={jobsVersion} />
 
     </motion.div>
   );

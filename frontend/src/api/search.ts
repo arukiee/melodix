@@ -1,6 +1,15 @@
 import { apiClient } from './client';
 
+export type ArrangementStatus = 'validated' | 'unverified' | 'unavailable';
+
+export const arrangementLabels = {
+  validated: 'Verified teaching excerpt',
+  unverified: 'Unverified arrangement',
+  unavailable: 'No verified arrangement',
+};
+
 export interface SearchResult {
+  arrangement_status?: ArrangementStatus;
   id: string;
   title: string;
   artist: string;

@@ -191,7 +191,7 @@ RHYTHM_SKILLS = {
 def skill_mastery(db: Session, user_id, now: datetime) -> dict:
     """Compute mastery for observed notes and rhythm drills from their most recent answers."""
     answers = defaultdict(list)
-    for attempt, lesson_slug in db.query(CourseLessonAttempt, CurriculumLesson.slug).join(
+    for attempt, lesson_slug in db.query(CourseLessonAttempt, CurriculumLesson.slug).outerjoin(
         CurriculumLesson, CurriculumLesson.id == CourseLessonAttempt.lesson_id
     ).filter(CourseLessonAttempt.user_id == user_id).order_by(CourseLessonAttempt.id):
         if attempt.target_note == "rhythm" and attempt.step in {"rhythm_tap", "placement", "review", "review_complete"}:

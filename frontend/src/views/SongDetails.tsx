@@ -1,12 +1,15 @@
 import { useNavigate, useParams, Link } from 'react-router-dom';
+import { arrangementLabels, type ArrangementStatus } from '../api/search';
 import { ArrowLeft } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Button } from '../components/Button';
 import { apiClient } from '../api/client';
+import { songNotesApi } from '../api/songNotes';
 import styles from './SongDetails.module.css';
 
 interface SongDetailData {
+  arrangement_status?: ArrangementStatus;
   id: string;
   title: string;
   composer?: string;
@@ -24,6 +27,15 @@ export function SongDetails() {
   const [song, setSong] = useState<SongDetailData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Only the owner of a converted song gets its notes back, which is what lets them edit it.
+  const [editable, setEditable] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    setEditable(false);
+    if (songId) songNotesApi.get(songId).then(() => { if (active) setEditable(true); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [songId]);
 
   useEffect(() => {
     const fetchSong = async () => {
@@ -77,6 +89,16 @@ export function SongDetails() {
   const artworkUrl = song.thumbnail_url || 'https://images.unsplash.com/photo-1520523839897-bd0b52f945a0?q=80&w=300&auto=format&fit=crop';
   const skills = song.learning_objectives ?? [];
 
+  const deleteSong = async () => {
+    if (!songId || !window.confirm('Delete this song and its notes? Your practice history stays, but the song will be gone.')) return;
+    try {
+      await songNotesApi.remove(songId);
+      navigate('/library');
+    } catch {
+      setError('Could not delete the song. Try again.');
+    }
+  };
+
   const handleStartPractice = () => {
     if (!songId) return;
     navigate(`/studio/${songId}`);
@@ -99,14 +121,17 @@ export function SongDetails() {
         <div className={styles.info}>
           <h1 className={styles.title}>{songTitle}</h1>
           <p className={styles.composer}>{composer}</p>
+          {song.arrangement_status && <p>{arrangementLabels[song.arrangement_status]}</p>}
           
           <div className={styles.actions}>
             <Button 
               variant="primary" 
-              onClick={handleStartPractice}
+              onClick={song.arrangement_status === 'unavailable' ? () => navigate('/upload') : handleStartPractice}
             >
-              Start learning
+              {song.arrangement_status === 'unavailable' ? 'Upload MIDI' : song.arrangement_status === 'unverified' ? 'Review notes' : 'Start learning'}
             </Button>
+            {editable && <Button variant="secondary" onClick={() => navigate(`/song/${songId}/edit`)}>Edit notes</Button>}
+            {editable && <Button variant="ghost" onClick={() => void deleteSong()}>Delete song</Button>}
           </div>
 
           <div className={styles.metadataGrid}>

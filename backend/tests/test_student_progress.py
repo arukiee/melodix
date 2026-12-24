@@ -1,18 +1,12 @@
 import uuid
-import pytest
 from fastapi.testclient import TestClient
 from app.factory import create_app
-from app.models.user import User
-from app.models.song import Song
-from app.core.database import SessionLocal
 
-def test_student_progress_endpoints():
+def test_student_progress_endpoints(ode_attempt):
     app = create_app()
     client = TestClient(app)
 
-    db = SessionLocal()
-    song = db.query(Song).first()
-    assert song is not None, "A song must exist"
+    song_id, attempt = ode_attempt
 
     # Register and login test user
     email = f"student_{uuid.uuid4()}@example.com"
@@ -27,25 +21,20 @@ def test_student_progress_endpoints():
 
     # Record 3 sessions to test rolling average & mastery
     for i in range(3):
-        rec_res = client.post("/students/me/sessions", headers=headers, json={
-            "song_id": str(song.id),
-            "phase": 1,
-            "accuracy": 92.0,
-            "pitch_score": 95.0,
-            "rhythm_score": 90.0,
-            "bpm": song.bpm or 100,
-            "target_bpm": song.bpm or 100,
-            "duration_seconds": 60
-        })
-        assert rec_res.status_code == 201, rec_res.text
-        data = rec_res.json()
-        assert data["accuracy"] == 92.0
+        rec_res = client.post("/api/v1/practice/score", headers=headers,
+                              json=attempt(client, headers, full_speed=True))
+        assert rec_res.status_code == 200, rec_res.text
+        assert rec_res.json()["segment"]["accuracy_score"] == 1
+
+    review = client.post("/api/v1/practice/adaptive", params={"song_id": song_id}, headers=headers)
+    assert review.status_code == 200, review.text
+    assert review.json()["patterns"]["enough_data"]
 
     # Get stats
     stats_res = client.get("/students/me/stats", headers=headers)
     assert stats_res.status_code == 200
     stats = stats_res.json()
-    assert stats["total_sessions"] >= 3
+    assert stats["total_sessions"] == 3
     assert stats["total_xp"] > 0
     assert stats["level"] >= 1
 
@@ -54,10 +43,8 @@ def test_student_progress_endpoints():
     assert prog_res.status_code == 200
     prog = prog_res.json()
     assert len(prog) >= 1
-    song_p = next((p for p in prog if p["song_id"] == str(song.id)), None)
+    song_p = next((p for p in prog if p["song_id"] == song_id), None)
     assert song_p is not None
     phase1 = next(ph for ph in song_p["phases"] if ph["phase"] == 1)
     assert phase1["mastered"] is True
-    assert phase1["accuracy"] == 92.0
-
-    db.close()
+    assert phase1["accuracy"] == 100.0

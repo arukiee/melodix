@@ -24,8 +24,11 @@ from .api.discovery import router as discovery_router
 from .api.teacher import router as teacher_router
 from .api.student_progress import router as student_progress_router
 from .api.student_classroom import router as student_classroom_router
+from .api.doubts import student_router as doubts_student_router, teacher_router as doubts_teacher_router
 from .api.course import router as course_router
 from .api.progress_mistakes import router as progress_mistakes_router
+from .api.song_notes import router as song_notes_router
+from .api.import_jobs import router as import_jobs_router
 
 logger = logging.getLogger("melodix.factory")
 
@@ -43,12 +46,18 @@ def create_app() -> FastAPI:
         lifespan=lifespan
     )
 
+    origin = settings.FRONTEND_ORIGIN
+    if settings.ENVIRONMENT == "production" and not origin:
+        raise ValueError("Set FRONTEND_ORIGIN to the public frontend origin, including the scheme.")
+    if origin and (origin.path != "/" or origin.query or origin.fragment or origin.username or origin.password):
+        raise ValueError("FRONTEND_ORIGIN must contain only scheme, host and optional port.")
+
     # Add Middleware
     app.add_middleware(RequestIDMiddleware)
     app.add_middleware(StructuredLoggingMiddleware)
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=[str(origin).rstrip("/") if origin else "*"],
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -73,7 +82,11 @@ def create_app() -> FastAPI:
     app.include_router(teacher_router)
     app.include_router(student_progress_router)
     app.include_router(student_classroom_router)
+    app.include_router(doubts_student_router)
+    app.include_router(doubts_teacher_router)
     app.include_router(course_router, prefix="/api/v1")
     app.include_router(progress_mistakes_router, prefix="/api/v1")
+    app.include_router(song_notes_router)
+    app.include_router(import_jobs_router)
 
     return app

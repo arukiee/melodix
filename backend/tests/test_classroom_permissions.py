@@ -21,6 +21,8 @@ def test_roles_and_teacher_ownership():
     try:
         student = headers(db, "student1@melodix.app")
         assert client.get("/teacher/dashboard", headers=student).status_code == 403
+        assert client.patch("/users/me", json={"role": "ADMIN"}, headers=student).status_code == 403
+        assert client.get("/users/me", headers=student).json()["role"] == "STUDENT"
         admin = headers(db, "admin@melodix.app")
         assert client.get("/students/me/classes", headers=admin).status_code == 403
         teacher = headers(db, "teacher@melodix.app")
@@ -37,7 +39,10 @@ def test_roles_and_teacher_ownership():
 def test_join_errors_are_generic_and_rate_limited():
     db = SessionLocal()
     try:
-        student = headers(db, "student6@melodix.app")
+        # Exhaust only this student's join budget, independent of dashboard scenarios.
+        db.add(User(email="join-limit@example.com", full_name="Join Limit", role="STUDENT"))
+        db.commit()
+        student = headers(db, "join-limit@example.com")
         invalid = client.post("/students/me/classes/join", json={"join_code": "nope"}, headers=student)
         disabled = db.query(Classroom).filter(Classroom.join_code == "INT101").one()
         disabled.join_code_enabled = False

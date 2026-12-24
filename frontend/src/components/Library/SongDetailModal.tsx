@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
-import { X, Play, Loader, Music, AlertCircle } from 'lucide-react';
+import React from 'react';
+import { X, Play, Music } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { searchApi, type SearchResult } from '../../api/search';
+import { arrangementLabels, type SearchResult } from '../../api/search';
 
 interface Props {
   song: SearchResult;
@@ -9,32 +9,17 @@ interface Props {
 }
 
 export const SongDetailModal: React.FC<Props> = ({ song, onClose }) => {
-  const [importing, setImporting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const navigate = useNavigate();
 
-  const handleImport = async () => {
-    setImporting(true);
-    setError(null);
-    try {
-      const res = await searchApi.selectTrack(song);
-      if (!res.success || !res.song_id) {
-        throw new Error(res.message || "Failed to select song");
-      }
-      
-      const songId = res.song_id;
-
-      if (res.processing_job_id) {
-        navigate(`/processing/${res.processing_job_id}`);
-      } else {
-        navigate(`/song/${songId}`);
-      }
+  const unavailable = song.provider !== 'Local Library' || song.arrangement_status === 'unavailable';
+  const handleImport = () => {
+    if (unavailable) {
+      navigate('/upload');
       onClose();
-    } catch (err: any) {
-      setError(err.response?.data?.detail || err.message || "Failed to process song");
-    } finally {
-      setImporting(false);
+      return;
     }
+    navigate(`/song/${encodeURIComponent(song.id)}`);
+    onClose();
   };
 
   return (
@@ -92,17 +77,10 @@ export const SongDetailModal: React.FC<Props> = ({ song, onClose }) => {
             </div>
           </div>
 
-          {/* Error Banner */}
-          {error && (
-            <div role="alert" style={{ padding: '16px', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#ef4444', borderRadius: '8px', marginBottom: '20px', display: 'flex', alignItems: 'flex-start', gap: '8px', lineHeight: 1.4 }}>
-              <AlertCircle size={18} style={{ flexShrink: 0, marginTop: '2px' }} />
-              <span style={{ fontSize: '0.9rem' }}>{error}</span>
-            </div>
-          )}
-
+          <p>{song.provider} · {arrangementLabels[song.arrangement_status ?? 'unavailable']}</p>
+          {unavailable && <p>This listing has no checked piano score. Upload a recording you have permission to use for a melody preview, or a checked MIDI file for practice.</p>}
           <button
             onClick={handleImport}
-            disabled={importing}
             style={{
                 width: '100%',
                 padding: '14px',
@@ -112,17 +90,17 @@ export const SongDetailModal: React.FC<Props> = ({ song, onClose }) => {
                 borderRadius: '8px',
                 fontSize: '1rem',
                 fontWeight: '600',
-                cursor: importing ? 'not-allowed' : 'pointer',
+                cursor: 'pointer',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: '8px',
                 transition: 'opacity 0.2s ease',
-                opacity: importing ? 0.7 : 1
+
             }}
           >
-            {importing ? <Loader size={20} className="spin" /> : <Play size={20} />}
-            {importing ? 'Turning the song into piano notes (can take a minute or two)...' : 'Use this song'}
+            <Play size={20} />
+            {unavailable ? 'Upload recording or MIDI' : 'Use this song'}
           </button>
         </div>
       </div>

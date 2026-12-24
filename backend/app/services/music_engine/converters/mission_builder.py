@@ -7,9 +7,10 @@ class MissionBuilder:
         Creates learning path mission blocks for the imported song package.
         """
         song_notes = [n["note"] for n in parsed_data.get("notes", [])]
+        right = [n["note"] for n in parsed_data["notes"] if n.get("hand") != "LEFT"]
         target_bpm = parsed_data.get("bpm", 60)
         
-        return [
+        missions = [
             {
                 "id": "auto-m1",
                 "title": "Listen & Clapping Rhythm",
@@ -25,7 +26,7 @@ class MissionBuilder:
                 "bpm": target_bpm - 10,
                 "learningGoal": "Learn step intervals separately.",
                 "xpReward": 25,
-                "expectedNotes": song_notes[:8] if len(song_notes) >= 8 else song_notes
+                "expectedNotes": right[:8]
             },
             {
                 "id": "auto-m3",
@@ -37,3 +38,6 @@ class MissionBuilder:
                 "expectedNotes": song_notes
             }
         ]
+        if song_notes and "beat" in parsed_data["notes"][0]:
+            missions[-1]["timedNotes"] = parsed_data["notes"]
+        return missions

@@ -11,6 +11,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 import uuid
 from typing import Any
+from types import SimpleNamespace
 
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
@@ -164,8 +165,14 @@ def _record_performance_history(
     _record_performance_history_for_song(state, job.song_id, score)
 
 
+def scored_attempt(db: Session, user_id: uuid.UUID, song_id: uuid.UUID, session_id: uuid.UUID):
+    state = db.query(StudentLearningState).filter_by(user_id=user_id).first()
+    bands = (state.performance_history or {}).get(str(song_id), {}) if state else {}
+    return next((row for history in bands.values() for row in history if row.get("session_id") == str(session_id)), None)
+
+
 def _record_performance_history_for_song(
-    state: StudentLearningState, song_id: uuid.UUID, score: dict[str, Any]
+    state: StudentLearningState, song_id: uuid.UUID, score: dict[str, Any], evidence: dict | None = None,
 ) -> None:
     history = dict(state.performance_history or {})
     song_key = str(song_id)
@@ -180,6 +187,7 @@ def _record_performance_history_for_song(
             "mission_id": score.get("mission_id"),
             "attempt": score.get("attempt"),
             "date": score.get("timestamp") or _now(),
+            **(evidence or {}),
         }
     )
     by_difficulty[band] = band_history[-20:]
@@ -253,6 +261,7 @@ def curriculum_for_job(db: Session, job_id: uuid.UUID) -> tuple[ProcessingJob, d
     bpm = job.provenance.tempo_value if job.provenance and job.provenance.tempo_value else 100.0
     sections = MusicStructureEngine.analyze_structure(notes, bpm)
     curriculum = LearningPlanGenerator.generate_curriculum(sections, bpm)
+    curriculum["arrangement_status"] = "unverified" if notes else "unavailable"
     return job, _stabilize_ids(curriculum, job_id, song_id=job.song_id)
 
 
@@ -267,11 +276,27 @@ def _get_song_notes(db: Session, song: Song) -> list[Any]:
     if job and job.transcription and job.transcription.notes:
         notes = [n for n in job.transcription.notes if getattr(n, "validation_action", None) != "DISCARD"]
         if notes:
+            # Older public seeds flattened holds. Preserve existing note IDs and saved history.
+            if song.is_public and job.transcription.model_name == "seeded_melody":
+                from app.db.seed_notes import SONG_DEFINITIONS, bar_position, seed_timeline
+                score = next((s for s in SONG_DEFINITIONS if s["title"] == song.title and s["artist"] == song.artist and "beats" in s), None)
+                if score and [n.midi_number for n in notes] == score["notes"]:
+                    return [SimpleNamespace(id=n.id, note_name=n.note_name, midi_number=n.midi_number,
+                            sequence_index=n.sequence_index, hand=n.hand, start_time=start, end_time=start + length, duration=length,
+                            measure_number=bar_position(score, beat)[0], beat_position=bar_position(score, beat)[1])
+                            for n, (start, length, beat) in zip(notes, seed_timeline(score))]
             return notes
 
-    from app.services.music_engine.transcription_service import midi_to_note_name
     bpm = float(song.bpm or 80.0)
     beat_dur = 60.0 / bpm
+
+    for mission in song.missions or []:
+        if isinstance(mission, dict) and mission.get("timedNotes"):
+            return [SimpleNamespace(
+                note_name=n["note"], midi_number=n["midi"], hand=n["hand"],
+                start_time=n["beat"] * beat_dur, duration=n["duration"] * beat_dur,
+                end_time=(n["beat"] + n["duration"]) * beat_dur, validation_action="KEEP",
+            ) for n in mission["timedNotes"]]
 
     notes_list: list[tuple[str, float, float]] = []
     if song.missions:
@@ -299,7 +324,6 @@ def get_easy_key_notes(db: Session, song: Song) -> list[Any] | None:
     None when the song has no learnable levels (hand-seeded songs). Each note keeps its source note's id,
     so practice results still link to the song note.
     """
-    from types import SimpleNamespace
 
     from app.models.difficulty_note import DifficultyNote
     from app.models.difficulty_variant import DifficultyVariant
@@ -335,6 +359,35 @@ def get_easy_key_notes(db: Session, song: Song) -> list[Any] | None:
             for row in sorted(rows, key=lambda row: (row.start_time, row.midi_number))]
 
 
+def arrangement_status(db: Session, song: Song, notes=None) -> str:
+    """Validate the teaching excerpt, never a recording inferred from its title."""
+    from app.db.seed_notes import SONG_DEFINITIONS, midi_to_name, seed_timeline
+
+    if notes is None:
+        notes = _get_song_notes(db, song)
+    if not notes:
+        return "unavailable"
+    if not song.is_public:
+        from app.api.song_notes import owner_checked
+        # The owner corrected the converted notes in the note editor and marked them right.
+        return "validated" if owner_checked(db, song) else "unverified"
+    seed = next((s for s in SONG_DEFINITIONS if s["title"] == song.title
+                 and s["artist"] == song.artist and s["bpm"] == song.bpm), None)
+    if not seed or len(notes) != len(seed["notes"]):
+        return "unverified"
+    for n, pitch, (start, duration, _) in zip(notes, seed["notes"], seed_timeline(seed)):
+        if (getattr(n, "midi_number", None) != pitch or n.note_name != midi_to_name(pitch)
+                or not abs(n.start_time - start) < 0.001 or not abs(n.duration - duration) < 0.001
+                or not abs(n.end_time - start - duration) < 0.001):
+            return "unverified"
+    return "validated"
+
+
+def reviewable_midi(song: Song) -> bool:
+    return (not song.is_public and song.educational_category == "Imported" and song.source_type == "MIDI"
+            and any(isinstance(m, dict) and m.get("timedNotes") for m in song.missions or []))
+
+
 def curriculum_for_song(db: Session, song_id: uuid.UUID) -> tuple[Song, dict[str, Any]]:
     """Build curriculum directly from a stored catalog song without requiring an ephemeral job ID."""
     song = db.query(Song).filter(Song.id == song_id).first()
@@ -346,7 +399,12 @@ def curriculum_for_song(db: Session, song_id: uuid.UUID) -> tuple[Song, dict[str
     def build(notes):
         return LearningPlanGenerator.generate_curriculum(MusicStructureEngine.analyze_structure(notes, bpm), bpm)
 
-    curriculum = build(_get_song_notes(db, song))
+    notes = _get_song_notes(db, song)
+    correction = next((m for m in song.missions or [] if isinstance(m, dict) and m.get("correction")), None)
+    if correction and reviewable_midi(song):
+        curriculum = LearningPlanGenerator.reviewed_phrase(notes, bpm, correction["timedNotes"])
+    else:
+        curriculum = build(notes)
     easy_notes = get_easy_key_notes(db, song)
     if easy_notes:
         # Stages 1-7 (levels 1-4) in the easy key; stage 8, the full song, stays in the original key.
@@ -354,6 +412,8 @@ def curriculum_for_song(db: Session, song_id: uuid.UUID) -> tuple[Song, dict[str
         curriculum = build(easy_notes)
         curriculum["levels"][4] = original_full_song
         curriculum["phases"][-1]["missions"] = original_full_song["missions"]
+    curriculum["arrangement_status"] = arrangement_status(db, song, notes)
+    curriculum["review_required"] = reviewable_midi(song)
     stabilized = _stabilize_ids(curriculum, song.id, song_id=song.id)
     return song, stabilized
 
@@ -392,7 +452,7 @@ def complete_job_mission(
         session["attempts"] = attempts
     scores = dict(session.get("mission_scores") or {})
     existing = dict(scores.get(mission_id) or {})
-    effective_score = score if score is not None else existing.get("overall_score", 100.0)
+    effective_score = existing.get("overall_score")
     scores[mission_id] = {
         **existing,
         "song_id": str(job.song_id) if job.song_id else None,
@@ -459,6 +519,8 @@ def start_song_session(db: Session, user_id: uuid.UUID, song_id: uuid.UUID) -> d
     state = _get_or_create_state(db, user_id)
     session = _song_session(state, song)
     result = apply_progress(curriculum, session)
+    from app.api.song_notes import recording_draft
+    result["editable_draft"] = song.created_by == user_id and not song.is_public and recording_draft(song)
     session["updated_at"] = _now()
     _persist_song_session(state, song, session)
     _save_song_summary_by_id(db, user_id, song.id, result["overall_progress"], result["overall_progress"] >= 100)
@@ -489,7 +551,7 @@ def complete_song_mission(
         session["attempts"] = attempts
     scores = dict(session.get("mission_scores") or {})
     existing = dict(scores.get(mission_id) or {})
-    effective_score = score if score is not None else existing.get("overall_score", 100.0)
+    effective_score = existing.get("overall_score")
     scores[mission_id] = {
         **existing,
         "song_id": str(song.id),
@@ -503,7 +565,7 @@ def complete_song_mission(
         "timestamp": _now(),
     }
     session["mission_scores"] = scores
-    _record_performance_history_for_song(state, song.id, scores[mission_id])
+    # Untimed Learn completion moves the cursor without inventing an official grade.
     result = apply_progress(curriculum, session)
     session["updated_at"] = _now()
     _persist_song_session(state, song, session)
@@ -520,6 +582,7 @@ def record_song_score(
     pitch_accuracy: float,
     timing_accuracy: float,
     overall_score: float,
+    evidence: dict,
 ) -> dict[str, Any]:
     """Persist segment score against song practice session."""
     song, curriculum = curriculum_for_song(db, song_id)
@@ -534,6 +597,7 @@ def record_song_score(
     completed = mission_id in set(session.get("completed_mission_ids") or [])
     scores[mission_id] = {
         "song_id": str(song.id),
+        "session_id": evidence["session_id"],
         "student_id": str(user_id),
         "lesson_id": str(song.id),
         "phase_id": next(level["id"] for level, mission in ordered if mission["id"] == mission_id),
@@ -549,7 +613,7 @@ def record_song_score(
     session["attempts"] = attempts
     session["mission_scores"] = scores
     session["updated_at"] = _now()
-    _record_performance_history_for_song(state, song.id, scores[mission_id])
+    _record_performance_history_for_song(state, song.id, scores[mission_id], evidence)
     result = apply_progress(curriculum, session)
     _persist_song_session(state, song, session)
     _save_song_summary_by_id(db, user_id, song.id, result["overall_progress"], result["overall_progress"] >= 100)

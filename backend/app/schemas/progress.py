@@ -1,6 +1,7 @@
 """Pydantic schemas for PracticeSession and SongProgress APIs."""
 
 from datetime import datetime
+from uuid import UUID
 from typing import List, Optional
 from pydantic import BaseModel, Field
 
@@ -8,7 +9,7 @@ from pydantic import BaseModel, Field
 # --- PracticeSession ---
 
 class PracticeSessionCreate(BaseModel):
-    song_id: str
+    song_id: UUID
     phase: int = Field(ge=1, le=3)
     accuracy: float = Field(ge=0, le=100)
     pitch_score: Optional[float] = Field(None, ge=0, le=100)
@@ -115,6 +116,8 @@ class AssignmentOut(BaseModel):
 
 
 class SubmissionOut(BaseModel):
+    student_question: Optional[str] = None
+    teacher_reply: Optional[str] = None
     id: str
     assignment_id: str
     student_id: str
@@ -127,10 +130,12 @@ class SubmissionOut(BaseModel):
     has_audio: bool = False
     submitted_at: Optional[datetime] = None
     graded_at: Optional[datetime] = None
+    coach_review: Optional[str] = None
 
     model_config = {"from_attributes": True}
 
 
 class SubmissionGrade(BaseModel):
-    teacher_grade: Optional[str] = None
+    teacher_reply: Optional[str] = Field(None, max_length=1000, pattern=r"\S")
+    teacher_grade: Optional[str] = Field(None, max_length=10)
     teacher_feedback: Optional[str] = None

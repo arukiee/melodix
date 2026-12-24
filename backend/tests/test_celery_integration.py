@@ -1,4 +1,3 @@
-import pytest
 from fastapi.testclient import TestClient
 from main import app
 from app.celery_app import celery_app
@@ -6,13 +5,12 @@ from app.tasks.maintenance.health_check import health_check
 
 client = TestClient(app)
 
-def test_celery_health_endpoint():
-    response = client.get("/api/v1/celery/health")
+def test_broker_and_worker_ready():
+    response = client.get("/health/ready")
     assert response.status_code == 200
-    data = response.json()
-    assert data["status"] == "ok"
-    assert isinstance(data.get("workers"), int)
-    assert data.get("broker") == "connected"
+    assert response.json()["services"]["redis"]["status"] == "up"
+    workers = celery_app.control.inspect(timeout=3).ping()
+    assert workers and all(worker["ok"] == "pong" for worker in workers.values())
 
 def test_maintenance_health_check_task():
     # Dispatch the task asynchronously and wait for the result
