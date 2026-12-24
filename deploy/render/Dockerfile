@@ -5,7 +5,8 @@ RUN npm ci
 COPY frontend/tsconfig*.json frontend/vite.config.ts frontend/index.html ./
 COPY frontend/src src
 COPY frontend/public public
-RUN VITE_API_URL=/backend npm run build
+# Public ID; must match GOOGLE_CLIENT_ID in backend/app/core/config.py, which verifies the sign-in.
+RUN VITE_API_URL=/backend VITE_GOOGLE_CLIENT_ID=955427255350-j8d7eg83h21uf67jmrdja42bgg17jofj.apps.googleusercontent.com npm run build
 
 FROM python:3.12-slim
 WORKDIR /srv
