@@ -6,6 +6,7 @@ from sqlalchemy import or_, and_, func
 from app.services.music_engine.practice_session_service import arrangement_status
 
 from app.api.deps import get_current_active_teacher, get_current_user
+from app.api.song_notes import PROGRAM
 from app.core.database import get_db
 from app.models.song import Song
 from app.models.user import User
@@ -377,7 +378,7 @@ def assign_song_to_class(
     song = db.query(Song).filter(Song.id == song_id).first()
     if not song or not (song.is_public or song.created_by == current_user.id):
         raise HTTPException(status_code=404, detail="Song not found")
-    if song.educational_category == "Transcribed":
+    if song.educational_category in ("Transcribed", PROGRAM):
         raise HTTPException(status_code=403, detail="Songs made from a recording stay private to the person who uploaded it.")
 
     classroom = None

@@ -10,6 +10,8 @@ import { LearnModeWorkspace }    from '../components/Studio/LearnModeWorkspace';
 import { PracticeModeWorkspace } from '../components/Studio/PracticeModeWorkspace';
 import { PerformModeWorkspace }  from '../components/Studio/PerformModeWorkspace';
 import { practiceApi }           from '../api/practice';
+import { Button } from '../components/Button';
+import { songNotesApi } from '../api/songNotes';
 import { studentClassroomApi } from '../api/classroom';
 import styles from './Studio.module.css';
 
@@ -50,6 +52,7 @@ export function Studio() {
   const needsReview = previewOnly || (curriculum?.review_required && reviewedMission !== activeMission?.id);
   const [activeLevel,    setActiveLevel]    = useState<LearningLevel | null>(null);
   const [sidebarOpen,    setSidebarOpen]    = useState(() => window.innerWidth >= 760);
+  const [makingProgram,  setMakingProgram]  = useState(false);
   const completingMissionRef = useRef(false);
 
   // Derived
@@ -141,6 +144,17 @@ export function Studio() {
     const start = window.setTimeout(fetchCurriculum, 0);
     return () => { active = false; window.clearTimeout(start); };
   }, [routeId]);
+
+  const makeProgram = async () => {
+    if (!routeId) return;
+    setMakingProgram(true);
+    try {
+      navigate(`/song/${(await songNotesApi.makeProgram(routeId)).song_id}/edit`);
+    } catch (err: any) {
+      setProgressError(err.response?.data?.detail ?? 'Could not make the learning program. Please try again.');
+      setMakingProgram(false);
+    }
+  };
 
   // Modes change how the selected mission is practiced, not which mission is selected.
   const handleModeSwitch = (mode: GlobalMode) => {
@@ -306,11 +320,14 @@ export function Studio() {
       );
     }
     if (needsReview) return <>
-      <div style={{ padding: 16, textAlign: 'center' }}>
-        {previewOnly ? <p>Unverified notes · Preview only. Check the pitch and timing by ear. Use reviewed MIDI for scoring.</p> : <>
+      <div style={{ padding: '16px 56px', textAlign: 'center' }}>
+        {curriculum?.editable_draft ? <>
+          <p>These notes came from your recording and may have mistakes. Check them once and Melodix turns the song into a step-by-step learning program.</p>
+          <Button variant="primary" disabled={makingProgram} onClick={() => void makeProgram()}>{makingProgram ? 'Preparing…' : 'Make learning program'}</Button>
+        </> : previewOnly ? <p>Unverified notes · Preview only. Check the pitch and timing by ear. Use reviewed MIDI for scoring.</p> : <>
         <p>{curriculum?.reviewed_phrase ? 'Your private arrangement · Check this part before scoring.' : 'Check the notes and timing. Practice scores apply only to your MIDI file.'}</p>
         <button type="button" onClick={() => setReviewedMission(activeMission.id)}>Notes sound right</button></>}
-        {!previewOnly && ' · '}<Link to="/upload">{previewOnly ? 'Import corrected MIDI as a separate song' : 'Upload a corrected MIDI file'}</Link>
+        {curriculum?.editable_draft ? <br /> : !previewOnly && ' · '}<Link to="/upload">{previewOnly ? 'Import corrected MIDI as a separate song' : 'Upload a corrected MIDI file'}</Link>
       </div>
       <LearnModeWorkspace key={activeMission.id} mission={activeMission} lyricAlignment={lyricAlignment}
         draftId={curriculum?.editable_draft ? routeId : undefined} />

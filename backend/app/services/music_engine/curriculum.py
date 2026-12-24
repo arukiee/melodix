@@ -247,7 +247,7 @@ class LearningPlanGenerator:
         # Then the full 3-note chords, only where the song's real chords were detected.
         for section in sections:
             chord_notes = [n for n in section.get("notes", []) if getattr(n, "hand", "RIGHT") == "LEFT"]
-            if not chord_notes:
+            if not LearningPlanGenerator._has_chords(chord_notes):
                 continue
             level3_missions.append(_make_mission(
                 title=f"Left Hand Chords — {section['display_label']}",
@@ -257,7 +257,7 @@ class LearningPlanGenerator:
                 hand_mode="left",
                 bpm=slow_bpm,
                 simplified=True,
-                learning_goal="Left hand only. Play each chord as three notes together (fingers 5, 3 and 1).",
+                learning_goal="Left hand only. Play the notes of each chord together.",
                 xp_reward=125,
                 expected_events=[_to_event(n, section.get("start_time", 0.0)) for n in chord_notes],
             ))
@@ -298,7 +298,7 @@ class LearningPlanGenerator:
             ))
         for section in sections:
             section_notes = section.get("notes", [])
-            if not any(getattr(n, "hand", "RIGHT") == "LEFT" for n in section_notes):
+            if not LearningPlanGenerator._has_chords([n for n in section_notes if getattr(n, "hand", "RIGHT") == "LEFT"]):
                 continue
             start = section.get("start_time", 0.0)
             level4_missions.append(_make_mission(
@@ -463,6 +463,11 @@ class LearningPlanGenerator:
                                learningMode="practice" if mode == "timed" else "learn", simplified=False,
                                missions=[mission]))
         return dict(levels=levels, phases=[], phrases=[], reviewed_phrase=True)
+
+    @staticmethod
+    def _has_chords(left_notes: List[Any]) -> bool:
+        """A single-note bass line is already the roots stage, so it gets no second, identical chord stage."""
+        return len({round(getattr(n, "start_time", 0.0), 3) for n in left_notes}) < len(left_notes)
 
     @staticmethod
     def _simplified_bass(

@@ -21,6 +21,9 @@ export const songNotesApi = {
         source_id: key.startsWith('s') ? Number(key.slice(1)) : null, midi, start, end, hand, suggested,
       })),
     })).data,
+  /** Copies a whole recording draft into an editable song that gets learning stages once its notes are checked. */
+  makeProgram: async (songId: string) =>
+    (await apiClient.post<{song_id: string}>(`/api/v1/songs/${songId}/program`)).data,
   /** Removes a song the learner converted themselves. */
   remove: async (songId: string) => { await apiClient.delete(`/api/v1/songs/${songId}/mine`); },
 };

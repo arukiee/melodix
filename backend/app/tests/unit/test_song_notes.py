@@ -153,3 +153,38 @@ def test_suggested_left_is_explicit_bounded_and_never_replaces_melody():
     assert [[n["midi"] for n in m["expectedEvents"]] for m in parts] == [[60, 61, 64], [43, 50], [43, 50, 60, 61, 64]]
     assert {n["edit_id"] for n in parts[2]["expectedEvents"]} == {n["edit_id"] for n in score.missions[-1]["timedNotes"]}
     assert get_song_notes(song.id, db, owner)["notes"] == raw
+
+
+def test_recording_draft_becomes_a_checked_learning_program_without_changing_the_draft():
+    from app.api.song_notes import make_learning_program
+    from app.services.music_engine.practice_session_service import curriculum_for_song
+
+    db, owner, other, song = setup()
+    with pytest.raises(HTTPException) as not_a_draft:
+        make_learning_program(song.id, db, owner)
+    assert not_a_draft.value.status_code == 409
+    song.educational_category = "Transcribed"
+    db.commit()
+    raw = get_song_notes(song.id, db, owner)
+    with pytest.raises(HTTPException) as denied:
+        make_learning_program(song.id, db, other)
+    assert denied.value.status_code == 404
+
+    program = uuid.UUID(make_learning_program(song.id, db, owner)["song_id"])
+    copied = get_song_notes(program, db, owner)
+    assert [n["midi"] for n in copied["notes"]] == [60, 61, 64] and copied["notes"][0]["confidence"] == 0.3
+    assert not copied["phrase_copy"] and curriculum_for_song(db, program)[1]["arrangement_status"] == "unverified"
+
+    notes = [EditedNote(midi=m, start=s, end=s + 0.45) for m, s in ((60, 0), (62, 0.5), (64, 1.0))]
+    notes += [EditedNote(midi=48, start=0, end=0.5, hand="LEFT"), EditedNote(midi=50, start=1, end=1.5, hand="LEFT")]
+    save_song_notes(program, NotesUpdate(notes=notes, checked=True), db, owner)
+    _, plan = curriculum_for_song(db, program)
+    assert plan["arrangement_status"] == "validated" and not plan["review_required"]
+    assert [[m["handMode"] for m in level["missions"]] for level in plan["levels"]] == [
+        ["right", "right"], ["right", "right", "right"], ["left"], ["both"], ["both"]]
+    assert [e["midi"] for e in plan["levels"][0]["missions"][-1]["expectedEvents"]] == [60, 62, 64]
+    assert make_learning_program(song.id, db, owner)["song_id"] == str(program)  # asking again keeps the corrections
+    assert get_song_notes(song.id, db, owner) == raw
+
+    delete_my_song(program, db, owner)
+    assert make_learning_program(song.id, db, owner)["song_id"] != str(program)

@@ -36,6 +36,7 @@ test('opt-in bass keeps the right hand intact, sparse and below the melody', () 
   assert.ok(bass.every(n => n.suggested && n.hand === 'LEFT' && n.midi >= 36 && n.midi <= 55 && n.end-n.start === .5));
   assert.equal(bass[1].midi - bass[0].midi, 7);
   assert.equal(suggestLeft(notes, 120, false).length, 4);
+  assert.equal(suggestLeft(notes, 120, false, true).length, 10);
   assert.deepEqual(suggestLeft([...notes, ...bass], 120, false), []);
   assert.deepEqual(suggestLeft([{...notes[0], midi: 34}], 120, false), []);
   assert.deepEqual(suggestLeft([...notes, ...notes, ...notes], 120, true), []);

@@ -80,7 +80,7 @@ export function toServer(notes: EditorNote[]) {
 }
 
 /** Optional accompaniment, never a claim about the recorded harmony. */
-export function suggestLeft(notes: EditorNote[], bpm: number, fifths: boolean): EditorNote[] {
+export function suggestLeft(notes: EditorNote[], bpm: number, fifths: boolean, wholeSong = false): EditorNote[] {
   if (!notes.length || notes.some(n => n.hand === 'LEFT')) return [];
   const top = Math.min(55, Math.min(...notes.map(n => n.midi)) - 1);
   const beat = 60 / bpm;
@@ -88,7 +88,7 @@ export function suggestLeft(notes: EditorNote[], bpm: number, fifths: boolean): 
   const bass: EditorNote[] = [];
   let next = 0;
   for (const { midi, start } of sortNotes(notes)) {
-    if (start < next || bass.length >= (fifths ? 8 : 4)) continue;
+    if (start < next || (!wholeSong && bass.length >= (fifths ? 8 : 4))) continue;
     const ceiling = top - (fifths ? 7 : 0);
     const root = midi - 12 * Math.ceil((midi - ceiling) / 12);
     if (root < 36) continue;
@@ -98,5 +98,5 @@ export function suggestLeft(notes: EditorNote[], bpm: number, fifths: boolean): 
     }
     next = start + 2 * beat;
   }
-  return notes.length + bass.length <= 24 ? bass : [];
+  return wholeSong || notes.length + bass.length <= 24 ? bass : [];
 }

@@ -262,7 +262,7 @@ export function NoteEditor() {
       setHistory([]);
       setChecked(data.checked);
       setDirty(false);
-      setMessage({ text: data.checked ? 'Saved. This song is ready to practise with your corrected notes.' : 'Draft saved. Mark it checked when every note is right.' });
+      setMessage({ text: data.checked ? 'Saved. Your learning program is ready.' : 'Draft saved. Mark it checked when every note is right.' });
     } catch (error: any) {
       setMessage({ text: error?.response?.data?.detail?.[0]?.msg ?? error?.response?.data?.detail ?? 'Could not save. Try again.', error: true });
     } finally {
@@ -351,7 +351,7 @@ export function NoteEditor() {
           </select>
         </>}
       </div>}
-      {copy && !notes.some(n => n.hand === 'LEFT') && <details>
+      {notes.length > 0 && !notes.some(n => n.hand === 'LEFT') && <details>
         <summary>Optional left-hand arrangement</summary>
         <div className={styles.toolbar}>
           <small>Suggested bass from the melody. These notes are not from the recording.</small>
@@ -359,14 +359,14 @@ export function NoteEditor() {
             <option value="roots">Roots</option><option value="fifths">Roots + fifths</option>
           </select>
           <button type="button" onClick={() => {
-            const bass = suggestLeft(notes, bpm, fifths);
+            const bass = suggestLeft(notes, bpm, fifths, !copy);
             if (!bass.length) return setMessage({error: true, text: 'No room below this melody. Try fewer notes or roots only.'});
             commit(sortNotes([...notes, ...bass]));
             setHandView('both'); setSelected(bass[0].key);
           }}>Suggest left hand</button>
         </div>
       </details>}
-      {copy && notes.some(n => n.suggested) && <p className={styles.hint}>Orange notes include your suggested arrangement. Edit or remove them before review.</p>}
+      {notes.some(n => n.suggested) && <p className={styles.hint}>Orange notes include your suggested arrangement. Edit or remove them before review.</p>}
       {copy && <div className={styles.toolbar}>
         <label><input type="checkbox" checked={reviewed} onChange={e => setReviewed(e.target.checked)} /> I reviewed the notes and timing</label>
         <button type="button" className={styles.primary} disabled={saving || !reviewed || !dirty || !!overlaps.size || !notes.length || notes.length > 24 || songEnd > 30}
@@ -382,7 +382,7 @@ export function NoteEditor() {
           {message?.text}{' '}
           {unsure > 0 && <span className={styles.warn}>{unsure} notes the converter was unsure about have a pink outline: check those first. </span>}
           {overlaps.size > 0 && <span className={styles.error}>Red notes press the same key twice at once: shorten or remove one before marking the song checked.</span>}
-          {message && checked && !dirty && <> <Link to={`/studio/${songId}`}>Practise it now →</Link></>}
+          {message && checked && !dirty && <> <Link to={`/studio/${songId}`}>Start learning →</Link></>}
         </p>
       )}
       <div className={styles.roll} ref={rollRef} tabIndex={0} aria-label="Piano roll">

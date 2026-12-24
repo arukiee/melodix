@@ -26,6 +26,7 @@ router = APIRouter(prefix="/api/v1/songs", tags=["Song notes"])
 
 EDITED_MODEL = "user-edited"
 MAX_NOTES = 5000
+PROGRAM = "Learning program"  # Song.educational_category of an editable whole-song copy of a recording draft
 MAX_SECONDS = 60 * 30
 
 
@@ -160,6 +161,54 @@ def delete_my_song(song_id: UUID, db: Session = Depends(get_db), current_user: U
         asset.validation_errors = [{"code": "DELETED", "message": "Song deleted by its owner"}]
     db.commit()
     return Response(status_code=204)
+
+
+@router.post("/{song_id}/program")
+def make_learning_program(song_id: UUID, db: Session = Depends(get_db),
+                          current_user: User = Depends(get_current_user)):
+    """Copy a whole recording draft into a private song the owner can correct, check and then learn in stages.
+
+    The draft itself never changes. Asking again returns the same copy, with its corrections.
+    """
+    draft, source = _own_song(db, song_id, current_user)
+    if not recording_draft(draft):
+        raise HTTPException(409, "This song already has its own learning stages.")
+    copies = db.query(ProcessingJob).join(Song, Song.id == ProcessingJob.song_id).filter(
+        ProcessingJob.audio_asset_id == source.audio_asset_id, ProcessingJob.pipeline_version == "program-1",
+        Song.created_by == current_user.id, Song.deleted_at.is_(None))
+    for copy in copies:
+        if copy.stage_log[0]["from_transcription"] == str(source.transcription.id):
+            return {"song_id": str(copy.song_id)}
+
+    kept = [n for n in source.transcription.notes if n.validation_action != "DISCARD"]
+    if not kept:
+        raise HTTPException(422, "This recording has no notes to learn.")
+    now = datetime.now(timezone.utc)
+    song = Song(title=f"{draft.title[:230]} · Learning program", composer=draft.composer, difficulty=draft.difficulty,
+                bpm=draft.bpm, duration=draft.duration, source_type="AUDIO", educational_category=PROGRAM, missions=[],
+                created_by=current_user.id, is_public=False)
+    db.add(song)
+    db.flush()
+    job = ProcessingJob(
+        audio_asset_id=source.audio_asset_id, user_id=current_user.id, song_id=song.id,
+        status=ProcessingJobStage.COMPLETED.value, progress_percent=100, pipeline_version="program-1",
+        stage_log=[{"stage": "program", "from_transcription": str(source.transcription.id)}],
+        started_at=now, completed_at=now, created_at=now,
+    )
+    db.add(job)
+    db.flush()
+    transcription = Transcription(
+        processing_job_id=job.id, audio_asset_id=source.audio_asset_id, song_id=song.id,
+        model_name=source.transcription.model_name, model_version=source.transcription.model_version,
+        note_count=len(kept), duration_seconds=source.transcription.duration_seconds,
+    )
+    db.add(transcription)
+    db.flush()
+    db.add_all(TranscriptionNote(transcription_id=transcription.id, **{column: getattr(note, column) for column in (
+        "sequence_index", "midi_number", "note_name", "start_time", "end_time", "duration", "velocity", "confidence",
+        "hand", "measure_number", "beat_position")}) for note in kept)
+    db.commit()
+    return {"song_id": str(song.id)}
 
 
 class PhraseNote(EditedNote, extra="forbid"):

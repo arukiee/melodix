@@ -93,7 +93,7 @@ export function Upload() {
         <p className={styles.uploadDesc}>
           {isUploading
             ? 'Uploading…'
-            : 'Use audio you have permission to use. A recording creates an ungraded draft that can miss notes or rests. For scoring, import MIDI and review the notes in Studio.'}
+            : 'Use audio you have permission to use. Melodix finds the notes, you check them, and the song becomes a step-by-step learning program. A recording can miss notes or rests; MIDI is more exact.'}
         </p>
         
         <label>
