@@ -1,7 +1,7 @@
 import * as Tone from 'tone';
 import Soundfont from 'soundfont-player';
 import { pingPracticeActivity } from './practiceActivity.js';
-import { noteFromName } from './pianoNotes';
+import { noteFromName } from './pianoNotes.js';
 
 // Bundled FluidR3 samples (CC BY 3.0, see public/soundfonts/fluidr3/README.md), MIDI 48 (C3) to 84 (C6).
 const LOW_SAMPLE = 48;

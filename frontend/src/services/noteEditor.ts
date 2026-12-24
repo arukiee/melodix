@@ -3,6 +3,7 @@ export type Hand = 'RIGHT' | 'LEFT';
 
 export interface EditorNote {
   key: string;
+  suggested?: boolean;
   midi: number;
   start: number; // seconds
   end: number;   // seconds
@@ -76,4 +77,26 @@ export function fromServer(notes: { id?: number; midi: number; start: number; en
 
 export function toServer(notes: EditorNote[]) {
   return sortNotes(notes).map(({ midi, start, end, hand }) => ({ midi, start, end, hand }));
+}
+
+/** Optional accompaniment, never a claim about the recorded harmony. */
+export function suggestLeft(notes: EditorNote[], bpm: number, fifths: boolean): EditorNote[] {
+  if (!notes.length || notes.some(n => n.hand === 'LEFT')) return [];
+  const top = Math.min(55, Math.min(...notes.map(n => n.midi)) - 1);
+  const beat = 60 / bpm;
+  const last = Math.max(...notes.map(n => n.end));
+  const bass: EditorNote[] = [];
+  let next = 0;
+  for (const { midi, start } of sortNotes(notes)) {
+    if (start < next || bass.length >= (fifths ? 8 : 4)) continue;
+    const ceiling = top - (fifths ? 7 : 0);
+    const root = midi - 12 * Math.ceil((midi - ceiling) / 12);
+    if (root < 36) continue;
+    for (const pitch of fifths ? [root, root + 7] : [root]) {
+      bass.push({key: newKey(), midi: pitch, start, end: round(Math.min(last, start + beat)),
+        hand: 'LEFT', confidence: null, suggested: true});
+    }
+    next = start + 2 * beat;
+  }
+  return notes.length + bass.length <= 24 ? bass : [];
 }

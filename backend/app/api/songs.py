@@ -93,11 +93,19 @@ async def import_from_search(
     current_user: User = Depends(get_current_user),
 ):
     if request.provider == "Local Library":
-        return ImportCommitResponse(
-            success=True, song_id=request.id,
-            message="Already in library."
-        )
-        
+        try:
+            song = db.get(Song, UUID(request.id))
+        except ValueError:
+            song = None
+        if (song is None or not song.is_public or song.deleted_at is not None
+                or song.title != request.title or (song.artist or song.composer or "Unknown") != request.artist
+                or arrangement_status(db, song) != "validated"):
+            raise HTTPException(status_code=422, detail="No matching verified arrangement.")
+        return ImportCommitResponse(success=True, song_id=str(song.id), message="Already in library.")
+
+    if request.provider == "YouTube":
+        raise HTTPException(status_code=422, detail="A listing has no score. Upload a permitted recording or checked MIDI.")
+
     provider = search_engine.get_provider(request.provider)
     if not provider:
         raise HTTPException(status_code=400, detail="Unknown provider")
@@ -112,8 +120,6 @@ async def import_from_search(
     # Route to correct importer by setting specific file extensions based on the search provider
     if request.provider == "Ultimate Guitar":
         filename = "chords.ug"
-    elif request.provider == "YouTube":
-        filename = "youtube.yt"
     elif request.provider == "BitMidi":
         filename = "song.mid"
     else:
@@ -149,9 +155,6 @@ async def import_from_search(
         existing.sections = parsed.get("sections", [])
         existing.steps = parsed.get("steps", [])
         existing.adaptive_thresholds = parsed.get("adaptive_thresholds", {})
-        # Persist YouTube video ID so source discovery can download audio later
-        if request.provider == "YouTube" and request.youtube_id:
-            existing.file_url = f"https://www.youtube.com/watch?v={request.youtube_id}"
         db.commit()
         return ImportCommitResponse(
             success=True, song_id=str(existing.id),
@@ -176,12 +179,6 @@ async def import_from_search(
         sections=parsed.get("sections", []),
         steps=parsed.get("steps", []),
         adaptive_thresholds=parsed.get("adaptive_thresholds", {}),
-        # Store YouTube video URL so source discovery can download audio
-        file_url=(
-            f"https://www.youtube.com/watch?v={request.youtube_id}"
-            if request.provider == "YouTube" and request.youtube_id
-            else None
-        ),
         is_public=False,
         created_by=current_user.id,
     )

@@ -1,7 +1,7 @@
 type TimedNote = { relative_time: number; duration: number };
 
 // Count attacks, not keys. Keep every member of a chord in the same phrase.
-export function phraseStarts(events: TimedNote[]) {
+export function phraseStarts(events: { relative_time: number }[]) {
   const starts: number[] = [];
   let attacks = 0;
   events.forEach((event, i) => {

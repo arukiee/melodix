@@ -45,3 +45,9 @@ test('release: a held note let go too soon or far too late gets a cue', () => {
   assert.equal(coachRelease(song, 'D4', 1, 1.02, 120), '');
   assert.equal(coachRelease(song, 'E4', 0, 0.1), '');
 });
+
+test('one outlier does not establish a pace change', () => {
+  const hits = beats(6, 0.5);
+  hits[5].played += 0.6;
+  assert.equal(paceCue(hits, 120), '');
+});

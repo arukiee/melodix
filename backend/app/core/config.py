@@ -1,6 +1,6 @@
 from typing import Annotated, Optional, ClassVar
 from uuid import UUID
-from pydantic import field_validator, model_validator
+from pydantic import HttpUrl, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from functools import lru_cache
 
@@ -10,7 +10,7 @@ DEFAULT_SECRET_KEY = "supersecretkey_please_change_in_production"
 
 class Settings(BaseSettings):
     env_file: ClassVar[str] = ".env.docker" if os.getenv("ENVIRONMENT") == "container" else ".env"
-    model_config = SettingsConfigDict(env_file=env_file, env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(env_file=env_file, env_file_encoding="utf-8", extra="ignore", hide_input_in_errors=True)
 
     PROJECT_NAME: str = "Melodix AI Piano Platform"
     VERSION: str = "1.0.0"
@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     COURSE_PILOT_STUDENT_IDS: Annotated[frozenset[UUID], NoDecode] = frozenset()
     ENVIRONMENT: str = "development"
     DEBUG: bool = True
+    FRONTEND_ORIGIN: HttpUrl | None = None
 
     @field_validator("COURSE_PILOT_STUDENT_IDS", mode="before")
     @classmethod
@@ -32,7 +33,7 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _require_real_secret(self):
         # The default key is public in the source, so tokens signed with it can be forged.
-        if self.SECRET_KEY == DEFAULT_SECRET_KEY and self.ENVIRONMENT not in {"development", "test"}:
+        if self.SECRET_KEY.strip() in {"", DEFAULT_SECRET_KEY} and self.ENVIRONMENT not in {"development", "test"}:
             raise ValueError("Set SECRET_KEY: the default key is only allowed when ENVIRONMENT is development or test.")
         return self
 

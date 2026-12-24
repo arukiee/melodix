@@ -4,7 +4,7 @@ import math
 from datetime import date, datetime, timezone, timedelta
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -14,7 +14,7 @@ from app.core.mastery_config import (
     MASTERY_MIN_SESSIONS, MASTERY_ROLLING_WINDOW,
     XP_PER_ACCURACY_POINT, STREAK_RESET_HOURS,
 )
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, visible_song
 from app.models.user import User
 from app.models.song import Song
 from app.models.practice_session import PracticeSession
@@ -143,8 +143,16 @@ def record_session(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    song = visible_song(db, payload.song_id, current_user)
+    if song.source_type == "AUDIO":
+        raise HTTPException(status_code=409, detail="Recording previews cannot earn practice credit.")
+    raise HTTPException(status_code=422, detail="Submit played notes to /api/v1/practice/score instead of a total.")
+
+
+def save_scored_session(payload: PracticeSessionCreate, db: Session, current_user: User, session_id):
     xp = round(payload.accuracy * XP_PER_ACCURACY_POINT)
     session = PracticeSession(
+        id=session_id,
         user_id=current_user.id,
         song_id=payload.song_id,
         lesson_id=payload.lesson_id,
@@ -161,23 +169,7 @@ def record_session(
     db.flush()
 
     _update_song_progress(db, current_user.id, payload.song_id)
-    db.commit()
-    db.refresh(session)
-
-    return PracticeSessionOut(
-        id=str(session.id),
-        song_id=str(session.song_id),
-        phase=session.phase,
-        accuracy=session.accuracy,
-        pitch_score=session.pitch_score,
-        rhythm_score=session.rhythm_score,
-        bpm=session.bpm,
-        target_bpm=session.target_bpm,
-        duration_seconds=session.duration_seconds,
-        xp_earned=session.xp_earned,
-        lesson_id=str(session.lesson_id) if session.lesson_id else None,
-        created_at=session.created_at,
-    )
+    return session
 
 
 @router.get("/sessions", response_model=List[PracticeSessionOut])

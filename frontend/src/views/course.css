@@ -104,3 +104,14 @@
   .courseFlow [aria-label="Note names"] button { min-width: 56px !important; }
   .courseFlow [aria-label="Focus piano keyboard"] button[aria-label*="#"] { width: 23px; right: -12px; }
 }
+.courseWarmup small { color: var(--mint); font-weight: 650; }
+.courseWarmup [role="status"] { min-height: 28px; margin-top: 16px; }
+.courseWarmup .playActions svg { vertical-align: middle; }
+.phraseStrip { display: flex; justify-content: center; gap: clamp(3px, 1vw, 10px); margin: 24px auto; }
+.phraseStrip span { background: var(--bg-elevated); border: 2px solid var(--border-color); border-radius: 12px; padding: 12px 4px; min-width: min(10vw, 52px); font-size: 22px; font-weight: bold; }
+.phraseStrip [aria-current] { border-color: var(--mint); color: var(--mint); }
+.phraseStrip .played { background: var(--mint); color: var(--ink); }
+.phraseStrip i { display: block; height: 4px; border-radius: 4px; margin: 8px auto 0; background: currentColor; }
+.holdGuide { width: min(260px, 85%); height: 12px; background: var(--border-color); border-radius: 8px; margin: auto; overflow: hidden; }
+.holdGuide div { height: 100%; background: var(--mint); animation: courseHold linear forwards; transform-origin: left; }
+@keyframes courseHold { from { transform: scaleX(0); } to { transform: scaleX(1); } }

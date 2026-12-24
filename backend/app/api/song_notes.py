@@ -1,17 +1,17 @@
 """Note editor for a learner's own converted songs: read the draft notes, save a corrected version.
 
-Each save is a new ProcessingJob + Transcription (model "user-edited"), so practice history keeps pointing
-at the notes it was scored against and the newest version is what lessons read.
+A recording phrase becomes a separate private score. Other conversions keep versioned
+ProcessingJob + Transcription saves so previous practice results keep their source.
 """
 from __future__ import annotations
 
 import math
 from datetime import datetime, timezone
 from typing import List, Literal, Optional
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, StrictBool, model_validator
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
@@ -72,10 +72,15 @@ def _own_song(db: Session, song_id: UUID, user: User) -> tuple[Song, ProcessingJ
     return song, job
 
 
+def recording_draft(song: Song) -> bool:
+    return song.source_type == "AUDIO" and song.educational_category == "Transcribed"
+
+
 def _payload(db: Session, song: Song, job: ProcessingJob) -> dict:
     return {
         "song_id": str(song.id), "title": song.title, "bpm": float(song.bpm or 100),
         "source": job.transcription.model_name, "checked": owner_checked(db, song),
+        "phrase_copy": recording_draft(song),
         "notes": [{"id": n.id, "midi": n.midi_number, "start": n.start_time, "end": n.end_time,
                    "hand": n.hand if n.hand in ("RIGHT", "LEFT") else ("LEFT" if n.midi_number < 60 else "RIGHT"),
                    "confidence": n.confidence}
@@ -98,6 +103,8 @@ def save_song_notes(song_id: UUID, update: NotesUpdate, db: Session = Depends(ge
     from app.services.music_engine.transcription_service import midi_to_note_name
 
     song, previous = _own_song(db, song_id, current_user)
+    if recording_draft(song):
+        raise HTTPException(409, "Save a private phrase copy to preserve the recording draft.")
     had_levels = db.query(DifficultyVariant.id).filter_by(transcription_id=previous.transcription.id).first() is not None
     now = datetime.now(timezone.utc)
     job = ProcessingJob(
@@ -153,3 +160,87 @@ def delete_my_song(song_id: UUID, db: Session = Depends(get_db), current_user: U
         asset.validation_errors = [{"code": "DELETED", "message": "Song deleted by its owner"}]
     db.commit()
     return Response(status_code=204)
+
+
+class PhraseNote(EditedNote, extra="forbid"):
+    source_id: int | None = Field(strict=True, gt=0)
+    suggested: StrictBool = False
+
+
+class PhraseCorrection(BaseModel, extra="forbid"):
+    reviewed: StrictBool
+    phrase: int = Field(strict=True, ge=1)
+    notes: list[PhraseNote] = Field(min_length=1, max_length=24)
+
+
+@router.post("/{song_id}/corrections")
+def save_correction(song_id: UUID, payload: PhraseCorrection, db: Session = Depends(get_db),
+                    current_user: User = Depends(get_current_user)):
+    from app.services.music_engine.converters.mission_builder import MissionBuilder
+    from app.services.music_engine.importers.validator import ImportValidator
+    from app.services.music_engine.transcription_service import midi_to_note_name
+
+    source, job = _own_song(db, song_id, current_user)
+    if not recording_draft(source):
+        raise HTTPException(404, "Recording draft not found.")
+    if not payload.reviewed:
+        raise HTTPException(422, "Review this phrase before saving.")
+    events = _payload(db, source, job)["notes"]
+    # Match Studio's eight-attack window without splitting chords at its boundary.
+    attacks = list(dict.fromkeys(e["start"] for e in events))
+    start = (payload.phrase - 1) * 8
+    window = attacks[start:start+8]
+    originals = {e["id"]: e for e in events if e["start"] in window}
+    if not originals:
+        raise HTTPException(422, "This phrase does not exist.")
+    bpm = source.bpm
+    if not bpm or not 30 <= bpm <= 240:
+        raise HTTPException(422, "This draft needs a tempo between 30 and 240 BPM.")
+    melody = [n for n in payload.notes if n.hand == "RIGHT"]
+    if not melody:
+        raise HTTPException(422, "Keep at least one right-hand melody note.")
+    bass = [n for n in payload.notes if n.suggested]
+    if bass:
+        starts = sorted(set(n.start for n in bass))
+        ceiling = min(55, min(n.midi for n in melody) - 1)
+        if (len(bass) > 8 or len(starts) > 4 or any(sum(n.start == t for n in bass) > 2 for t in starts)
+                or any(b-a < 120/bpm - 1e-6 for a, b in zip(starts, starts[1:]))
+                or any(n.source_id or n.hand != "LEFT" or not 36 <= n.midi <= ceiling for n in bass)):
+            raise HTTPException(422, "Keep up to four sparse left-hand roots or fifths below the melody.")
+    seen = set()
+    notes = []
+    ends = {}
+    for n in sorted(payload.notes, key=lambda n: (n.start, n.midi)):
+        if n.source_id is not None:
+            if n.source_id not in originals or n.source_id in seen:
+                raise HTTPException(422, "A note is duplicated or belongs to another phrase.")
+            seen.add(n.source_id)
+        if n.end > 30 or n.end - n.start > 10:
+            raise HTTPException(422, "Keep notes within 30 seconds and holds within 10 seconds.")
+        if n.start < ends.get(n.midi, 0) - 1e-6:
+            raise HTTPException(422, "Release a pitch before playing it again.")
+        ends[n.midi] = n.end
+        beat = n.start * bpm / 60
+        notes.append(dict(note=midi_to_note_name(n.midi), midi=n.midi, beat=beat, duration=(n.end-n.start)*bpm/60,
+                          measure=int(beat // 4), hand=n.hand, source_note_id=n.source_id, suggested=n.suggested,
+                          edit_id=f"s{n.source_id}" if n.source_id else str(uuid4())))
+    before = sorted((n["midi"], round(n["start"]-window[0], 6), round(n["end"]-window[0], 6), n["hand"])
+                    for n in originals.values())
+    after = sorted((n.midi, round(n.start, 6), round(n.end, 6), n.hand) for n in payload.notes)
+    if before == after:
+        raise HTTPException(422, "Make a correction before saving a practice copy.")
+    parsed = dict(title=f"{source.title[:205]} · Edited phrase {payload.phrase}", bpm=bpm, notes=notes,
+                  time_signature="4/4", key_signature=source.key_signature or "C Major")
+    errors = ImportValidator.validate(parsed)
+    if errors:
+        raise HTTPException(422, errors[0])
+    missions = MissionBuilder.generate_missions(parsed)
+    missions[-1]["correction"] = dict(song_id=str(song_id), phrase=payload.phrase, origin=window[0],
+                                      source_note_ids=list(originals), transcription_id=str(job.transcription.id))
+    # Persist a new private timed MIDI arrangement. Never update the audio job or its notes.
+    song = Song(title=parsed["title"], composer="Personal arrangement", bpm=bpm, difficulty="Level 1",
+                source_type="MIDI", educational_category="Imported", missions=missions,
+                created_by=current_user.id, is_public=False)
+    db.add(song)
+    db.commit()
+    return {"song_id": str(song.id)}

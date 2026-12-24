@@ -85,3 +85,18 @@ def test_empty_midi_never_generates_fake_scale():
     pretty_midi.PrettyMIDI().write(data)
     with pytest.raises(HTTPException, match="no playable notes"):
         MIDIImporter().parse(data.getvalue())
+
+
+def test_library_phrase_references_preserve_rests_ranges_and_long_scores():
+    from pathlib import Path
+
+    fixtures = Path(__file__).parents[1] / "fixtures"
+    score = MIDIImporter().parse((fixtures / "Range Steps.mid").read_bytes())
+    notes = score["notes"]
+    assert score["bpm"] == 120
+    assert [n["midi"] for n in notes] == [60, 62, 60, 61, 63, 66, 68, 70, 84, 85, 86, 87, 88, 89, 90, 91, 36, 96]
+    assert [n["beat"] for n in notes] == [*range(17), 16]
+    assert [n["duration"] for n in notes] == [1, 0.5] + [1] * 16
+    long = MIDIImporter().parse((fixtures / "Lantern Road.mid").read_bytes())
+    assert long["bpm"] == 96
+    assert len(MissionBuilder.generate_missions(long)[-1]["timedNotes"]) == 192

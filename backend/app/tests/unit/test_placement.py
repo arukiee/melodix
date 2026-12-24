@@ -167,7 +167,7 @@ def test_placement_stops_at_first_miss_or_after_unit_eight(learner, miss, start_
     assert units[start_unit - 1]["lessons"][0]["state"] == "current"
     assert all(node["state"] == "passed" and node["placed"] and node["stars"] == 0
                for unit in units[:start_unit - 1] for node in unit["lessons"])
-    assert [unit["passed_count"] for unit in units] == [2] * (start_unit - 1) + [0] * (11 - start_unit)
+    assert [unit["passed_count"] for unit in units] == [2] * (start_unit - 1) + [0] * (len(units) - start_unit + 1)
     rows = db.query(CourseLessonAttempt).all()
     assert len(rows) == answer_count and all(row.step == "placement" and row.created_at for row in rows)
     assert all(row.target_note in {"C4", "D4", "rhythm", "E4", "F4", "G4"} for row in rows)

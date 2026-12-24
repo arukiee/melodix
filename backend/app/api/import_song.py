@@ -28,7 +28,6 @@ from app.services.music_engine.importers.validator import ImportValidator
 from app.services.music_engine.importers.musicxml_importer import MusicXMLImporter
 from app.services.music_engine.importers.midi_importer import MIDIImporter
 from app.services.music_engine.importers.chord_sheet_importer import ChordSheetImporter
-from app.services.music_engine.importers.youtube_importer import YouTubeImporter
 from app.services.music_engine.importers.chord_extractor import ChordExtractor
 from app.services.music_engine.converters.timeline_builder import TimelineBuilder
 from app.services.music_engine.converters.mission_builder import MissionBuilder
@@ -39,7 +38,7 @@ router = APIRouter(prefix="/api/v1/import", tags=["import"])
 
 # Constants
 MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024  # 5 MB
-ALLOWED_EXTENSIONS = {".xml", ".musicxml", ".mid", ".midi", ".ug", ".txt", ".yt", ".json"}
+ALLOWED_EXTENSIONS = {".xml", ".musicxml", ".mid", ".midi", ".ug", ".txt"}
 
 
 def _validate_upload(file_bytes: bytes, filename: str):
@@ -97,8 +96,6 @@ def _run_pipeline(file_bytes: bytes, filename: str):
         importer = MIDIImporter()
     elif normalized_name.endswith(".ug") or normalized_name.endswith(".txt"):
         importer = ChordSheetImporter()
-    elif normalized_name.endswith(".yt") or normalized_name.endswith(".json"):
-        importer = YouTubeImporter()
     else:
         importer = MusicXMLImporter()
 
@@ -241,6 +238,8 @@ async def commit_import(
         Song.created_by == current_user.id,
     ).first()
 
+    if existing and any(m.get("correction") for m in existing.missions or []):
+        raise HTTPException(409, "Choose a different name to keep your reviewed arrangement.")
     if existing:
         try:
             if source_type:
@@ -317,8 +316,11 @@ def _vocal_tracking_available() -> bool:
     return bool(importlib.util.find_spec("demucs") and importlib.util.find_spec("torchcrepe"))
 
 
-def _transcribe_melody(audio_path: str, filename: str) -> tuple[list, float]:
-    """Audio -> vocal pitch (Demucs + torchcrepe on a beat grid, when installed; else Basic Pitch) -> playable notes.
+LEAD_VERSION = "lead-2.1"
+
+
+def _transcribe_melody(audio_path: str, filename: str, piano: bool = False) -> tuple[list, float]:
+    """Extract one preview lead from a mix, or keep polyphony for piano-only uploads.
 
     Returns cleaned (start, end, pitch, velocity, confidence) events and the detected BPM.
     """
@@ -331,22 +333,27 @@ def _transcribe_melody(audio_path: str, filename: str) -> tuple[list, float]:
     separated_dir = None
     path = audio_path
     try:
-        if _vocal_tracking_available():
-            # Track the singer's pitch on the vocal stem, so bass and chords never compete.
+        if not piano and _vocal_tracking_available():
+            # Use a separate tracker when Demucs finds no dominant vocal.
             from app.services.music_engine.melody_extractor import (
-                pitch_curve_to_notes, select_melody_stem, separate_stems, track_melody,
+                pitch_curve_to_notes, select_melody_stem, separate_stems, track_instrumental_lead, track_melody,
             )
             from app.services.music_engine.melody_processor import (
                 fit_piano_range, hold_until_next_note, quantize_to_beats, snap_to_key, split_at_loudness_dips,
             )
 
             stems = separate_stems(_stem_cache_copy(audio_path))
-            stem_path, _, _ = select_melody_stem(stems)
+            stem_path, stem, _ = select_melody_stem(stems)
+            curve = track_instrumental_lead(stem_path) if stem == "other" else track_melody(stem_path)
             # A gap over 30 ms is a new syllable, so it stays a new note; pitch steps are never merged.
             notes = [
                 (n["onset"], n["onset"] + n["duration"], n["midi"], n["velocity"], n["velocity"] / 127)
-                for n in pitch_curve_to_notes(track_melody(stem_path), max_gap=0.03, max_semitone_diff=0)
+                for n in pitch_curve_to_notes(curve, max_gap=0.03, max_semitone_diff=0)
             ]
+            if stem == "other":
+                # Preserve measured rests and register. Tempo describes the mix, not a snapping grid.
+                y, sr = librosa.load(audio_path, sr=22050, mono=True)
+                return notes, round(15 / _tempo_grid(y, sr))
             # The same pitch sung twice shows as one long note; cut it where the voice dips between syllables.
             vocal, vocal_rate = librosa.load(str(stem_path), sr=22050, mono=True)
             loudness = librosa.feature.rms(y=vocal, frame_length=512, hop_length=256)[0]  # short window so syllable gaps show
@@ -357,11 +364,12 @@ def _transcribe_melody(audio_path: str, filename: str) -> tuple[list, float]:
             melody = snap_to_key(quantize_to_beats(notes, beats))
             # Gaps under half a beat are breaths between syllables, not rests, so the notes keep their real lengths.
             half_beat = float(np.median(np.diff(beats))) / 2 if len(beats) > 1 else 0.25
-            melody = fit_piano_range(hold_until_next_note(sorted(melody), half_beat))
+            # A transcription preview must retain the singer's octave across the full piano.
+            melody = fit_piano_range(hold_until_next_note(sorted(melody), half_beat), low=21, high=108)
             bpm = round(60.0 / float(np.median(np.diff(beats)))) if len(beats) > 1 else round(float(np.asarray(tempo).reshape(-1)[0]))
             return melody, bpm
         else:
-            if importlib.util.find_spec("demucs"):
+            if not piano and importlib.util.find_spec("demucs"):
                 separated_dir = tempfile.mkdtemp(prefix="melodix-stems-")
                 path = separate_audio(audio_path, separated_dir, choose_stem(filename))
             from basic_pitch.inference import predict
@@ -369,10 +377,15 @@ def _transcribe_melody(audio_path: str, filename: str) -> tuple[list, float]:
             # Same tuned thresholds as the Celery pipeline (TranscriptionService.transcribe).
             model_output, _, note_events = predict(
                 path, onset_threshold=0.50, frame_threshold=0.30, minimum_note_length=50.0,
-                minimum_frequency=80.0, maximum_frequency=3000.0,
+                minimum_frequency=27.5 if piano else 80.0, maximum_frequency=4186.1 if piano else 3000.0,
             )
             notes = TranscriptionService()._compute_note_confidence(note_events, model_output)
-        melody = clean_melody_events(notes, path)
+        if piano:
+            # Basic Pitch gives amplitudes in [0, 1]. Preserve concurrent attacks and releases.
+            melody = sorted((a, b, p, max(1, round(127 * float(event[3]))), c)
+                            for (a, b, p, _, c), event in zip(notes, note_events) if b > a)
+        else:
+            melody = clean_melody_events(notes, path)
         y, sample_rate = librosa.load(path, sr=22050, mono=True)
         bpm = round(15.0 / _tempo_grid(y, sample_rate))  # grid is one sixteenth note
         return melody, bpm
@@ -383,7 +396,7 @@ def _transcribe_melody(audio_path: str, filename: str) -> tuple[list, float]:
 
 def save_transcribed_melody(
     db: Session, song: Song, user_id, melody: list, *, original_filename: str, file_hash: str,
-    audio_format: str, file_size_bytes: int, source_type: str,
+    audio_format: str, file_size_bytes: int, source_type: str, piano: bool = False, lead_only: bool = False,
 ):
     """Store a transcribed melody as a COMPLETED job + transcription on `song` and commit.
 
@@ -408,14 +421,14 @@ def save_transcribed_melody(
     now = datetime.now(timezone.utc)
     job = ProcessingJob(
         audio_asset_id=asset.id, user_id=user_id, song_id=song.id,
-        status=ProcessingJobStage.COMPLETED.value, progress_percent=100, pipeline_version="sync-1.0",
+        status=ProcessingJobStage.COMPLETED.value, progress_percent=100, pipeline_version="piano-1.0" if piano else LEAD_VERSION if lead_only else "sync-1.0",
         stage_log=[], started_at=now, completed_at=now,
     )
     db.add(job)
     db.flush()
     transcription = Transcription(
         processing_job_id=job.id, audio_asset_id=asset.id, song_id=song.id,
-        model_name="demucs+torchcrepe" if _vocal_tracking_available() else "basic-pitch+melody", model_version="0.4", note_count=len(melody),
+        model_name="basic-pitch" if piano else "demucs+auto-lead" if _vocal_tracking_available() else "basic-pitch+melody", model_version="0.4", note_count=len(melody),
         duration_seconds=round(max(event[1] for event in melody), 3),
     )
     db.add(transcription)
@@ -429,7 +442,7 @@ def save_transcribed_melody(
             note_name=midi_to_note_name(int(pitch)), start_time=round(float(start), 6),
             end_time=round(float(end), 6), duration=round(float(end) - float(start), 6),
             velocity=min(127, max(0, int(velocity))), confidence=round(float(confidence), 4),
-            hand="LEFT" if int(pitch) < 60 else "RIGHT",  # melody is kept at C4 and up, chords below
+            hand="LEFT" if not lead_only and int(pitch) < 60 else "RIGHT",
             measure_number=None if beats is None else int(beats // 4) + 1,
             beat_position=None if beats is None else round(beats % 4 + 1, 3),
         ))
@@ -437,7 +450,8 @@ def save_transcribed_melody(
 
     db.flush()
     db.expire(transcription, ["notes"])
-    store_learnable_levels(db, transcription, song.bpm)
+    if not piano and not lead_only:
+        store_learnable_levels(db, transcription, song.bpm)
     try:
         db.commit()
     except Exception:
@@ -451,9 +465,7 @@ def save_transcribed_melody(
     "/audio",
     response_model=ImportCommitResponse,
     summary="Turn a song recording into a playable piano melody",
-    description="Transcribes an uploaded recording (MP3, WAV, FLAC, OGG, M4A) with Basic Pitch, "
-                "keeps one playable melody line, and saves it as a private song the uploader can "
-                "practice right away. Runs in the request: no MinIO or Celery needed.",
+    description="Private, unverified preview. Set piano=true for polyphonic piano instead of a vocal melody.",
     responses={
         413: {"description": "File exceeds maximum size (25 MB)."},
         415: {"description": "Not a supported audio file."},
@@ -462,6 +474,7 @@ def save_transcribed_melody(
     },
 )
 async def import_audio(
+    piano: bool = False,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -476,10 +489,15 @@ async def import_audio(
     file_hash = hashlib.sha256(content).hexdigest()
     existing = db.query(AudioAsset).filter(AudioAsset.file_hash_sha256 == file_hash).first()
     if existing:
-        if existing.user_id == current_user.id and existing.song_id:
-            return ImportCommitResponse(success=True, song_id=str(existing.song_id),
+        if existing.user_id != current_user.id:
+            raise HTTPException(status_code=409, detail="This recording was already uploaded.")
+        job = db.query(ProcessingJob).filter_by(
+            audio_asset_id=existing.id, user_id=current_user.id,
+            pipeline_version="piano-1.0" if piano else LEAD_VERSION,
+        ).first()
+        if job and job.song_id:
+            return ImportCommitResponse(success=True, song_id=str(job.song_id),
                                         message="This recording was already transcribed.")
-        raise HTTPException(status_code=409, detail="This recording was already uploaded.")
 
     filename = file.filename or "recording"
     title = os.path.splitext(os.path.basename(filename))[0][:255] or "My recording"
@@ -496,7 +514,7 @@ async def import_audio(
             subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", audio_path, wav_path],
                            check=True, timeout=300)
             audio_path = wav_path
-        melody, bpm = await run_in_threadpool(_transcribe_melody, audio_path, filename)
+        melody, bpm = await run_in_threadpool(_transcribe_melody, audio_path, filename, piano)
     except ImportError as exc:
         logger.error("Audio transcription dependencies missing", exc_info=exc)
         raise HTTPException(status_code=503, detail="Transcription is not installed. Run: pip install basic-pitch librosa")
@@ -521,7 +539,7 @@ async def import_audio(
     db.flush()
     save_transcribed_melody(
         db, song, current_user.id, melody, original_filename=filename, file_hash=file_hash,
-        audio_format=audio_format, file_size_bytes=len(content), source_type="USER_UPLOAD",
+        audio_format=audio_format, file_size_bytes=len(content), source_type="USER_UPLOAD", piano=piano, lead_only=not piano,
     )
 
     return ImportCommitResponse(success=True, song_id=str(song.id),

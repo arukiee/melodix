@@ -254,6 +254,32 @@ def select_melody_stem(
 # Step 3 — Pitch tracking with torchcrepe
 # ---------------------------------------------------------------------------
 
+def track_instrumental_lead(path: Path) -> dict:
+    """Estimate a single fundamental on the non-vocal stem. Gate quiet backing between attacks."""
+    import librosa
+
+    y, sr = librosa.load(str(path), sr=22050, mono=True)
+    hop = 256
+    peaks, pitches = [], []
+    # Limit spectrogram memory and retain context on both sides of each block.
+    block = 2048 * hop
+    for start in range(0, len(y), block):
+        offset = max(0, start - 2048)
+        audio = y[offset:start + block + 2048]
+        first = (start - offset) // hop
+        frames = slice(first, first + block // hop)
+        _, magnitude = librosa.piptrack(y=audio, sr=sr, n_fft=4096, win_length=2048,
+                                       hop_length=hop, fmin=110, fmax=1100)
+        peaks.append(magnitude.max(axis=0)[frames])
+        # The loudest harmonic can be an octave above the fundamental.
+        pitches.append(librosa.yin(audio, sr=sr, frame_length=2048, hop_length=hop,
+                                   fmin=110, fmax=1100)[frames])
+    peak = np.concatenate(peaks)
+    strength = np.clip(peak / max(1e-8, .5 * np.percentile(peak, 95)), 0, 1)
+    return {"times": np.arange(len(peak)) * hop / sr, "frequencies": np.concatenate(pitches),
+            "confidence": strength, "sample_rate": sr}
+
+
 def track_melody(
     stem_path: Path | str,
     *,

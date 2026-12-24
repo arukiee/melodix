@@ -1,4 +1,6 @@
 import os
+import uuid
+import pytest
 import subprocess
 import sys
 import tempfile
@@ -104,3 +106,24 @@ def pytest_configure(config):
         db.commit()
     finally:
         db.close()
+
+
+@pytest.fixture
+def ode_attempt():
+    from app.core.database import SessionLocal
+    from app.db.seed_notes import seed_transcriptions_and_notes
+    from app.models.song import Song
+
+    with SessionLocal() as db:
+        seed_transcriptions_and_notes(db)
+        song_id = str(db.query(Song).filter_by(title="Ode to Joy").one().id)
+
+    def attempt(client, headers, full_speed=False):
+        lesson = client.get(f"/api/v1/practice/songs/{song_id}", headers=headers).json()
+        mission = next(m for level in lesson["levels"] for m in level["missions"]
+                       if m["handMode"] == "right" and (not full_speed or m["bpm"] == 120))
+        return dict(song_id=song_id, attempt_id=str(uuid.uuid4()), mission_id=mission["id"],
+                    segment_id=mission["id"], student_notes=[
+                        {"note": e["note"], "onset": e["relative_time"]} for e in mission["expectedEvents"]
+                    ])
+    return song_id, attempt

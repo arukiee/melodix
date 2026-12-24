@@ -1,3 +1,4 @@
+from app.tests.unit.course_song_fixture import standard_take
 import asyncio
 from unittest.mock import patch
 
@@ -6,7 +7,7 @@ from fastapi import HTTPException
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from app.api.course import (CourseAttemptIn, LessonCompleteIn, SongNoteIn, coach_lesson_run, complete_course_lesson,
+from app.api.course import (CourseAttemptIn, LessonCompleteIn, coach_lesson_run, complete_course_lesson,
                             submit_course_attempt)
 from app.services.student_summary import skill_mastery
 from datetime import datetime, timezone
@@ -74,6 +75,7 @@ def test_ollama_may_only_add_encouragement_without_facts(learner):
     with patch(OLLAMA, encouraging):
         reply = asyncio.run(coach_lesson_run("s1-u1-drills", db, user))
     assert reply["source"] == "ollama" and reply["message"].startswith("Brilliant work") and "1000/1000" in reply["message"]
+    assert "next lesson" not in reply["message"]
     for fake in (inventing, swapped_note):
         with patch(OLLAMA, fake):
             assert asyncio.run(coach_lesson_run("s1-u1-drills", db, user))["source"] == "rules"
@@ -84,19 +86,20 @@ def test_song_note_results_feed_mastery_and_coach(learner):
     run_drills(db, user, ("C4", "C4", "C4"))
     song = db.query(CurriculumLesson).filter_by(slug="s1-u1-song").one()
     golden = song.song.golden_midi
-    outcomes = ["wrong", "early", "missed"] + ["correct"] * (len(golden) - 3)
-    results = [SongNoteIn(outcome=o, played="D4" if o == "wrong" else None) for o in outcomes]
-    with pytest.raises(HTTPException) as short:
-        complete_course_lesson(song.slug, LessonCompleteIn(score=500, note_results=results[:-1]), db, user)
-    assert short.value.status_code == 422
-    db.rollback()
-    complete_course_lesson(song.slug, LessonCompleteIn(score=500, note_results=results), db, user)
+    perf = standard_take(db, user, song)
+    perf.presses[0].pitch = 62
+    perf.presses[0].up_ms = 500
+    perf.presses[1].down_ms -= 200
+    perf.presses.pop(2)
+    for i, key in enumerate(perf.presses):
+        key.id = i
+    complete_course_lesson(song.slug, LessonCompleteIn(performance=perf), db, user)
     with patch(OLLAMA, offline):
         reply = asyncio.run(coach_lesson_run(song.slug, db, user))
-    assert "500/1000" in reply["message"] and "played D4 where the song needed C4" in reply["message"]
+    assert "882/1000" in reply["message"] and "played D4 where the song needed E4" in reply["message"]
     assert "1 note was missed" in reply["message"]
     c4 = skill_mastery(db, user.id, datetime.now(timezone.utc))["C4"]
-    assert c4["answer_count"] >= len(golden)
+    assert c4["answer_count"] == 3 + sum(n["midi"] == 60 for n in golden)
 
 
 def test_song_rules_name_the_wrong_note_and_timing():
@@ -143,10 +146,16 @@ def test_song_suggestions_after_unit_seven_check_real_notes(learner):
     db.commit()
     assert get_course(db, user)["song_suggestions"] == []
     for lesson in db.query(CurriculumLesson).filter(CurriculumLesson.slug.in_(
-            [f"s1-u{unit}-{kind}" for unit in range(1, 8) for kind in ("drills", "song")])):
+            [f"s1-u{unit}-{kind}" for unit in range(1, 8) if unit != 4 for kind in ("drills", "song")])):
         db.add(CourseLessonProgress(user_id=user.id, lesson_id=lesson.id, status="completed", best_score=1000,
                                     completed_at=datetime.now(timezone.utc)))
     db.commit()
     picks = {item["title"]: item for item in get_course(db, user)["song_suggestions"]}
     assert picks["Mary Had a Little Lamb"]["ready"] and picks["Ode to Joy"]["ready"]
     assert picks["Twinkle Twinkle Little Star"]["missing_notes"] == ["A4"]
+    for lesson in db.query(CurriculumLesson).filter(CurriculumLesson.slug.in_(["s1-u4-drills", "s1-u4-song"])):
+        db.add(CourseLessonProgress(user_id=user.id, lesson_id=lesson.id, status="completed", best_score=1000,
+                                    completed_at=datetime.now(timezone.utc)))
+    db.commit()
+    picks = {item["title"]: item for item in get_course(db, user)["song_suggestions"]}
+    assert picks["Twinkle Twinkle Little Star"]["ready"]

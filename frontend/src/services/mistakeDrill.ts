@@ -1,12 +1,25 @@
-import type { NoteResult } from './noteScoring.js';
+import { phraseStarts } from './phraseWindow.js';
+import type { HoldResult, NoteResult } from './noteScoring.js';
 
-export function buildMistakeDrill<T extends { note: string; relative_time: number }>(
+type Target = { note: string; relative_time: number; hand?: string };
+type Outcome = Pick<NoteResult, 'result'> & { played?: string | null; hold?: HoldResult | null };
+
+export function describeMistake(event: Target, outcome: Outcome, phrase: number) {
+  const hand = event.hand ? ` · ${event.hand} hand` : '';
+  const issue = outcome.result === 'wrong_pitch' ? (outcome.played ? `You played ${outcome.played}. Find ${event.note}.` : `Find ${event.note}.`)
+    : outcome.result !== 'correct' ? `${event.note} was ${outcome.result}.` : '';
+  const hold = outcome.hold === 'short' ? `${event.note} was released early. Hold it for its full length.`
+    : outcome.hold === 'long' ? `Release ${event.note} sooner.` : '';
+  return `Phrase ${phrase}${hand} · ${[issue, hold].filter(Boolean).join(' ')}`;
+}
+
+export function buildMistakeDrill<T extends Target>(
   events: T[],
-  results: Pick<NoteResult, 'result'>[],
+  results: Outcome[],
 ): { events: T[]; reason: string } | null {
   const pitchMistake = results.findIndex(note => note.result === 'missed' || note.result === 'wrong_pitch');
   const index = pitchMistake >= 0 ? pitchMistake
-    : results.findIndex(note => note.result === 'early' || note.result === 'late');
+    : results.findIndex(note => note.result === 'early' || note.result === 'late' || note.hold === 'short' || note.hold === 'long');
   const target = events[index];
   if (!target) return null;
 
@@ -14,14 +27,17 @@ export function buildMistakeDrill<T extends { note: string; relative_time: numbe
   const center = times.indexOf(target.relative_time);
   const start = times[Math.max(0, center - 1)];
   const end = times[Math.min(times.length - 1, center + 1)];
-  const detail = results[index].result === 'missed' ? 'missed'
-    : results[index].result === 'wrong_pitch' ? 'the wrong key' : results[index].result;
+  const starts = phraseStarts(events);
+  const reasons = events.flatMap((event, i) => {
+    const outcome = results[i];
+    if (!outcome || event.relative_time < start || event.relative_time > end ||
+        (outcome.result === 'correct' && (!outcome.hold || outcome.hold === 'ok'))) return [];
+    return [describeMistake(event, outcome, starts.findLastIndex(slot => slot <= i) + 1)];
+  });
   return {
     events: events.filter(event => event.relative_time >= start && event.relative_time <= end)
       .map(event => ({ ...event, relative_time: event.relative_time - start })),
-    reason: detail === 'the wrong key'
-      ? `Find ${target.note} and practise the notes around it.`
-      : `${target.note} was ${detail}. Practise it with the notes around it.`,
+    reason: reasons.join(' '),
   };
 }
 

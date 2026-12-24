@@ -1,3 +1,4 @@
+import { laptopRange } from '../../services/pianoNotes';
 import { endTime, phraseStarts } from '../../services/phraseWindow';
 import { melodyOnly, type NoteEvent } from '../../services/inputSource';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -14,11 +15,10 @@ import { practiceApi } from '../../api/practice';
 import { FocusKeyboard } from './FocusKeyboard';
 import { NoteRunway } from './NoteRunway';
 import { scoreNotes, type NoteResultType } from '../../services/noteScoring';
-import { buildMistakeDrill } from '../../services/mistakeDrill';
+import { buildMistakeDrill, describeMistake } from '../../services/mistakeDrill';
 import { coachPress, coachRelease, type CoachHit } from '../../services/liveCoach';
 
 const EARLY_GRACE_MS = 150;
-import { apiClient } from '../../api/client';
 import { audioEngine } from '../../services/audioEngine';
 import { noteFromName } from '../../services/pianoNotes';
 import { usePracticeClock } from '../../hooks/usePracticeClock';
@@ -33,7 +33,7 @@ interface PracticeModeWorkspaceProps {
   lyricAlignment: LyricAlignment | null | undefined;
   phrases: SongPhrase[] | null | undefined;
   scoreTarget: { songId: string } | { jobId: string };
-  phase: number;
+  assignmentId?: string;
   onComplete: (score: number, sessionId?: string) => void;
 }
 
@@ -41,7 +41,7 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
   mission,
   reviewedMission,
   scoreTarget,
-  phase,
+  assignmentId,
   onComplete,
 }) => {
   const navigate = useNavigate();
@@ -53,13 +53,16 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
   const starts = useMemo(() => phraseStarts(full), [full]);
   const [page, setPage] = useState<number | null>(null);
   const events = drill?.events ?? full;
+  const [confirmedRange, setConfirmedRange] = useState<ExpectedEvent[]>();
+  const wide = React.useMemo(() => !laptopRange(events.map(e => e.note)).fits, [events]);
+  const blocked = wide && confirmedRange !== events;
   const [tempo, setTempo] = useState<TempoChoice>('normal');
   const [state, setState] = useState<AttemptState>('ready');
   usePracticeClock(state === 'playing');
   const [cue, setCue] = useState('');
   const coachHits = useRef<CoachHit[]>([]);
   const [coachReview, setCoachReview] = useState<string | null>(null);
-  const held = useRef(new Map<number, ScoreSegmentPayload['student_notes'][number]>());
+  const held = useRef(new Map<number, { press: ScoreSegmentPayload['student_notes'][number]; down: number }>());
   const [countIn, setCountIn] = useState(0);
   const [playheadPosition, setPlayheadPosition] = useState(0);
   const [scoreResult, setScoreResult] = useState<ScoreResponse | null>(null);
@@ -153,6 +156,8 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
       );
       showResults(liveScore.notes, liveScore.extraNotes.map(note => String(note.pitch)));
       setDrillAccuracy(liveScore.accuracy * 100);
+      const retry = buildMistakeDrill(events, liveScore.notes);
+      setCoachReview(retry?.reason ?? (liveScore.holdAccuracy === 1 ? 'Measured holds matched.' : null));
       setState('review');
       return;
     }
@@ -162,13 +167,8 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
       reviewed_mission_id: reviewedMission,
       tempo_scale: tempoScale,
       student_notes: studentNotes,
-      reference_notes: events.map(event => ({
-        note: event.note,
-        // Same clock as the student's onsets: the slowed-down playback.
-        onset: event.relative_time / tempoScale,
-        velocity: 64,
-        duration: event.duration / tempoScale,
-      })),
+      attempt_id: crypto.randomUUID(),
+      assignment_id: assignmentId,
       ...( 'songId' in scoreTarget
         ? { song_id: scoreTarget.songId }
         : { processing_job_id: scoreTarget.jobId }),
@@ -178,46 +178,25 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
     setScoreError(null);
     try {
       const result = await practiceApi.scoreSegment(payload);
-      if ('songId' in scoreTarget) {
-        const session = await apiClient.post<{ id: string }>('/students/me/sessions', {
-          song_id: scoreTarget.songId,
-          phase,
-          accuracy: result.segment.accuracy_score * 100,
-          bpm: Math.round((mission.bpm || 60) * tempoScale),
-          target_bpm: Math.round(mission.bpm || 60),
-          duration_seconds: Math.round(totalDuration),
-        });
-        const alignedResults = result.segment.error_tags.flatMap(error => {
-          if (error.classification === 'extra' || error.reference_index == null) return [];
-          const reference = events[error.reference_index];
-          const played = error.student_index == null ? null : studentNotes[error.student_index];
-          const expectedPitch = reference ? reference.midi ?? noteFromName(reference.note)?.midi : null;
-          if (expectedPitch == null) return [];
-          return [{
-            expected_pitch: expectedPitch,
-            played_pitch: played ? noteFromName(played.note)?.midi ?? null : null,
-            result_type: error.classification as 'correct' | 'wrong_pitch' | 'early' | 'late' | 'missed',
-            timing_offset_ms: played ? Math.round((played.onset - reference.relative_time / tempoScale) * 1000) : null,
-            transcription_note_id: reference.note_id ?? null,
-          }];
-        });
-        await practiceApi.saveNoteResults(session.data.id, alignedResults);
-        sessionId.current = session.data.id;
-        practiceApi.coachSession(session.data.id).then(reply => setCoachReview(reply.message)).catch(() => setCoachReview(''));
-      }
-      const notes = result.segment.error_tags.flatMap(({ classification }) =>
-        classification === 'extra' ? [] : [{ result: classification }]);
+      sessionId.current = result.session_id;
+      const notes = result.segment.error_tags.flatMap(({ classification, tags, stu_note }) =>
+        classification === 'extra' ? [] : [{ result: classification, played: stu_note,
+          hold: tags.includes('held_short') ? 'short' as const : tags.includes('held_long') ? 'long' as const : null }]);
       showResults(notes, result.segment.error_tags.flatMap(error =>
         error.classification === 'extra' && error.stu_note ? [error.stu_note] : []));
       setSuggestedDrill(buildMistakeDrill(events, notes));
+      const feedback = notes.flatMap((outcome, i) => outcome.result === 'correct' && !outcome.hold ? []
+        : [describeMistake(events[i], outcome, starts.findLastIndex(slot => slot <= i) + 1)]);
+      setCoachReview(feedback.slice(0, 3).join(' ') || null);
       setScoreResult(result);
     } catch (error) {
-      setScoreError(error instanceof Error ? error.message : 'Unable to score this attempt.');
+      setScoreError(!studentNotes.length ? 'No presses recorded. Try again.' : (error as {response?: {status?: number}}).response?.status === 409 ? 'Check the assigned hand and retry this part.' : 'Unable to save this attempt. Try again.');
     }
     setState('review');
   };
 
   const startAttempt = () => {
+    if (blocked) return;
     if (!events.length) return;
     stopListening();
     if (animationRef.current !== null) cancelAnimationFrame(animationRef.current);
@@ -256,7 +235,7 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
           if (position >= 1) {
             animationRef.current = null;
             stateRef.current = 'review';
-            held.current.forEach((_, pitch) => release(pitch));
+            held.current.clear(); // No key-up was observed for keys still down.
             void finishAttempt(playedNotesRef.current);
           } else {
             animationRef.current = requestAnimationFrame(tick);
@@ -271,18 +250,19 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
     const start = attemptStartRef.current;
     // A press just before the downbeat is an early first note, not a stray key: keep it (on time when within 150 ms).
     if (start === null || event.onset < start - EARLY_GRACE_MS || !['playing', 'counting'].includes(stateRef.current)) return;
-    const press = { note: event.note, onset: Math.max(0, (event.onset - start) / 1000), velocity: event.velocity, duration: 0 };
+    const press = { note: event.note, onset: Math.max(0, (event.onset - start) / 1000), velocity: event.velocity };
     playedNotesRef.current.push(press);
-    if (event.source !== 'microphone') held.current.set(event.pitch, press);
+    if (event.source !== 'microphone') held.current.set(event.pitch, { press, down: event.onset });
     // Song time and the slowed BPM, so the coach compares against the tempo the learner chose.
     const cue = coachPress(events, coachHits.current, event.note, press.onset * tempoScale, (mission.bpm || 60) * tempoScale);
     setCue(cue);
   };
 
   const release = (pitch: number) => {
-    const press = held.current.get(pitch);
-    if (press && attemptStartRef.current !== null) {
-      press.duration = Math.max(0, (performance.now() - attemptStartRef.current) / 1000 - press.onset);
+    const key = held.current.get(pitch);
+    if (key && attemptStartRef.current !== null) {
+      const { press, down } = key;
+      press.duration = Math.max(0, (performance.now() - down) / 1000);
       held.current.delete(pitch);
       if (stateRef.current === 'playing') {
         const hint = coachRelease(events, press.note, press.onset * tempoScale, (press.onset + press.duration) * tempoScale, mission.bpm || 60);
@@ -316,19 +296,6 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
     setPage(index);
     setTempo(tempo);
   };
-
-  const feedbackLines = scoreResult?.segment.error_tags
-    .filter(error => error.tags.some(tag => tag !== 'correct'))
-    .slice(0, 3)
-    .map(error => error.classification === 'extra' ? `Extra key: ${error.stu_note}` : error.stu_note === null
-      ? `Note ${error.position + 1} was missed`
-      : error.tags.includes('pitch_error')
-        ? `You played ${error.stu_note} where ${error.ref_note} was expected`
-        : error.classification !== 'correct'
-          ? `${error.ref_note} was ${error.classification}`
-          : error.tags.includes('held_short')
-            ? `${error.ref_note} was let go too soon: hold it for its full length`
-            : `${error.ref_note} was held too long, into the next note`) ?? [];
 
   return (
     <main style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '24px', padding: '48px clamp(12px, 3vw, 28px) 36px', background: 'var(--bg-primary, #0f0f23)', color: 'var(--text-primary, #fff)', fontFamily: 'Inter, system-ui, sans-serif' }}>
@@ -371,8 +338,11 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
         </button>
       </div>
 
-      {state === 'playing' && <div role="status">{cue}</div>}
-      {state === 'counting' && <div style={{ fontSize: '2rem', color: 'var(--text-secondary, #9ca3af)' }}>{countIn}</div>}
+      {(state === 'playing' || state === 'counting') && (
+        <div role="status" style={{ minHeight: 44, display: 'grid', placeItems: 'center' }}>
+          {state === 'counting' ? <strong style={{ fontSize: '2rem' }}>{countIn}</strong> : cue}
+        </div>
+      )}
       {state === 'ready' && (
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' }}>
           <button disabled={isListening} onClick={() => setTempo('slower')} style={{ padding: '9px 14px', borderRadius: '8px', border: '1px solid var(--border-color)', background: tempo === 'slower' ? 'var(--accent-primary)' : 'var(--bg-card)', color: tempo === 'slower' ? 'var(--text-on-accent)' : '#fff', cursor: 'pointer' }}>Slower · {(mission.bpm || 60) * 0.75} BPM</button>
@@ -391,25 +361,28 @@ export const PracticeModeWorkspace: React.FC<PracticeModeWorkspaceProps> = ({
           >
             {isListening ? 'Stop' : 'Listen first'}
           </button>
-          <button onClick={startAttempt} style={{ padding: '10px 24px', border: 0, borderRadius: '8px', background: '#22c55e', color: '#052e16', fontWeight: 700, cursor: 'pointer' }}>Play now</button>
+          <button disabled={blocked} onClick={startAttempt} style={{ opacity: blocked ? 0.45 : 1, padding: '10px 24px', border: 0, borderRadius: '8px', background: '#22c55e', color: '#052e16', fontWeight: 700, cursor: 'pointer' }}>Play now</button>
         </div>
       )}
 
       {state === 'review' && (
         <section style={{ width: 'min(980px, 100%)', color: 'var(--text-secondary, #9ca3af)', fontSize: '0.9rem' }}>
-          {drillAccuracy !== null && <strong>Drill accuracy: {drillAccuracy.toFixed(1)}%</strong>}
-          {scoreResult && <strong style={{ color: '#86efac' }}>Accuracy: {(scoreResult.segment.accuracy_score * 100).toFixed(1)}%</strong>}
+          {drillAccuracy !== null && <strong>Drill pitch and timing accuracy: {drillAccuracy.toFixed(1)}%</strong>}
+          {scoreResult && <strong style={{ color: '#86efac' }}>Pitch and timing accuracy: {(scoreResult.segment.accuracy_score * 100).toFixed(1)}%</strong>}
           {scoreError && <div style={{ color: '#fca5a5', marginTop: '6px' }}>{scoreError}</div>}
-          {feedbackLines?.map((line, index) => <div key={index} style={{ marginTop: '6px' }}>{line}</div>)}
-          {coachReview !== null && <p aria-live="polite" style={{ marginTop: '10px', color: 'var(--text-primary, #fff)' }}><strong>Coach:</strong> {coachReview || 'Feedback is not available right now. Your score is saved.'}</p>}
+          {extraNotes.length > 0 && <p>Extra keys · {extraNotes.join(', ')}</p>}
+          {coachReview !== null && <p aria-live="polite" style={{ marginTop: '10px', color: 'var(--text-primary, #fff)' }}><strong>Coach:</strong> {coachReview}</p>}
           <div style={{ display: 'flex', gap: '10px', marginTop: '16px' }}>
-            <button onClick={startAttempt} style={{ padding: '9px 16px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: '#fff', cursor: 'pointer' }}>Try again</button>
+            <button disabled={blocked} onClick={startAttempt} style={{ opacity: blocked ? 0.45 : 1, padding: '9px 16px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: '#fff', cursor: 'pointer' }}>Try again</button>
             {suggestedDrill && <button type="button" onClick={() => chooseDrill(suggestedDrill)}>Practise this mistake</button>}
             {drill ? <button type="button" onClick={() => chooseDrill(null)}>Retry full phrase</button> : <button disabled={!scoreResult} onClick={() => scoreResult && onComplete(scoreResult.segment.accuracy_score * 100, sessionId.current)} style={{ padding: '9px 16px', borderRadius: '8px', border: 0, background: '#22c55e', color: '#052e16', fontWeight: 700, cursor: 'pointer' }}>Continue</button>}
           </div>
         </section>
       )}
 
+      {wide && <label><input type="checkbox" checked={!blocked}
+        onChange={e => setConfirmedRange(e.target.checked ? events : undefined)} />
+        This part exceeds laptop range. I’ll use the on-screen piano or MIDI.</label>}
       <FocusKeyboard
         instruments
         melody={melodyOnly(mission.expectedEvents ?? []) && !isListening && state !== 'review'}

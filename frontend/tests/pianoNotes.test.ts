@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { audioEngine } from '../src/services/audioEngine.js';
@@ -43,4 +44,36 @@ test('lesson replay uses the keyboard piano and cancels stale previews', async t
   assert.deepEqual(play.mock.calls.map(c => c.arguments), [['C4', 1, 0.5]]);
   stopAll();
   assert.equal(stop.mock.callCount(), 1);
+});
+
+import { laptopRange, WHITE_LAPTOP_KEYS, BLACK_LAPTOP_KEYS } from '../src/services/pianoNotes.js';
+
+test('phrase layouts keep all chromatic targets reachable and reject oversized spans', () => {
+  for (const start of [24, 49, 60, 68, 84, 99, 115]) {
+    const notes = Array.from({ length: 13 }, (_, i) => noteFromMidi(start + i).name);
+    const range = laptopRange(notes);
+    assert.equal(range.fits, true);
+    const mapped = [...WHITE_LAPTOP_KEYS, ...BLACK_LAPTOP_KEYS].map(key =>
+      key && noteForKeyboardKey(key, range.start, range.end)?.name);
+    for (const note of notes) assert.ok(mapped.includes(note), note);
+  }
+  assert.equal(laptopRange(['C2', 'C7']).fits, false);
+  assert.equal(laptopRange(['C4','D4','C4']).start, 60);
+  assert.equal(laptopRange(['C6', 'C#6', 'G6']).start, 84);
+});
+
+test('all Section 1 activities and songs fit the same on-screen and laptop octave', () => {
+  const { units } = JSON.parse(readFileSync('../backend/app/db/section_one_seed.json', 'utf8'));
+  const piano = whiteNotesInRange(60, 72);
+  assert.equal(units.length, 25);
+  for (const unit of units) {
+    const pitches = unit.song.map(([pitch]: [number | null, number]) => pitch);
+    for (const activity of unit.activities) pitches.push(...(activity.keys ?? []));
+    for (const midi of new Set(pitches)) {
+      if (midi === null) continue;
+      const index = piano.findIndex(note => note.midi === midi);
+      assert.ok(index >= 0, unit.title + ' MIDI ' + midi);
+      assert.strictEqual(noteForKeyboardKey(keys[index], 60, 72), piano[index]);
+    }
+  }
 });

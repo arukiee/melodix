@@ -117,3 +117,19 @@ test('long arrangements keep chords intact, rests silent and the longest final r
     assert.equal(at(0.75 / scale), 'release');
   }
 });
+
+test('a missed onset and a short hold stay separate in a slower drill', () => {
+  const events = ['E4','G4','A4','F4'].map((note, i) => ({ id: i, note, hand: 'right', relative_time: i, duration: 1 }));
+  const outcomes = scoreNotes(events.map((event, i) => ({ pitch: [64,67,69,65][i], startTime: i, duration: event.duration })),
+    [{pitch:64,time:0}, {pitch:69,time:2,duration:0.14}, {pitch:65,time:3,duration:0.9}]).notes;
+  assert.deepEqual(outcomes.map(n => n.hold), [null,null,'short','ok']);
+  const drill = buildMistakeDrill(events, outcomes);
+  assert.deepEqual(drill?.events.map(e => e.id), [0,1,2]);
+  assert.match(drill!.reason, /Phrase 1 · right hand · G4 was missed/);
+  assert.match(drill!.reason, /A4 was released early/);
+  assert.doesNotMatch(drill!.reason, /speed|slow|fast/);
+  outcomes[1].result = 'correct';
+  assert.deepEqual(buildMistakeDrill(events, outcomes)?.events.map(e => e.id), [1,2,3]);
+  outcomes[2].hold = null;
+  assert.equal(buildMistakeDrill(events, outcomes), null);
+});

@@ -20,3 +20,17 @@ def test_local_storage_rejects_paths_outside_root(tmp_path):
     with pytest.raises(ValueError):
         store.upload_bytes("../escape", b"x")
     assert store.download_bytes("../../etc/passwd") is None
+
+
+def test_required_minio_never_falls_back(monkeypatch, tmp_path):
+    import importlib
+    storage = importlib.import_module("app.storage.minio_service")
+    monkeypatch.setenv("LOCAL_STORAGE_DIR", str(tmp_path / "fallback"))
+    monkeypatch.setenv("MINIO_REQUIRED", "true")
+    def offline(*args, **kwargs):
+        raise ConnectionError()
+    monkeypatch.setattr(storage, "Minio", offline)
+    assert storage._storage() is None
+    assert not (tmp_path / "fallback").exists()
+    monkeypatch.setenv("MINIO_REQUIRED", "false")
+    assert isinstance(storage._storage(), LocalStorageService)

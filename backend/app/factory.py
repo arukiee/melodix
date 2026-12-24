@@ -46,12 +46,18 @@ def create_app() -> FastAPI:
         lifespan=lifespan
     )
 
+    origin = settings.FRONTEND_ORIGIN
+    if settings.ENVIRONMENT == "production" and not origin:
+        raise ValueError("Set FRONTEND_ORIGIN to the public frontend origin, including the scheme.")
+    if origin and (origin.path != "/" or origin.query or origin.fragment or origin.username or origin.password):
+        raise ValueError("FRONTEND_ORIGIN must contain only scheme, host and optional port.")
+
     # Add Middleware
     app.add_middleware(RequestIDMiddleware)
     app.add_middleware(StructuredLoggingMiddleware)
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=[str(origin).rstrip("/") if origin else "*"],
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],

@@ -1,81 +1,29 @@
-import unittest
-from unittest.mock import patch, MagicMock
+import pytest
 from fastapi.testclient import TestClient
+
 from app.main import app
-from app.api.deps import get_current_user, get_db
-from app.models.user import User
-from app.models.song import Song
-import uuid
 
-def mock_get_current_user():
-    return User(id=uuid.uuid4(), email="test@example.com", is_active=True)
 
-def mock_get_db():
-    db = MagicMock()
-    db.query.return_value.filter.return_value.first.return_value = None
-    return db
+def test_search_prefers_exact_local_song():
+    with TestClient(app) as client:
+        response = client.get("/songs/search", params={"q": "Test Song Test Artist"})
+    assert response.status_code == 200
+    item, = response.json()
+    assert (item["title"], item["artist"], item["provider"]) == ("Test Song", "Test Artist", "Local Library")
+    assert item["arrangement_status"] != "validated"
+    assert not {"youtube_id", "channel", "video"} & item.keys()
 
-app.dependency_overrides[get_current_user] = mock_get_current_user
-app.dependency_overrides[get_db] = mock_get_db
 
-class TestSpotifyEndpoints(unittest.TestCase):
-
-    def setUp(self):
-        self.client = TestClient(app)
-
-    @patch("app.services.spotify_client.search_spotify_tracks")
-    def test_search_songs_spotify(self, mock_spotify_search):
-        mock_spotify_search.return_value = [
-            {
-                "title": "Shape of You",
-                "artist": "Ed Sheeran",
-                "duration_ms": 233712,
-                "album": "÷ (Divide)",
-                "album_art_url": "https://i.scdn.co/image/ab67616d0000b273ba5db46f4b838ef6027e6f96",
-                "spotify_id": "1301WleyT98MSxVHPZCA6M",
-            }
-        ]
-
-        response = self.client.get("/songs/search?q=Shape+of+You")
-        self.assertEqual(response.status_code, 200)
-        data = response.json()
-        self.assertEqual(len(data), 1)
-        
-        # Verify 100% of YouTube metadata is absent
-        item = data[0]
-        self.assertEqual(item["provider"], "Spotify")
-        self.assertEqual(item["thumbnailUrl"], "https://i.scdn.co/image/ab67616d0000b273ba5db46f4b838ef6027e6f96")
-        self.assertNotIn("youtube", str(item).lower())
-        self.assertNotIn("channel", str(item).lower())
-        self.assertNotIn("video", str(item).lower())
-
-    @patch("app.services.music_engine.practice_session_service._get_song_notes", side_effect=[[], ["C4"]])
-    @patch("app.services.orchestrator.source_discovery.SourceDiscoveryService.discover_and_analyze")
-    def test_metadata_does_not_trigger_automatic_source_substitution(self, mock_discover, _notes):
-        mock_discover.return_value = uuid.uuid4()
-
-        payload = {
-            "spotify_track_id": "1301WleyT98MSxVHPZCA6M",
-            "title": "Shape of You",
-            "artist": "Ed Sheeran",
-            "album": "÷ (Divide)",
-            "duration_ms": 233712,
-            "album_art_url": "https://i.scdn.co/image/ab67616d0000b273ba5db46f4b838ef6027e6f96"
-        }
-
-        response = self.client.post("/songs/select", json=payload)
-        self.assertEqual(response.status_code, 422)
-        self.assertIn("Upload", response.json()["detail"])
-        mock_discover.assert_not_called()
-
-    @patch("app.services.music_engine.practice_session_service._get_song_notes", return_value=[])
-    @patch("app.services.orchestrator.source_discovery.SourceDiscoveryService.discover_and_analyze")
-    def test_select_without_source_asks_for_upload(self, mock_discover, _notes):
-        mock_discover.return_value = None
-        response = self.client.post("/songs/select", json={"title": "Baby", "artist": "Justin Bieber"})
-        self.assertEqual(response.status_code, 422)
-        self.assertIn("Upload", response.json()["detail"])
-
-if __name__ == "__main__":
-    unittest.main()
-
+@pytest.mark.parametrize("metadata", [
+    {"spotify_track_id": "1301WleyT98MSxVHPZCA6M", "title": "Shape of You", "artist": "Ed Sheeran"},
+    {"title": "Baby", "artist": "Justin Bieber"},
+])
+def test_metadata_does_not_trigger_automatic_source_substitution(metadata):
+    with TestClient(app) as client:
+        assert client.post("/songs/select", json=metadata).status_code == 401
+        login = client.post("/auth/login", data={"username": "student1@example.com", "password": "student123"})
+        assert login.status_code == 200
+        headers = {"Authorization": "Bearer " + login.json()["access_token"]}
+        response = client.post("/songs/select", json=metadata, headers=headers)
+        assert response.status_code == 422
+        assert "Upload" in response.json()["detail"]

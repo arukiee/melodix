@@ -1,6 +1,23 @@
 # Melodix
 
-Melodix is a local piano-learning app with a ten-unit Section 1 course, a virtual piano, song practice, and classroom tools. The frontend uses React, TypeScript, and Vite. FastAPI, SQLAlchemy, Alembic, and SQLite provide the local backend.
+Melodix is a local piano-learning app with a 25-unit Section 1 course, a virtual piano, song practice, and classroom tools. The frontend uses React, TypeScript, and Vite. FastAPI, SQLAlchemy, Alembic, and SQLite provide the local backend.
+
+### Prerequisites
+
+- [Python 3.12](https://www.python.org/downloads/) (includes `pip`)
+- [Node.js LTS](https://nodejs.org/en/download) (includes `npm`)
+- [Git](https://git-scm.com/downloads) for cloning and updating the repository
+
+Verify the tools are available:
+
+```bash
+python3 --version
+node --version
+npm --version
+git --version
+```
+
+SQLite is built into Python and does not require a separate installation for the default local setup.
 
 ## Run locally
 
@@ -57,20 +74,19 @@ The names and values below are from [mastery_config.py](backend/app/core/mastery
 
 ## Demo walkthrough
 
-Use a fresh local student and a teacher who can see that student through an active classroom membership. Set the student's **Daily Goal** to one minute through Profile to make the clock easy to show. Use the on-screen piano. Prepare the accounts and classroom before presenting.
+Use a fresh local student account. Skip placement to try Unit 1 in order.
 
-1. **Open Course as the new student.** Expect **Continue: Unit 1 drills**, the placement offer, and **Nothing to review right now**. Dashboard Up Next also points to Unit 1. Behind it: `GET /api/v1/course` reads curriculum and empty learner progress.
-2. **Take placement.** Answer both C4 questions, then both D4 questions correctly. Start the Unit 3 metronome and deliberately miss its taps. Expect **You start at Unit 3**, four Placed lessons across Units 1–2, and **Not enough data yet** for the sampled skills. Behind it: `/api/v1/course/placement`, `course_lesson_attempts` (five answers), and `course_lesson_progress.placed_at` (four lessons).
-3. **Fail and pass a scored drill.** Open the placed **C4: drills**. Choose D4 for locate, C3 for match, and the middle of the staff for create. Save for **0/1000** and **Placement kept**. Try again, choose C4 twice, put the quarter note on the low C ledger line, and save. Expect **1000/1000**, three stars, and **+25 XP**. Unit 1 song stays open and Unit 3 stays Current. Behind it: `user_exercise_attempts` (six answers), `course_lesson_runs` (two runs), and `course_lesson_progress` (one real completion).
-4. **Review C4.** Return to Course. Under **Skills to review**, expect **C4 · Learning · 8 answers**. Select **Start review**, find C4 correctly, and deliberately name it D on the second question. Expect **Review complete**. C4 now has ten answers and about 0.60 strength. Behind it: `/api/v1/course/review`, two `course_lesson_attempts` records, and the mastery aggregation.
-5. **Show the Daily Goal.** Keep a drill open with the tab in front and interact regularly until a full minute has been recorded. Avoid submitting another answer if you want the counts below to match. Return to Dashboard and show **1 / 1** and **Continue: Unit 3 drills**. Behind it: `POST /students/me/practice-time`, `practice_days`, and `GET /students/me/stats`.
-6. **Switch to the teacher.** Open the student's detail page. Expect **25 XP**, **one completed lesson**, **Placed out of 3 lessons**, a **one-day streak**, **one minute today**, and Unit 3 drills as the next lesson. Overall accuracy says **Not enough data yet** because the student has 13 answers. Behind it: `GET /teacher/students/{student_id}`, `class_memberships`, and the same student summary used by the learner.
+1. **Start from Home or Course.** A beginner sees **Start Unit 1: Hot Cross Buns**. An experienced learner can choose the optional placement check. Answer C4 correctly twice and miss the next key to begin Unit 2 without earning completion XP.
+2. **Learn and check.** In Unit 1, find C, D and E, listen, recall a pattern, read the notes and practise holds. A missed key comes back for guided practice. Complete the three independent reading questions correctly for 1000 points, three stars and 25 XP.
+3. **Play the song.** Select **Play Hot Cross Buns**. Use the on-screen piano or laptop keys A S D F G H J K for C4 through C5. Wait and Slow are practice modes. Standard counts toward passing. A score of 600 unlocks the next lesson.
+4. **Resume.** Refresh Home and follow **Continue Learning**. With three weak skills due, complete the recommended review first. The next unfinished lesson then resumes. After **Unit 25 · Stepping Stones**, finish any recommended review or explore Library.
+
+See [Section 1 verification](docs/course-verification/README.md) for tested routes, fixtures and limitations. The [curriculum](backend/app/db/section_one_seed.json) defines the 25 arrangements and activity order.
 
 ## Known issues and limitations
 
 - **Rotate secrets before any deployment.** Commit c5d356f6 added `.claude/adaptive-src.tgz`, which contains a copy of `backend/.env` (Google OAuth client secret, `SECRET_KEY`, MinIO credentials). The tarballs are now untracked, but they stay in Git history, which is public on GitHub. Rotate those values before deploying anywhere.
-- Course lesson fetch, attempt logging and completion work by slug. UUID lookups can raise `TypeError` because `backend/app/api/course.py` imports `uuid5` as `UUIDType` and calls it with a single lesson ID. Use the lesson slug for these endpoints.
-- Song scores are client-computed and range-checked at 0–1000. Per-answer validation uses the note or tap timings reported by the browser.
+- Section 1 Standard songs require the API and the `s0f1a2b3c4d5` migration. The API aligns browser key events to the stored arrangement and computes the grade. Events cannot prove who played. See [verification and limits](docs/course-verification/README.md#standard-song-scoring).
 - The older Ear-First path is still published. When Section 1 is absent, its `CourseLesson` fallback scores all of a lesson's answers and shares `find` and `name` steps between drills and review.
 - `CourseLesson` destination logic is unit-tested and was browser-checked in F1, but has not been re-verified in the current real-learner flow.
 - A backend outage during initial login restoration can sign the learner out. If the session is already loaded, Course shows Retry. Failed practice-clock posts drop those seconds.

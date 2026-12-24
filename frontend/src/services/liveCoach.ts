@@ -33,10 +33,11 @@ export function paceCue(hits: CoachHit[], bpm?: number): string {
   const recent = hits.slice(-6);
   const expectedSpan = recent.length === 6 ? recent[5].expected - recent[0].expected : 0;
   if (expectedSpan >= 1.5) {
+    const changes = recent.slice(1).map((hit, i) => hit.played - recent[i].played - (hit.expected - recent[i].expected));
     const ratio = (recent[5].played - recent[0].played) / expectedSpan;
     const yours = bpm ? ` (about ${Math.round(bpm / ratio)} BPM, aim for ${Math.round(bpm)})` : '';
-    if (ratio < 0.85) return `You're going too fast${yours}. Slow down and follow the beat.`;
-    if (ratio > 1.18) return `You're going too slow${yours}. Keep up with the beat.`;
+    if (ratio > 0 && ratio < 0.85 && changes.filter(delta => delta < 0).length >= 3) return `You're going too fast${yours}. Slow down and follow the beat.`;
+    if (ratio > 1.18 && changes.filter(delta => delta > 0).length >= 3) return `You're going too slow${yours}. Keep up with the beat.`;
   }
   const offsets = hits.slice(-3).map(hit => hit.played - hit.expected);
   if (offsets.length === 3 && offsets.every(offset => offset > 0.15)) return 'Your last three notes were late. Play a little sooner.';

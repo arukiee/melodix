@@ -39,7 +39,10 @@ def test_roles_and_teacher_ownership():
 def test_join_errors_are_generic_and_rate_limited():
     db = SessionLocal()
     try:
-        student = headers(db, "student6@melodix.app")
+        # Exhaust only this student's join budget, independent of dashboard scenarios.
+        db.add(User(email="join-limit@example.com", full_name="Join Limit", role="STUDENT"))
+        db.commit()
+        student = headers(db, "join-limit@example.com")
         invalid = client.post("/students/me/classes/join", json={"join_code": "nope"}, headers=student)
         disabled = db.query(Classroom).filter(Classroom.join_code == "INT101").one()
         disabled.join_code_enabled = False

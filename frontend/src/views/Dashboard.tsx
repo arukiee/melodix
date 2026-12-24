@@ -55,9 +55,9 @@ export function Dashboard() {
                 {newLearner && profile.preferences.defaultInstrument === 'On-screen piano' &&
                   <p>Use the built-in piano. Click or tap the keys to play.</p>}
                 <Button variant="primary" onClick={() => navigate(upNext.href)}>
-                  <PlayCircle size={18} /> {newLearner ? upNext.label : 'Continue Learning'}
+                  <PlayCircle size={18} /> {upNext.href === '/library' ? 'Explore Library' : newLearner ? upNext.label : 'Continue Learning'}
                 </Button>
-                {!newLearner && <p style={{ color: 'var(--text-secondary)', marginTop: 12 }}>Next: {upNext.label.replace(/^Continue: /, '')}</p>}
+                {!newLearner && <p style={{ color: 'var(--text-secondary)', marginTop: 12 }}>{upNext.href !== '/library' && 'Next: '}{upNext.label.replace(/^Continue: /, '')}</p>}
                 {stats && <p style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-secondary)', marginTop: 'auto' }}>
                   <Flame size={18} color="var(--status-warning)" aria-hidden="true" /> {stats.streak} day streak · {stats.totalXp ?? 0} XP · Level {stats.level} {stats.levelTitle}
                 </p>}

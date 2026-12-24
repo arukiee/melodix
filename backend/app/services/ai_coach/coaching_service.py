@@ -1,6 +1,7 @@
 import json
 import re
 from collections import Counter
+from statistics import median
 import logging
 from pydantic import BaseModel
 from typing import List, Dict, Any
@@ -129,8 +130,6 @@ def rule_feedback(facts: dict) -> str:
         parts.append("Some notes came a little late: try Wait mode, then Slow mode.")
     if song.get("missed"):
         parts.append(f"{song['missed']} note{'s were' if song['missed'] != 1 else ' was'} missed: use Listen First to hear the tune.")
-    if not slips and not song.get("wrong_pairs") and not song.get("missed") and facts["passed"]:
-        parts.append("Every answer was right. Move on to the next lesson.")
     return " ".join(parts)
 
 
@@ -158,7 +157,7 @@ def song_session_facts(rows: list, starts: dict | None = None, bars: dict | None
     drift = 0
     if len(timed) >= 9:
         third = len(timed) // 3
-        drift = round(sum(o for _, o in timed[-third:]) / third - sum(o for _, o in timed[:third]) / third)
+        drift = round(median(o for _, o in timed[-third:]) - median(o for _, o in timed[:third]))
     return {
         "total": total, "correct": correct, "accuracy": round(100 * correct / total) if total else 0,
         "early": counts["early"], "late": counts["late"], "missed": counts["missed"],

@@ -1,7 +1,29 @@
-import { scoreNotes, type PlayedNote } from './noteScoring.js';
+import { holdResult, scoreNotes, type PlayedNote } from './noteScoring.js';
 import { scoreSong, type SongNoteResult, type SongScore } from './songScoring.js';
 
 export interface RunNote { midi: number; start_ms: number; duration_ms: number }
+export function restAfter(notes: RunNote[], index: number) {
+  const note = notes[index];
+  const next = notes[index + 1];
+  return next ? Math.max(0, next.start_ms - note.start_ms - note.duration_ms) : 0;
+}
+
+// A press advances the matcher immediately. The displayed note lasts for its written duration.
+export function cueAt(notes: RunNote[], elapsedMs: number) {
+  const index = notes.findLastIndex(n => n.start_ms <= elapsedMs);
+  const note = notes[index];
+  return { index, sounding: !!note && elapsedMs < note.start_ms + note.duration_ms };
+}
+
+export function canFinishTimed(run: SongRun, elapsedMs: number, toleranceMs: number) {
+  const last = run.notes.at(-1);
+  if (!last) return true;
+  const end = last.start_ms + Math.max(last.duration_ms, toleranceMs);
+  if (elapsedMs < end) return false;
+  const held = run.presses.some(p => p.duration === undefined && Math.abs(p.time * 1000 - last.start_ms) <= toleranceMs);
+  return !held || elapsedMs >= end + toleranceMs + 250;
+}
+
 export type NoteOutcome = 'pending' | 'correct' | 'early' | 'late' | 'wrong' | 'missed';
 
 export interface SongRun {
@@ -117,4 +139,12 @@ export function runSummary(run: SongRun): RunSummary {
   const wrong_pairs = run.notes.flatMap((note, index): Array<[number, number]> =>
     run.played[index] === undefined ? [] : [[note.midi, run.played[index]!]]).slice(0, 10);
   return { missed: count('missed') + count('pending'), early: count('early'), late: count('late'), wrong_pairs };
+}
+
+export function releaseTimed(run: SongRun, pitch: number, elapsedMs: number) {
+  const press = run.presses.findLast(n => n.pitch === pitch && n.duration === undefined);
+  if (!press) return null;
+  press.duration = Math.max(0, elapsedMs / 1000 - press.time);
+  const target = run.notes.findLast(n => n.midi === pitch && n.start_ms <= press.time * 1000 + TIMING_HIT_MS);
+  return target ? holdResult(target.duration_ms / 1000, press.duration) : null;
 }

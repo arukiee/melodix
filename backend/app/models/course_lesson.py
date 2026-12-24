@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, String, UniqueConstraint
 
 from app.core.database import Base
-from app.models.json_type import ConditionalUUID
+from app.models.json_type import ConditionalUUID, ConditionalJSON
 
 
 class CourseLessonProgress(Base):
@@ -48,3 +48,16 @@ class CourseLessonRun(Base):
     stars = Column(Integer, nullable=False)
     duration_seconds = Column(Integer, nullable=True)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False, index=True)
+
+
+class CourseSongTake(Base):
+    __tablename__ = "course_song_takes"
+
+    id = Column(ConditionalUUID, primary_key=True, default=uuid.uuid4)
+    user_id = Column(ConditionalUUID, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    lesson_id = Column(ConditionalUUID, ForeignKey("curriculum_lessons.id", ondelete="CASCADE"), nullable=False)
+    version = Column(String(64), nullable=False)
+    tolerance_ms = Column(Integer, nullable=False)
+    started_at = Column(DateTime(timezone=True), nullable=False)
+    evidence = Column(ConditionalJSON)
+    result = Column(ConditionalJSON)

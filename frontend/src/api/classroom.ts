@@ -153,13 +153,6 @@ export interface StudentAssignment {
   submitted_at?: string;
 }
 
-export interface PracticeSessionInput {
-  song_id: string;
-  phase: number;
-  accuracy: number;
-  duration_seconds?: number;
-}
-
 export interface StudentClassroomDetail {
   id: string;
   name: string;
@@ -312,11 +305,6 @@ export const studentClassroomApi = {
     return res.data;
   },
 };
-
-export async function recordPracticeSession(input: PracticeSessionInput): Promise<{ id: string }> {
-  const res = await apiClient.post<{ id: string }>('/students/me/sessions', input);
-  return res.data;
-}
 
 export interface Doubt {
   id: string;

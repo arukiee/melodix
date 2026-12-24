@@ -17,7 +17,8 @@ from app.models.course_learning import CourseAttempt, CourseConfusionPair, Cours
 from app.models.practice_note_result import PracticeNoteResult
 from app.models.practice_session import PracticeSession
 from app.models.curriculum import CurriculumExercise, CurriculumLesson, CurriculumSong, LearningPath
-from app.models.course_lesson import CourseLessonAttempt, CourseLessonProgress, CourseLessonRun
+from app.services.course_song import StartSong, Performance, score_performance, song_version
+from app.models.course_lesson import CourseSongTake, CourseLessonAttempt, CourseLessonProgress, CourseLessonRun
 from app.models.user_exercise_attempt import UserExerciseAttempt
 from app.services.gamification import ensure_gamification, update_quests, stars_for_score, STAR_SCORES
 from app.models.user import User
@@ -136,11 +137,12 @@ def _lesson_path_state(lessons, progress, skills):
 
 def _continue_target(first, frontier, reviews, new_learner, reviewed_today):
     if new_learner and first:
-        return {"href": f"/course/lessons/{first.slug}", "label": "Start Unit 1: Middle C"}
-    if (len(reviews) >= 3 and not reviewed_today) or (frontier is None and reviews):
+        return {"href": f"/course/lessons/{first.slug}", "label": f"Start {first.unit.title}"}
+    if not reviewed_today and (len(reviews) >= 3 or (frontier is None and reviews)):
         return {"href": "/course/review", "label": f"Review {len(reviews)} weak skill{'s' if len(reviews) != 1 else ''}"}
     if frontier:
-        return {"href": f"/course/lessons/{frontier.slug}", "label": f"Continue: {_lesson_label(frontier)}"}
+        label = frontier.title if frontier.lesson_type == "song" else f"Continue: {_lesson_label(frontier)}"
+        return {"href": f"/course/lessons/{frontier.slug}", "label": label}
     return {"href": "/library", "label": "Section 1 complete"}
 
 
@@ -239,7 +241,6 @@ def get_course_lesson(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_student),
 ):
-    from uuid import UUID, uuid4, uuid5 as UUIDType
     course = select_course_path(db, current_user.id)
     lessons = course.lessons
     lesson = next((item for item in lessons if item.slug == lesson_id_or_slug), None)
@@ -247,7 +248,7 @@ def get_course_lesson(
         raise HTTPException(status_code=404, detail="Lesson not found")
     if lesson is None:
         try:
-            lesson = next((item for item in lessons if item.id == UUIDType(lesson_id_or_slug)), None)
+            lesson = next((item for item in lessons if item.id == UUID(lesson_id_or_slug)), None)
         except ValueError:
             pass
     if lesson is None:
@@ -276,7 +277,7 @@ def get_course_lesson(
         "options": content.get("name_options", ["C", "D", "E", "F", "G"]),
         "exercise_id": str(exercise.id) if exercise else None,
         "exercises": exercises,
-        "song": ({"id": str(lesson.song.id), "title": lesson.song.title, "bpm": lesson.song.bpm,
+        "song": ({"version": song_version(lesson.song), "id": str(lesson.song.id), "title": lesson.song.title, "bpm": lesson.song.bpm,
                   "time_signature": lesson.song.time_signature, "golden_midi": lesson.song.golden_midi}
                  if lesson.song else None),
         "stars": progress.stars if progress else 0,
@@ -300,13 +301,12 @@ def log_lesson_attempt(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_student),
 ):
-    from uuid import UUID, uuid4, uuid5 as UUIDType
     _require_playable(current_user.id, lesson_id_or_slug)
     lessons = select_course_path(db, current_user.id).lessons
     lesson = next((item for item in lessons if item.slug == lesson_id_or_slug), None)
     if lesson is None:
         try:
-            lesson = next((item for item in lessons if item.id == UUIDType(lesson_id_or_slug)), None)
+            lesson = next((item for item in lessons if item.id == UUID(lesson_id_or_slug)), None)
         except ValueError:
             pass
     if lesson is None:
@@ -346,18 +346,25 @@ def log_lesson_attempt(
     return {"correct": correct, "target_note": target}
 
 
-class SongNoteIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    outcome: Literal["correct", "early", "late", "wrong", "missed"]
-    played: Optional[str] = Field(default=None, pattern=r"^[A-G](#|b)?[0-8]$")
+@router.post("/lessons/{lesson_id_or_slug}/standard")
+def start_standard(lesson_id_or_slug: str, payload: StartSong, db: Session = Depends(get_db),
+                   current_user: User = Depends(get_current_active_student)):
+    lesson = get_course_lesson(lesson_id_or_slug, db, current_user)
+    song = lesson.get("song")
+    if not song or not song["golden_midi"] or payload.version != song["version"]:
+        raise HTTPException(409, "Reload the lesson to play the current arrangement.")
+    take = CourseSongTake(user_id=current_user.id, lesson_id=UUID(lesson["id"]), version=payload.version,
+                          tolerance_ms=payload.tolerance_ms, started_at=datetime.now(timezone.utc))
+    db.add(take)
+    db.commit()
+    return {"take_id": str(take.id)}
 
 
 class LessonCompleteIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     score: Optional[int] = Field(default=None, ge=0, le=1000)
     duration_seconds: Optional[int] = Field(default=None, ge=0, le=6 * 3600)
-    # One entry per song note, in order; feeds the same mastery model as drills so song mistakes drive review.
-    note_results: Optional[List[SongNoteIn]] = Field(default=None, max_length=500)
+    performance: Optional[Performance] = None
 
 
 def _rhythm_correct(concept, errors):
@@ -483,7 +490,6 @@ def complete_course_lesson(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_student),
 ):
-    from uuid import UUID, uuid4, uuid5 as UUIDType
     if lesson_id_or_slug in (PILOT_SLUG, str(PILOT_ID)):
         return _complete_pilot(db, current_user, payload)
     _require_playable(current_user.id, lesson_id_or_slug)
@@ -492,30 +498,53 @@ def complete_course_lesson(
     lesson = next((item for item in lessons if item.slug == lesson_id_or_slug), None)
     if lesson is None:
         try:
-            lesson = next((item for item in lessons if item.id == UUIDType(lesson_id_or_slug)), None)
+            lesson = next((item for item in lessons if item.id == UUID(lesson_id_or_slug)), None)
         except ValueError:
             pass
     if lesson is None:
         raise HTTPException(status_code=404, detail="Lesson not found")
+    is_song = lesson.lesson_type == "song" or lesson.song is not None
+    performance = payload.performance
+    grade = {}
+    duration = payload.duration_seconds
+    if is_song:
+        if payload.score is not None or not performance or not lesson.song:
+            raise HTTPException(422, "Start Standard and submit the recorded key presses.")
+        takes = db.query(CourseSongTake).filter_by(id=performance.take_id, user_id=current_user.id, lesson_id=lesson.id)
+        # Acquire the write lock before reading the receipt, including on SQLite.
+        if not takes.update({CourseSongTake.id: CourseSongTake.id}, synchronize_session=False):
+            raise HTTPException(404, "Standard attempt not found.")
+        take = takes.populate_existing().one()
+        evidence = performance.model_dump(mode="json")
+        if take.result:
+            if take.evidence != evidence:
+                raise HTTPException(409, "This attempt was already saved with different presses.")
+            return take.result
+        song = lesson.song
+        age = (datetime.now(timezone.utc) - take.started_at.replace(tzinfo=timezone.utc)).total_seconds()
+        if age > RUN_WINDOW_HOURS * 3600 or song_version(song) != take.version:
+            raise HTTPException(409, "Attempt expired or song changed. Reload and play again.")
+        count_in = song.time_signature["numerator"] * 60000 / song.bpm
+        if age * 1000 + 50 < count_in + performance.elapsed_ms:
+            raise HTTPException(422, "The count-in and full song must finish before saving.")
+        golden = song.golden_midi
+        grade = score_performance(golden, performance, take.tolerance_ms)
+        duration = round(performance.elapsed_ms / 1000)
+        # Serialize distinct takes for the same learner before calculating first-pass rewards.
+        db.query(User.id).filter_by(id=current_user.id).with_for_update().one()
+    elif performance:
+        raise HTTPException(422, "Standard attempts are for song lessons only.")
     progress = _progress(db, current_user.id, lesson, "available" if lessons[0].id == lesson.id else "locked")
     if progress.status == "locked" and not _available(db, current_user.id, lessons, lesson):
         raise HTTPException(status_code=403, detail="Lesson is locked")
     state = ensure_gamification(db, current_user.id)
-    is_song = lesson.lesson_type == "song" or lesson.song is not None
     if is_song:
-        if payload.score is None:
-            raise HTTPException(status_code=409, detail="Submit the song score before saving lesson progress.")
-        score = payload.score  # shortcut: song note scoring runs in the browser (SheetMusic is frozen); range checked 0-1000.
-        golden = (lesson.song.golden_midi if lesson.song else None) or []
-        if payload.note_results is not None:
-            if len(payload.note_results) != len(golden):
-                raise HTTPException(status_code=422, detail="Send one result for each note of the song.")
-            # played_note keeps the wrong key, or the timing outcome (early/late/missed) when the key was right or absent.
-            db.add_all(CourseLessonAttempt(user_id=current_user.id, lesson_id=lesson.id, step="song",
-                                           target_note=pitch_name(int(note["midi"])),
-                                           correct=result.outcome in {"correct", "early", "late"},  # note mastery = right key
-                                           played_note=(result.played if result.outcome == "wrong" and result.played else result.outcome)[:8])
-                       for note, result in zip(golden, payload.note_results))
+        score = grade["score"]
+        for note, result in zip(golden, grade["note_results"]):
+            outcome = result["outcome"]
+            db.add(CourseLessonAttempt(user_id=current_user.id, lesson_id=lesson.id, step="song",
+                                       target_note=pitch_name(note["midi"]), correct=outcome in {"correct", "early", "late"},
+                                       played_note=result["played"] if outcome == "wrong" else outcome))
     elif course.version == "legacy":
         score = _drill_run_score(db, current_user.id, lesson)  # any browser score is ignored
     else:
@@ -542,20 +571,23 @@ def complete_course_lesson(
     progress.attempts += 1
     progress.best_score = max(progress.best_score or 0, score)
     progress.stars = max(progress.stars, stars)
-    db.add(CourseLessonRun(user_id=current_user.id, lesson_id=lesson.id, score=score, stars=stars,
-                           duration_seconds=payload.duration_seconds))
+    db.add(CourseLessonRun(id=performance.take_id if performance else uuid4(), user_id=current_user.id, lesson_id=lesson.id, score=score, stars=stars,
+                           duration_seconds=duration))
     xp_awarded = (20 if is_song else 10) * first_pass + max(0, progress.stars - previous_stars) * 5
     state.xp += xp_awarded
     # Every finished run, failed ones included, counts toward the day's drill or song quest; "lesson" counts first passes.
     update_quests(state, {"xp": xp_awarded, "song": int(is_song), "drill": int(not is_song),
                           "lesson": int(first_pass), "stars": max(0, progress.stars - previous_stars) if is_song else 0})
-    db.commit()
-    return {"status": progress.status, "score": score, "stars": stars, "best_stars": progress.stars,
+    response = {**grade, "status": progress.status, "score": score, "stars": stars, "best_stars": progress.stars,
             "passed": passed, "pass_score": PASS_SCORE, "xp_awarded": xp_awarded,
             "placement_kept": placed_only and not passed,
             "best_score": progress.best_score, "next_lesson_slug": next_lesson.slug if next_lesson else None,
             "next_unlocked": bool(next_lesson) and (was_completed or passed or bool(next_progress and next_progress.status != "locked")),
             "unlocked_song_label": _lesson_label(next_lesson) if newly_unlocked and next_lesson and next_lesson.lesson_type == "song" else None}
+    if is_song:
+        take.evidence, take.result = evidence, response
+    db.commit()
+    return response
 
 
 @router.post("/lessons/{lesson_slug}/coach")

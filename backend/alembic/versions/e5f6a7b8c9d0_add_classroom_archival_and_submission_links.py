@@ -9,6 +9,7 @@ import secrets
 
 from alembic import op
 import sqlalchemy as sa
+from app.models.json_type import ConditionalUUID
 
 
 revision: str = "e5f6a7b8c9d0"
@@ -27,7 +28,7 @@ def upgrade() -> None:
         batch_op.create_index("ix_class_song_assignments_assigned_by", ["assigned_by"], unique=False)
 
     with op.batch_alter_table("assignment_submissions") as batch_op:
-        batch_op.add_column(sa.Column("practice_session_id", sa.String(length=36), nullable=True))
+        batch_op.add_column(sa.Column("practice_session_id", ConditionalUUID(), nullable=True))
         batch_op.create_index(
             "ix_assignment_submissions_practice_session_id",
             ["practice_session_id"],
@@ -49,7 +50,9 @@ def upgrade() -> None:
             sa.text("SELECT join_code FROM classrooms WHERE join_code IS NOT NULL")
         ).fetchall()
     }
-    classrooms = connection.execute(sa.text("SELECT id FROM classrooms")).fetchall()
+    classrooms = connection.execute(
+        sa.text("SELECT id FROM classrooms WHERE join_code IS NULL OR trim(join_code) = ''")
+    ).fetchall()
     for (classroom_id,) in classrooms:
         while True:
             code = "".join(secrets.choice(alphabet) for _ in range(8))

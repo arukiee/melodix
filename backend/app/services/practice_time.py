@@ -54,7 +54,7 @@ def seconds_by_day_from_sessions(sessions, cutover=None):
     intervals = defaultdict(list)
     for user_id, created_at, duration in sessions:
         counts["sessions"] += 1
-        if not duration or duration <= 0:
+        if created_at is None or not duration or duration <= 0:
             counts["skipped_missing_or_zero"] += 1
             continue
         if duration > MAX_SESSION_SECONDS:

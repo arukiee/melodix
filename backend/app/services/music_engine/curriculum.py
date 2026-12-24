@@ -445,6 +445,26 @@ class LearningPlanGenerator:
         }
 
     @staticmethod
+    def reviewed_phrase(notes, bpm, timed_notes):
+        """Use the reviewed phrase exactly, with no hook truncation or inferred accompaniment."""
+        levels = []
+        hands = ["right"]
+        if any(n.hand == "LEFT" for n in notes):
+            hands.extend(["left", "both"])
+        for number, hand in enumerate(hands, 1):
+            title = {"right": "Right hand", "left": "Left hand", "both": "Both hands"}[hand]
+            events = [dict(_to_event(n), edit_id=timed["edit_id"]) for n, timed in zip(notes, timed_notes, strict=True)
+                      if hand == "both" or n.hand.lower() == hand]
+            mode = "timed" if hand == "both" else "wait"
+            mission = _make_mission(title=title, mission_type="both_hands" if hand == "both" else hand+"_hand",
+                                    level_number=number, progression_mode=mode, hand_mode=hand, bpm=bpm,
+                                    learning_goal="Play your reviewed arrangement.", xp_reward=0, expected_events=events)
+            levels.append(dict(levelNumber=number, title=title, handMode=hand, progressionMode=mode,
+                               learningMode="practice" if mode == "timed" else "learn", simplified=False,
+                               missions=[mission]))
+        return dict(levels=levels, phases=[], phrases=[], reviewed_phrase=True)
+
+    @staticmethod
     def _simplified_bass(
         section_notes: List[Any],
         section_start: float,

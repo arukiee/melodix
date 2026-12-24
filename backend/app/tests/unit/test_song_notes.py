@@ -87,3 +87,69 @@ def test_owner_can_delete_their_converted_song_and_nobody_else_can():
         with pytest.raises(HTTPException) as error:
             call()
         assert error.value.status_code == 404
+
+
+def test_recording_correction_is_private_reviewable_and_keeps_source_ids():
+    from app.api.song_notes import PhraseCorrection, save_correction
+    from app.services.music_engine.practice_session_service import curriculum_for_song, reviewable_midi
+
+    db, owner, peer, song = setup()
+    song.educational_category = "Transcribed"
+    db.commit()
+    raw = get_song_notes(song.id, db, owner)
+    ids = [n["id"] for n in raw["notes"]]
+    notes = [dict(source_id=ids[0], midi=72, start=0., end=.45),
+             dict(source_id=ids[1], midi=62, start=.5, end=.75),
+             dict(source_id=None, midi=67, start=1., end=1.5)]
+    def edit(items=notes, **options):
+        return PhraseCorrection(phrase=1, reviewed=options.get("reviewed", True), notes=items)
+
+    with pytest.raises(HTTPException) as denied:
+        save_correction(song.id, edit(), db, peer)
+    assert denied.value.status_code == 404
+    with pytest.raises(HTTPException):
+        save_song_notes(song.id, NotesUpdate(notes=notes, checked=True), db, owner)
+    for invalid in [edit(reviewed=False), edit(notes+[notes[0]]), edit([dict(notes[0], source_id=99999)]),
+                    edit([dict(notes[0], end=31)]), edit([dict(notes[0], end=12)]),
+                    edit(notes+[dict(notes[0], source_id=None, start=.1)])]:
+        with pytest.raises(HTTPException):
+            save_correction(song.id, invalid, db, owner)
+    for bad in [[], notes*9, [dict(notes[0], midi=109)], [dict(notes[0], start=-1)]]:
+        with pytest.raises(ValidationError):
+            edit(bad)
+    saved = uuid.UUID(save_correction(song.id, edit(), db, owner)["song_id"])
+    assert saved != song.id and get_song_notes(song.id, db, owner) == raw
+    assert arrangement_status(db, song) == "unverified" and not reviewable_midi(song)
+    copy, lesson = curriculum_for_song(db, saved)
+    assert copy.created_by == owner.id and not copy.is_public and lesson["review_required"]
+    assert copy.missions[-1]["correction"]["source_note_ids"] == ids
+    assert [n["source_note_id"] for n in copy.missions[-1]["timedNotes"]] == ids[:2]+[None]
+    events = lesson["levels"][-1]["missions"][-1]["expectedEvents"]
+    assert [(e["midi"], e["relative_time"], e["duration"]) for e in events] == [(72, 0., .45), (62, .5, .25), (67, 1., .5)]
+    assert events == curriculum_for_song(db, saved)[1]["levels"][-1]["missions"][-1]["expectedEvents"]
+
+
+def test_suggested_left_is_explicit_bounded_and_never_replaces_melody():
+    from app.api.song_notes import PhraseCorrection, save_correction
+    from app.services.music_engine.practice_session_service import curriculum_for_song
+
+    db, owner, _, song = setup()
+    song.educational_category = "Transcribed"
+    db.commit()
+    raw = get_song_notes(song.id, db, owner)["notes"]
+    melody = [dict(source_id=n["id"], midi=n["midi"], start=n["start"], end=n["end"]) for n in raw]
+    def save(notes):
+        return save_correction(song.id, PhraseCorrection(phrase=1, reviewed=True, notes=notes), db, owner)
+
+    bass = dict(source_id=None, hand="LEFT", suggested=True, midi=43, start=0., end=.5)
+    for invalid in [melody, melody+[dict(bass, midi=58)], melody+[dict(bass, hand="RIGHT")],
+                    melody+[bass, dict(bass, start=.2, midi=50)], melody+[bass, dict(bass, midi=50), dict(bass, midi=52)]]:
+        with pytest.raises(HTTPException):
+            save(invalid)
+    saved = save(melody+[bass, dict(bass, midi=50)])
+    score, plan = curriculum_for_song(db, uuid.UUID(saved["song_id"]))
+    parts = [level["missions"][0] for level in plan["levels"]]
+    assert [m["handMode"] for m in parts] == ["right", "left", "both"]
+    assert [[n["midi"] for n in m["expectedEvents"]] for m in parts] == [[60, 61, 64], [43, 50], [43, 50, 60, 61, 64]]
+    assert {n["edit_id"] for n in parts[2]["expectedEvents"]} == {n["edit_id"] for n in score.missions[-1]["timedNotes"]}
+    assert get_song_notes(song.id, db, owner)["notes"] == raw

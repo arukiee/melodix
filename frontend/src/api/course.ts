@@ -89,7 +89,7 @@ export interface InteractiveCourseLesson {
   rounds: { hear: number; find: number; name: number };
   options: string[];
   exercises?: Array<{ id: string; order_index: number; type: string; payload: Record<string, unknown> }>;
-  song?: { id: string; title: string; bpm: number; time_signature: { numerator: number; denominator: number }; golden_midi: Array<{ midi: number; start_ms: number; duration_ms: number }> } | null;
+  song?: { version: string; id: string; title: string; bpm: number; time_signature: { numerator: number; denominator: number }; golden_midi: Array<{ midi: number; start_ms: number; duration_ms: number }> } | null;
   stars?: number;
   scoring?: { pass_score: number; star_scores: number[]; max_score: number };
 }
@@ -148,7 +148,19 @@ export interface RecommendedReview {
   unit_title: string | null;
 }
 
+export interface StandardPerformance {
+  take_id: string;
+  elapsed_ms: number;
+  presses: { id: number; pitch: number; down_ms: number; up_ms: number | null }[];
+}
+
 export interface LessonCompleteResult {
+  note_results?: import('../components/SongPlayer').SongNoteResults;
+  pitch_hits?: number;
+  timing_hits?: number;
+  pitch_misses?: number;
+  misses?: number;
+  extra_press_ids?: number[];
   status: 'available' | 'completed'; score: number; stars: number; passed: boolean; pass_score: number; xp_awarded: number;
   next_lesson_slug: string | null; next_unlocked: boolean; unlocked_song_label: string | null;
   placement_kept: boolean;
@@ -183,9 +195,10 @@ export const courseApi = {
     const response = await apiClient.post(`/api/v1/course/lessons/${lessonSlug}/coach`);
     return response.data;
   },
-  completeLesson: async (lessonId: string, score?: number, durationSeconds?: number,
-    noteResults?: Array<{ outcome: string; played?: string }>): Promise<LessonCompleteResult> => {
-    const response = await apiClient.post(`/api/v1/course/lessons/${lessonId}/complete`, { score, duration_seconds: durationSeconds, note_results: noteResults });
+  startStandard: async (lessonId: string, version: string, tolerance_ms: number): Promise<string> =>
+    (await apiClient.post(`/api/v1/course/lessons/${lessonId}/standard`, { version, tolerance_ms })).data.take_id,
+  completeLesson: async (lessonId: string, performance?: StandardPerformance, durationSeconds?: number): Promise<LessonCompleteResult> => {
+    const response = await apiClient.post(`/api/v1/course/lessons/${lessonId}/complete`, { performance, duration_seconds: durationSeconds });
     return response.data;
   },
   submitAttempt: async (payload: {

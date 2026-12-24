@@ -49,10 +49,11 @@ export function useChordSelection() {
 interface LearnModeWorkspaceProps {
   mission: PracticeMission;
   lyricAlignment: LyricAlignment | null | undefined;
-  onComplete: (score?: number) => void;
+  draftId?: string;
+  onComplete?: (score?: number) => void;
 }
 
-export const LearnModeWorkspace: React.FC<LearnModeWorkspaceProps> = ({ mission, onComplete }) => {
+export const LearnModeWorkspace: React.FC<LearnModeWorkspaceProps> = ({ mission, onComplete, draftId }) => {
   usePracticeClock(true);
   const navigate = useNavigate();
   const events = mission.expectedEvents ?? [];
@@ -133,7 +134,7 @@ export const LearnModeWorkspace: React.FC<LearnModeWorkspaceProps> = ({ mission,
       return;
     }
     setNoteIndex(nextIndex);
-    if (!jumped && nextIndex >= events.length) onComplete(Math.max(60, 100 - wrongCountRef.current * 5));
+    if (!jumped && nextIndex >= events.length) onComplete?.(Math.max(60, 100 - wrongCountRef.current * 5));
   };
 
   const handleNotePlay = (note: string) => {
@@ -167,12 +168,13 @@ export const LearnModeWorkspace: React.FC<LearnModeWorkspaceProps> = ({ mission,
         <button disabled={isPlayingMelody || page + 1 === starts.length} onClick={() => { setNoteIndex(starts[page + 1]); setJumped(true); }}>Next phrase</button>
         {starts[page + 1] !== undefined && <small>Up next · {events.slice(starts[page + 1], starts[page + 1] + 3).map(e => e.note).join(' ')}</small>}
         <label><input type="checkbox" disabled={isPlayingMelody} checked={loop} onChange={e => setLoop(e.target.checked)} /> Loop phrase</label>
-        {jumped && <button disabled={isPlayingMelody} onClick={() => { setNoteIndex(0); setJumped(false); }}>Restart for credit</button>}
+        {jumped && <button disabled={isPlayingMelody} onClick={() => { setNoteIndex(0); setJumped(false); }}>{onComplete ? 'Restart for credit' : 'Restart preview'}</button>}
       </nav>}
       <header style={{ textAlign: 'center' }}>
         <p style={{ margin: 0, color: 'var(--text-secondary, #9ca3af)', fontSize: '0.75rem', letterSpacing: '0.14em', textTransform: 'uppercase' }}>Learn</p>
         <h1 style={{ margin: '8px 0 0', fontSize: 'clamp(1.5rem, 4vw, 2.4rem)' }}>{mission.title}</h1>
         <div style={{ marginTop: '12px' }}>
+          {draftId && <button style={{ marginRight: 12 }} onClick={() => navigate(`/song/${draftId}/edit?phrase=${page + 1}`)}>Edit phrase</button>}
           <button
             onClick={isPlayingMelody ? stopMelody : () => void playMelody()}
             style={{
@@ -196,14 +198,14 @@ export const LearnModeWorkspace: React.FC<LearnModeWorkspaceProps> = ({ mission,
       <FocusKeyboard
         instruments
         melody={melodyOnly(events) && !isPlayingMelody}
-        notes={events.map(event => event.note)}
+        key={page} untimed notes={events.slice(starts[page], starts[page + 1]).map(event => event.note)}
         activeNote={previewTime === undefined ? events[noteIndex]?.note :
           preview && previewTime < preview.relative_time + preview.duration ? preview.note : undefined}
         wrongNote={wrongNote}
         onPianoNote={note => handleNotePlay(note.name)}
       />
       <div role="status" style={{ color: 'var(--text-secondary, #9ca3af)', fontSize: '0.8rem' }}>
-        {hint && chord.length <= 1 ? hint : chord.length > 1 ? chord.map(event => event.note).join(' + ') : noteIndex < events.length ? 'Play the highlighted key. Take your time.' : `Lesson complete · ${score}%`}
+        {hint && chord.length <= 1 ? hint : chord.length > 1 ? chord.map(event => event.note).join(' + ') : noteIndex < events.length ? 'Play the highlighted key. Take your time.' : onComplete ? `Lesson complete · ${score}%` : 'Preview complete'}
       </div>
     </main>
   );

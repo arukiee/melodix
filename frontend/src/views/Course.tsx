@@ -7,7 +7,7 @@ import { coursePathIcon } from '../services/coursePathIcon';
 import { PracticeSection } from './Practice';
 
 const stateLabels = {
-  locked: 'Locked', available: 'Available', current: 'Up next', passed: 'Passed', completed: 'Passed',
+  locked: 'Locked', available: 'Available', current: 'Up next', passed: 'Passed', completed: 'Completed',
 };
 
 export function Course() {

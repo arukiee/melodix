@@ -1,6 +1,7 @@
 """Pydantic schemas for PracticeSession and SongProgress APIs."""
 
 from datetime import datetime
+from uuid import UUID
 from typing import List, Optional
 from pydantic import BaseModel, Field
 
@@ -8,7 +9,7 @@ from pydantic import BaseModel, Field
 # --- PracticeSession ---
 
 class PracticeSessionCreate(BaseModel):
-    song_id: str
+    song_id: UUID
     phase: int = Field(ge=1, le=3)
     accuracy: float = Field(ge=0, le=100)
     pitch_score: Optional[float] = Field(None, ge=0, le=100)

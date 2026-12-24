@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createRun, expireNotes, finishTimed, playTimed, playWaiting, runScore, runSummary, noteResults } from '../src/services/songRun.js';
+import { cueAt, restAfter, canFinishTimed, createRun, expireNotes, finishTimed, releaseTimed, playTimed, playWaiting, runScore, runSummary, noteResults } from '../src/services/songRun.js';
 
 const notes = [0, 750, 1500, 2250].map(start_ms => ({ midi: 60, start_ms, duration_ms: 700 }));
 
@@ -87,4 +87,35 @@ test('an insertion does not consume the next correctly played key', () => {
   notes.forEach(note => playTimed(run, note.midi, note.start_ms, 150));
   assert.equal(finishTimed(run, 150), 1);
   assert.equal(runScore(run).score, 1000);
+});
+
+test('repeated timed notes keep independent release lengths', () => {
+  const run = createRun(notes);
+  playTimed(run, 60, 0, 150);
+  assert.equal(releaseTimed(run, 60, 50), 'short');
+  playTimed(run, 60, 750, 150);
+  assert.equal(releaseTimed(run, 60, 1450), 'ok');
+  assert.equal(releaseTimed(run, 60, 1600), null);
+});
+
+test('the cue follows the score through a dotted hold and rest, independent of the next answer', () => {
+  const phrase = [{ midi: 60, start_ms: 0, duration_ms: 1125 }, { midi: 62, start_ms: 1875, duration_ms: 375 }];
+  const run = createRun(phrase);
+  playTimed(run, 60, 10, 150);
+  assert.equal(run.pointer, 1);
+  assert.deepEqual(cueAt(phrase, 1124), { index: 0, sounding: true });
+  assert.equal(restAfter(phrase, 0), 750);
+  assert.deepEqual(cueAt(phrase, 1125), { index: 0, sounding: false });
+  assert.deepEqual(cueAt(phrase, 1875), { index: 1, sounding: true });
+  assert.deepEqual(cueAt(phrase, 2250), { index: 1, sounding: false });
+});
+
+test('a final press can release after the written end, with bounded recovery for a lost keyup', () => {
+  const run = createRun([{ midi: 60, start_ms: 0, duration_ms: 3000 }]);
+  playTimed(run, 60, 90, 150);
+  assert.equal(canFinishTimed(run, 2999, 150), false);
+  assert.equal(canFinishTimed(run, 3090, 150), false);
+  assert.equal(canFinishTimed(run, 3400, 150), true);
+  assert.equal(releaseTimed(run, 60, 3090), 'ok');
+  assert.equal(canFinishTimed(run, 3090, 150), true);
 });

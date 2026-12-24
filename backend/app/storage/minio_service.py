@@ -3,9 +3,7 @@
 Provides a thin wrapper around the official ``minio`` Python client to
 handle bucket creation and basic CRUD operations needed by the application.
 
-The class is deliberately lightweight – it is instantiated lazily during
-FastAPI startup (see ``backend/app/factory.py``) and does not keep any state
-beyond the underlying ``Minio`` client instance.
+The shared client is initialized at module import.
 """
 
 from __future__ import annotations
@@ -15,7 +13,6 @@ from typing import BinaryIO
 
 from minio import Minio
 from minio.error import S3Error
-from pydantic import ValidationError
 
 from ..config.minio import MinIOSettings
 
@@ -28,12 +25,8 @@ class StorageService:
     suite and the application code.
     """
 
-    def __init__(self) -> None:
-        try:
-            self.settings = MinIOSettings()
-        except ValidationError as exc:
-            logging.error("Invalid MinIO settings: %s", exc)
-            raise
+    def __init__(self, settings: MinIOSettings | None = None) -> None:
+        self.settings = settings or MinIOSettings()
 
         # Initialise MinIO client
         self.client = Minio(
@@ -53,6 +46,15 @@ class StorageService:
         except S3Error as exc:
             logging.error("Failed to ensure MinIO bucket %s: %s", self.settings.bucket_name, exc)
             raise
+
+    def is_private(self) -> bool:
+        if not self.client.bucket_exists(self.settings.bucket_name):
+            return False
+        try:
+            self.client.get_bucket_policy(self.settings.bucket_name)
+        except S3Error as exc:
+            return exc.code == "NoSuchBucketPolicy"
+        return False
 
     def _object_path(self, object_name: str) -> str:
         """Return the full object path within the bucket.
@@ -95,9 +97,11 @@ class StorageService:
                 bucket_name=self.settings.bucket_name,
                 object_name=self._object_path(object_name),
             )
-            data = response.read()
-            response.close()
-            response.release_conn()
+            try:
+                data = response.read()
+            finally:
+                response.close()
+                response.release_conn()
             logging.info("Downloaded object %s from bucket %s", object_name, self.settings.bucket_name)
             return data
         except S3Error as exc:
@@ -210,10 +214,16 @@ class LocalStorageService:
         self._path(object_name).unlink()
 
 
-# Module-level lazy singleton — instantiated on first use
-try:
-    minio_service = StorageService()
-except Exception:
-    logging.warning("MinIO not available; storing files on local disk instead")
-    minio_service = LocalStorageService()  # type: ignore
+def _storage():
+    settings = MinIOSettings()
+    try:
+        return StorageService(settings)
+    except Exception:
+        if settings.required:
+            logging.error("MinIO unavailable. Storage disabled until the backend restarts.")
+            return None
+        logging.warning("MinIO not available; storing files on local disk instead")
+        return LocalStorageService()
 
+
+minio_service = _storage()

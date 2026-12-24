@@ -107,7 +107,7 @@ def test_a_transcribed_song_gets_its_three_learnable_levels():
 def test_a_transcription_records_which_model_path_made_it(monkeypatch):
     import app.api.import_song as import_song
     db, user, _, _ = setup()
-    for vocal, expected, digit in ((True, "demucs+torchcrepe", "a"), (False, "basic-pitch+melody", "b")):
+    for vocal, expected, digit in ((True, "demucs+auto-lead", "a"), (False, "basic-pitch+melody", "b")):
         monkeypatch.setattr(import_song, "_vocal_tracking_available", lambda vocal=vocal: vocal)
         song = Song(id=uuid.uuid4(), title=expected, bpm=120)
         db.add(song)

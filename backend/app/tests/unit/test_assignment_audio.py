@@ -13,6 +13,7 @@ from app.api import student_classroom, teacher
 from app.core.database import Base
 from app.models.discovery import AssignmentSubmission, ClassMembership, Classroom, ClassSongAssignment
 from app.models.practice_session import PracticeSession
+from app.models.student_progress import StudentLearningState
 from app.models.song import Song
 from app.models.user import User
 
@@ -24,8 +25,8 @@ class MemoryStorage:
     def upload_bytes(self, object_name, data, content_type):
         self.objects[object_name] = (data, content_type)
 
-    def download_bytes(self, object_name):
-        return self.objects.get(object_name, (None, None))[0]
+    def download(self, object_name):
+        return self.objects[object_name][0]
 
     def delete(self, object_name):
         self.objects.pop(object_name, None)
@@ -47,7 +48,10 @@ def make_assignment_db():
         id=uuid.uuid4(), user_id=student.id, song_id=song.id, phase=1,
         accuracy=91.0, duration_seconds=42,
     )
-    db.add_all([teacher_user, student, song, classroom, membership, assignment, session])
+    state = StudentLearningState(user_id=student.id, performance_history={
+        str(song.id): {"EASY": [{"session_id": str(session.id), "assignment_id": str(assignment.id)}]}
+    })
+    db.add_all([teacher_user, student, song, classroom, membership, assignment, session, state])
     db.commit()
     return db, teacher_user, student, assignment, session
 
@@ -67,7 +71,10 @@ def test_assigned_performance_audio_is_saved_and_teacher_only(monkeypatch):
         assignment.id, session.id, upload, db, student,
     ))
     submission = db.query(AssignmentSubmission).filter_by(assignment_id=assignment.id).one()
+    db.expire_all()
     assert submitted.status == "submitted"
+    assert submission.audio_object_name not in submitted.model_dump_json()
+    assert submission.audio_object_name not in teacher.list_submissions(assignment.id, db, teacher_user)[0].model_dump_json()
     assert submission.audio_content_type == "audio/webm"
     assert submission.audio_object_name in storage.objects
 
@@ -156,6 +163,13 @@ def test_private_assignment_question_and_grading_are_scoped_to_the_recipient():
         doubts.follow_up(uuid.UUID(first.id), doubts.MessageIn(body="hi"), db, other)
     assert doubts.follow_up(uuid.UUID(first.id), doubts.MessageIn(body="Thanks!"), db, student).status == "open"
     grade = teacher.SubmissionGrade(teacher_grade="A")
+    with pytest.raises(HTTPException, match="Play this assignment"):
+        student_classroom.submit_assignment(aid, student_classroom.SubmitAssignmentRequest(
+            practice_session_id=session.id), db, student)
+    state = db.query(StudentLearningState).one()
+    state.performance_history = {str(original.song_id): {"EASY": [
+        {"session_id": str(session.id), "assignment_id": str(aid)}]}}
+    db.commit()
     student_classroom.submit_assignment(aid, student_classroom.SubmitAssignmentRequest(
         practice_session_id=session.id), db, student)
     sub, = teacher.list_submissions(aid, db, owner)
@@ -164,6 +178,11 @@ def test_private_assignment_question_and_grading_are_scoped_to_the_recipient():
     teacher.grade_submission(uuid.UUID(sub.id), grade, db, owner)
     saved = next(a for a in student_classroom.list_student_assignments(db, student) if a.id == assignment.id)
     assert saved.teacher_grade == "A"
+    with pytest.raises(HTTPException) as repeat:
+        student_classroom.submit_assignment(aid, student_classroom.SubmitAssignmentRequest(
+            practice_session_id=session.id), db, student)
+    assert repeat.value.status_code == 409
+    assert db.query(AssignmentSubmission).filter_by(assignment_id=aid).one().status == "graded"
 
 
 def test_teacher_sees_coach_review_and_to_grade_count(monkeypatch):
@@ -186,3 +205,33 @@ def test_teacher_sees_coach_review_and_to_grade_count(monkeypatch):
     submission = db.query(AssignmentSubmission).one()
     teacher.grade_submission(submission.id, teacher.SubmissionGrade(teacher_grade="8/10"), db, teacher_user)
     assert teacher.get_teacher_dashboard(db, teacher_user)["to_grade_count"] == 0
+
+
+def test_failed_replacement_keeps_previous_recording(monkeypatch):
+    db, owner, student, assignment, session = make_assignment_db()
+    previous = AssignmentSubmission(assignment_id=assignment.id, student_id=student.id,
+                                    status="submitted", audio_object_name="kept.webm")
+    db.add(previous)
+    db.commit()
+
+    class Offline:
+        def upload_bytes(self, *args):
+            raise ConnectionError("internal host")
+
+        def download(self, *args):
+            raise ConnectionError("internal host")
+
+    for storage in (None, Offline()):
+        monkeypatch.setattr(student_classroom, "minio_service", storage)
+        monkeypatch.setattr(teacher, "minio_service", storage)
+        upload = UploadFile(filename="new.webm", file=io.BytesIO(b"\x1a\x45\xdf\xa3audio"),
+                            headers=Headers({"content-type": "audio/webm"}))
+        with pytest.raises(HTTPException) as failed:
+            asyncio.run(student_classroom.submit_assignment_with_audio(assignment.id, session.id, upload, db, student))
+        assert failed.value.status_code == 503 and "internal host" not in failed.value.detail
+        db.rollback()
+        assert previous.audio_object_name == "kept.webm"
+        with pytest.raises(HTTPException) as unavailable:
+            teacher.get_submission_audio(previous.id, db, owner)
+        assert unavailable.value.status_code == 503 and "internal host" not in unavailable.value.detail
+    db.close()

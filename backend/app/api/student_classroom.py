@@ -1,3 +1,4 @@
+from hashlib import sha256
 import uuid
 from collections import defaultdict, deque
 from datetime import datetime, timezone
@@ -12,6 +13,7 @@ from app.models.user import User
 from app.models.discovery import Classroom, ClassMembership, ClassSongAssignment, AssignmentSubmission
 from app.models.song import Song
 from app.models.practice_session import PracticeSession
+from app.services.music_engine.practice_session_service import scored_attempt
 from app.storage.minio_service import minio_service
 
 router = APIRouter(prefix="/students/me", tags=["student-classroom"])
@@ -401,13 +403,7 @@ def ask_question(assignment_id: uuid.UUID, payload: AssignmentQuestion,
     return {"ok": True}
 
 
-@router.post("/assignments/{assignment_id}/submit", response_model=StudentAssignmentOut)
-def submit_assignment(
-    assignment_id: uuid.UUID,
-    payload: SubmitAssignmentRequest,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_student)
-):
+def assigned_work(db: Session, current_user: User, assignment_id: uuid.UUID):
     ca = db.query(ClassSongAssignment).filter(ClassSongAssignment.id == assignment_id).first()
     if not ca or ca.target_student_id not in (None, current_user.id):
         raise HTTPException(status_code=404, detail="Assignment not found")
@@ -420,21 +416,13 @@ def submit_assignment(
     if not membership:
         raise HTTPException(status_code=403, detail="You are not enrolled in this classroom.")
 
-    sub = db.query(AssignmentSubmission).filter(
-        AssignmentSubmission.assignment_id == ca.id,
-        AssignmentSubmission.student_id == current_user.id
-    ).first()
+    return ca
 
-    if not sub:
-        sub = AssignmentSubmission(assignment_id=ca.id, student_id=current_user.id)
-        db.add(sub)
 
-    old_object_name = sub.audio_object_name
-    sub.audio_object_name = None
-    sub.audio_content_type = None
-
+def submission_target(db, current_user, assignment_id, practice_session_id):
+    ca = assigned_work(db, current_user, assignment_id)
     session = db.query(PracticeSession).filter(
-        PracticeSession.id == payload.practice_session_id,
+        PracticeSession.id == practice_session_id,
         PracticeSession.user_id == current_user.id,
         PracticeSession.song_id == ca.song_id,
         PracticeSession.phase == (ca.target_phase or 1),
@@ -442,6 +430,31 @@ def submit_assignment(
     if not session:
         raise HTTPException(status_code=400, detail="A matching practice session is required.")
 
+    evidence = scored_attempt(db, current_user.id, ca.song_id, session.id)
+    if not evidence or evidence.get("assignment_id") != str(ca.id):
+        raise HTTPException(status_code=409, detail="Play this assignment again before submitting.")
+    sub = db.query(AssignmentSubmission).filter_by(assignment_id=ca.id, student_id=current_user.id).with_for_update().first()
+    if sub and (sub.status == "graded" or sub.practice_session_id == session.id):
+        raise HTTPException(status_code=409, detail="This performance has already been submitted or graded.")
+    if not sub:
+        sub = AssignmentSubmission(assignment_id=ca.id, student_id=current_user.id)
+        db.add(sub)
+        db.flush()
+    return ca, session, sub
+
+
+@router.post("/assignments/{assignment_id}/submit", response_model=StudentAssignmentOut)
+def submit_assignment(
+    assignment_id: uuid.UUID,
+    payload: SubmitAssignmentRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_student)
+):
+    ca, session, sub = submission_target(db, current_user, assignment_id, payload.practice_session_id)
+    old_object_name = sub.audio_object_name
+    sub.audio_object_name = None
+    sub.audio_content_type = None
+    sub.audio_sha256 = None
     now = datetime.now(timezone.utc)
     sub.status = "submitted"
     sub.submitted_at = now
@@ -492,27 +505,7 @@ async def submit_assignment_with_audio(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_student),
 ):
-    ca = db.query(ClassSongAssignment).filter(ClassSongAssignment.id == assignment_id).first()
-    if not ca or ca.target_student_id not in (None, current_user.id):
-        raise HTTPException(status_code=404, detail="Assignment not found")
-
-    membership = db.query(ClassMembership).filter(
-        ClassMembership.class_id == ca.class_id,
-        ClassMembership.user_id == current_user.id,
-        ClassMembership.status == "active",
-    ).first()
-    if not membership:
-        raise HTTPException(status_code=403, detail="You are not enrolled in this classroom.")
-
-    session = db.query(PracticeSession).filter(
-        PracticeSession.id == practice_session_id,
-        PracticeSession.user_id == current_user.id,
-        PracticeSession.song_id == ca.song_id,
-        PracticeSession.phase == (ca.target_phase or 1),
-    ).first()
-    if not session:
-        raise HTTPException(status_code=400, detail="A matching practice session is required.")
-
+    ca, session, sub = submission_target(db, current_user, assignment_id, practice_session_id)
     content_type = (audio.content_type or "").split(";", 1)[0].lower()
     if content_type not in ALLOWED_AUDIO_TYPES:
         raise HTTPException(status_code=415, detail="Upload an audio recording in a supported format.")
@@ -526,15 +519,6 @@ async def submit_assignment_with_audio(
     if minio_service is None:
         raise HTTPException(status_code=503, detail="Audio storage is unavailable. Please try again later.")
 
-    sub = db.query(AssignmentSubmission).filter(
-        AssignmentSubmission.assignment_id == ca.id,
-        AssignmentSubmission.student_id == current_user.id,
-    ).first()
-    if not sub:
-        sub = AssignmentSubmission(assignment_id=ca.id, student_id=current_user.id)
-        db.add(sub)
-        db.flush()
-
     old_object_name = sub.audio_object_name
     object_name = f"assignment-submissions/{sub.id}/{uuid.uuid4().hex}"
     try:
@@ -544,6 +528,7 @@ async def submit_assignment_with_audio(
 
     sub.audio_object_name = object_name
     sub.audio_content_type = content_type
+    sub.audio_sha256 = sha256(contents).hexdigest()
     sub.practice_session_id = session.id
     sub.best_accuracy = session.accuracy
     sub.best_phase = session.phase

@@ -114,8 +114,9 @@ def test_lesson_completed_before_the_pass_rule_stays_open_and_never_relocks():
     assert statuses(db, user) == ["completed", "available"]
 
 
-def test_song_score_stays_client_computed():
+def test_song_score_without_evidence_is_refused():
     db, user, drills = setup_path()
     run(db, user, drills, ["C4", "C4", "C4"])
-    result = complete_course_lesson("s1-u1-song", LessonCompleteIn(score=640), db, user)
-    assert result["score"] == 640 and result["passed"] is True
+    with pytest.raises(HTTPException) as fake:
+        complete_course_lesson("s1-u1-song", LessonCompleteIn(score=640), db, user)
+    assert fake.value.status_code == 422

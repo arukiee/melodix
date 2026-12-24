@@ -1,3 +1,4 @@
+from app.tests.unit.course_song_fixture import add_test_song, standard_take
 from app.api.course import (CourseAttemptIn, LessonAttemptIn, LessonCompleteIn, complete_course_lesson,
                             log_lesson_attempt, submit_course_attempt)
 from app.models.course_lesson import CourseLessonAttempt, CourseLessonProgress, CourseLessonRun
@@ -8,6 +9,7 @@ from app.tests.unit.test_course_lesson import setup_course
 def _song_lesson(db):
     lesson = db.query(CurriculumLesson).filter_by(slug="hear-c").one()
     lesson.lesson_type = "song"
+    add_test_song(lesson)
     db.commit()
     return lesson
 
@@ -15,11 +17,15 @@ def _song_lesson(db):
 def test_each_completion_is_its_own_run_and_best_score_is_unchanged():
     db, user = setup_course()
     lesson = _song_lesson(db)
-    first = complete_course_lesson("hear-c", LessonCompleteIn(score=900, duration_seconds=95), db, user)
-    second = complete_course_lesson("hear-c", LessonCompleteIn(score=400), db, user)
+    def play(count):
+        perf = standard_take(db, user, lesson)
+        perf.presses = perf.presses[:count]
+        return complete_course_lesson("hear-c", LessonCompleteIn(performance=perf, duration_seconds=95), db, user)
+
+    first, second = play(18), play(8)
 
     runs = db.query(CourseLessonRun).filter_by(user_id=user.id, lesson_id=lesson.id).order_by(CourseLessonRun.created_at).all()
-    assert [(run.score, run.duration_seconds) for run in runs] == [(900, 95), (400, None)]
+    assert [(run.score, run.duration_seconds) for run in runs] == [(900, 20), (400, 20)]
     assert runs[0].stars == first["stars"] and runs[1].stars < runs[0].stars  # each run keeps its own stars
     progress = db.query(CourseLessonProgress).filter_by(user_id=user.id, lesson_id=lesson.id).one()
     assert progress.best_score == 900 and progress.attempts == 2 and progress.stars == first["stars"]

@@ -26,3 +26,10 @@ def test_review_without_notes_or_mistakes():
     assert "nothing to review" in song_feedback(song_session_facts([]))
     text = song_feedback(song_session_facts([row(i) for i in range(10)]))
     assert text == "You played 10 of 10 notes right (100%). Great run. Try it at full speed or move to the next stage."
+
+
+def test_one_delayed_note_does_not_imply_a_tempo_change():
+    rows = [row(i) for i in range(8)] + [row(8, "late", offset=920)]
+    facts = song_session_facts(rows, {i: i for i in range(9)})
+    assert facts["drift_ms"] == 0
+    assert "slowed down" not in song_feedback(facts)

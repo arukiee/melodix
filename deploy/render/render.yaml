@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: melodix-private-preview
+    runtime: docker
+    plan: free
+    autoDeployTrigger: "off"
+    dockerfilePath: ./deploy/render/Dockerfile
+    dockerContext: .
+    envVars:
+      - key: PREVIEW_PASSWORD
+        generateValue: true
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: melodix-preview-db
+          property: connectionString
+
+databases:
+  - name: melodix-preview-db
+    databaseName: melodix_preview
+    plan: free
+    postgresMajorVersion: "16"
+    ipAllowList: []

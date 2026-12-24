@@ -78,7 +78,7 @@ export const SongDetailModal: React.FC<Props> = ({ song, onClose }) => {
           </div>
 
           <p>{song.provider} · {arrangementLabels[song.arrangement_status ?? 'unavailable']}</p>
-          {unavailable && <p>This listing has no checked piano score. Upload a MIDI arrangement you trust or choose a verified excerpt in Library.</p>}
+          {unavailable && <p>This listing has no checked piano score. Upload a recording you have permission to use for a melody preview, or a checked MIDI file for practice.</p>}
           <button
             onClick={handleImport}
             style={{
@@ -100,7 +100,7 @@ export const SongDetailModal: React.FC<Props> = ({ song, onClose }) => {
             }}
           >
             <Play size={20} />
-            {unavailable ? 'Upload MIDI' : 'Use this song'}
+            {unavailable ? 'Upload recording or MIDI' : 'Use this song'}
           </button>
         </div>
       </div>

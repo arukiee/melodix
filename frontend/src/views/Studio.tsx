@@ -10,7 +10,7 @@ import { LearnModeWorkspace }    from '../components/Studio/LearnModeWorkspace';
 import { PracticeModeWorkspace } from '../components/Studio/PracticeModeWorkspace';
 import { PerformModeWorkspace }  from '../components/Studio/PerformModeWorkspace';
 import { practiceApi }           from '../api/practice';
-import { recordPracticeSession, studentClassroomApi } from '../api/classroom';
+import { studentClassroomApi } from '../api/classroom';
 import styles from './Studio.module.css';
 
 // ── Mode tab type ──────────────────────────────────────────────────────────
@@ -84,18 +84,28 @@ export function Studio() {
         }
 
         if (!active) return;
+        // A preview must include the detected bass and chords, without teaching inferred parts.
+        if (curr.arrangement_status === 'unverified' && !curr.review_required) {
+          const full = curr.levels?.flatMap(level => level.missions).find(m => m.type === 'performance');
+          const first = curr.levels?.[0];
+          if (first && full?.expectedEvents?.length) {
+            curr = { ...curr, levels: [{ ...first, missions: [{ ...full, title: 'Detected notes' }] }] };
+          }
+        }
         setIsJobMode(isJob);
         setCurriculum(curr);
 
         // Resume the persisted mission cursor when the learner reopens a song.
+        const assignedHand = searchParams.has('assignmentId')
+          ? ['right', 'left', 'both'][Number(searchParams.get('phase') || 1) - 1] : undefined;
         const resumed = (curr.levels ?? []).flatMap(level =>
           level.missions.map(mission => ({ level, mission }))
-        ).find(({ mission }) => mission.id === curr.current_mission_id);
+        ).find(({ mission }) => assignedHand ? mission.handMode === assignedHand : mission.id === curr.current_mission_id);
         const firstLevel = (curr.levels ?? [])[0];
         if (resumed) {
           setActiveMission(resumed.mission);
           setActiveLevel(resumed.level);
-          setGlobalMode(levelToMode(resumed.level.levelNumber));
+          setGlobalMode(assignedHand ? 'practice' : levelToMode(resumed.level.levelNumber));
         } else if (firstLevel?.missions?.[0]) {
           setActiveMission(firstLevel.missions[0]);
           setActiveLevel(firstLevel);
@@ -183,20 +193,20 @@ export function Studio() {
     const assignmentId = searchParams.get('assignmentId');
     if (assignmentId) {
       try {
-        const session = sessionId ? { id: sessionId } : await recordPracticeSession({
-          song_id: routeId,
-          phase: Number(searchParams.get('phase') || 1),
-          accuracy: Math.max(0, Math.min(100, score ?? 0)),
-        });
+        if (!sessionId) {
+          setGlobalMode('practice');
+          completingMissionRef.current = false;
+          return;
+        }
         if (globalMode === 'perform') {
           if (!recording) throw new Error('The performance recording is missing. Retry the performance to submit it.');
           await studentClassroomApi.submitAssignmentWithAudio(assignmentId, {
-            practice_session_id: session.id,
+            practice_session_id: sessionId,
             audio: recording,
           });
         } else {
           await studentClassroomApi.submitAssignment(assignmentId, {
-            practice_session_id: session.id,
+            practice_session_id: sessionId,
           });
         }
       } catch (err: any) {
@@ -209,7 +219,8 @@ export function Studio() {
     const isReplay = activeMission.status === 'completed' || activeMission.status === 'locked' ||
       Boolean(curriculum?.current_mission_id && activeMission.id !== curriculum.current_mission_id);
     if (isReplay) {
-      if (curriculum && !selectCurrentMission(curriculum)) {
+      if (assignmentId) navigate('/classes');
+      else if (curriculum && !selectCurrentMission(curriculum)) {
         alert('Congratulations! You have completed all levels!');
       }
       completingMissionRef.current = false;
@@ -258,8 +269,8 @@ export function Studio() {
       completingMissionRef.current = false;
       return;
     }
-    const hasNextMission = selectCurrentMission(updated);
-    if (!hasNextMission) {
+    if (assignmentId) navigate('/classes');
+    else if (!selectCurrentMission(updated)) {
       alert('Congratulations! You have completed all levels!');
     }
     completingMissionRef.current = false;
@@ -296,12 +307,13 @@ export function Studio() {
     }
     if (needsReview) return <>
       <div style={{ padding: 16, textAlign: 'center' }}>
-        {previewOnly ? <p>Unverified notes · Preview only. Pitch, hands and timing may differ from the song.</p> : <>
-        <p>Check the notes and timing. Practice scores apply only to your MIDI file.</p>
+        {previewOnly ? <p>Unverified notes · Preview only. Check the pitch and timing by ear. Use reviewed MIDI for scoring.</p> : <>
+        <p>{curriculum?.reviewed_phrase ? 'Your private arrangement · Check this part before scoring.' : 'Check the notes and timing. Practice scores apply only to your MIDI file.'}</p>
         <button type="button" onClick={() => setReviewedMission(activeMission.id)}>Notes sound right</button></>}
-        {' · '}<Link to="/upload">Upload a corrected MIDI file</Link>
+        {!previewOnly && ' · '}<Link to="/upload">{previewOnly ? 'Import corrected MIDI as a separate song' : 'Upload a corrected MIDI file'}</Link>
       </div>
-      <LearnModeWorkspace key={activeMission.id} mission={activeMission} lyricAlignment={lyricAlignment} onComplete={() => {}} />
+      <LearnModeWorkspace key={activeMission.id} mission={activeMission} lyricAlignment={lyricAlignment}
+        draftId={curriculum?.editable_draft ? routeId : undefined} />
     </>;
     const mode = levels.length > 0 ? globalMode : activeLevel?.learningMode ?? 'practice';
 
@@ -319,12 +331,13 @@ export function Studio() {
     if (mode === 'perform') {
       return (
         <PerformModeWorkspace
-          phase={Number(searchParams.get('phase') || 1)}
+          assignmentId={searchParams.get('assignmentId') ?? undefined}
           key={activeMission.id}
           mission={activeMission}
           onComplete={handleMissionComplete}
           onExit={() => navigate('/library')}
           scoreTarget={isJobMode ? { jobId: routeId } : { songId: routeId }}
+          reviewedMission={reviewedMission}
           requiresAudio={Boolean(searchParams.get('assignmentId'))}
         />
       );
@@ -338,7 +351,7 @@ export function Studio() {
         reviewedMission={reviewedMission}
         lyricAlignment={lyricAlignment}
         phrases={phrases}
-        phase={Number(searchParams.get('phase') || 1)}
+        assignmentId={searchParams.get('assignmentId') ?? undefined}
         scoreTarget={isJobMode ? { jobId: routeId } : { songId: routeId }}
         onComplete={(score, sessionId) => handleMissionComplete(score, undefined, sessionId)}
       />

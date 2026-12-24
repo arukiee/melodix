@@ -1,9 +1,11 @@
+from hashlib import sha256
 import uuid
 import secrets
 import logging
 from datetime import datetime, timezone, timedelta
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Response, status, Query
+from minio.error import S3Error
 from sqlalchemy.orm import Session
 from sqlalchemy import or_, func, select
 
@@ -862,9 +864,14 @@ def get_submission_audio(
         raise HTTPException(status_code=404, detail="Recording not found")
     if minio_service is None:
         raise HTTPException(status_code=503, detail="Audio storage is unavailable")
-    audio_bytes = minio_service.download_bytes(sub.audio_object_name)
-    if audio_bytes is None:
-        raise HTTPException(status_code=404, detail="Recording not found")
+    try:
+        audio_bytes = minio_service.download(sub.audio_object_name)
+    except Exception as exc:
+        if isinstance(exc, FileNotFoundError) or (isinstance(exc, S3Error) and exc.code == "NoSuchKey"):
+            raise HTTPException(status_code=404, detail="Recording not found") from exc
+        raise HTTPException(status_code=503, detail="Audio storage is unavailable") from exc
+    if sub.audio_sha256 and sha256(audio_bytes).hexdigest() != sub.audio_sha256:
+        raise HTTPException(status_code=503, detail="Recording integrity check failed.")
     return Response(
         content=audio_bytes,
         media_type=sub.audio_content_type or "audio/webm",

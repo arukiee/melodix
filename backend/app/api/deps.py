@@ -1,14 +1,24 @@
 from typing import Optional
+from uuid import UUID
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from jose import jwt, JWTError
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.config import settings, Settings, get_settings
+from app.models.song import Song
 from app.models.user import User
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
 optional_oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login", auto_error=False)
+
+def visible_song(db: Session, song_id: UUID, user: User) -> Song:
+    """A private (e.g. transcribed) song exists only for the user who made it."""
+    song = db.query(Song).filter(Song.id == song_id).first()
+    if not song or song.deleted_at or not (song.is_public or song.created_by == user.id):
+        raise HTTPException(status_code=404, detail="Song not found")
+    return song
+
 
 def normalize_role(role: object) -> str:
     return str(role or "").strip().upper()

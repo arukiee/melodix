@@ -158,3 +158,20 @@ def test_sung_notes_hold_until_the_next_note_but_keep_real_rests():
         (0.75, 1.0, 64, 90, 0.8), (3.0, 3.25, 65, 90, 0.8),  # two-second rest: keep it
     ], max_gap=0.5)
     assert [round(end - start, 2) for start, end, *_ in events] == [0.5, 0.25, 0.25, 0.25]
+
+
+def test_instrumental_lead_preserves_repeated_fundamental_and_rest(tmp_path):
+    import soundfile as sf
+    from app.services.music_engine.melody_extractor import pitch_curve_to_notes, track_instrumental_lead
+
+    sr = 22050
+    t = np.arange(sr * 2) / sr
+    active = ((t > .1) & (t < .6)) | ((t > 1.3) & (t < 1.8))
+    # The second harmonic is louder than A3. The quiet backing continues through the rest.
+    y = .02*np.sin(2*np.pi*165*t) + active*(.2*np.sin(2*np.pi*220*t) + .4*np.sin(2*np.pi*440*t))
+    stem = tmp_path / "other.wav"
+    sf.write(stem, y, sr)
+    notes = pitch_curve_to_notes(track_instrumental_lead(stem), max_gap=.03, max_semitone_diff=0)
+    assert [n["midi"] for n in notes] == [57, 57]
+    assert np.allclose([n["onset"] for n in notes], [.1, 1.3], atol=.05)
+    assert np.allclose([n["duration"] for n in notes], [.5, .5], atol=.05)
